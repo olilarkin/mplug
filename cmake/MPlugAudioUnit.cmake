@@ -1,6 +1,14 @@
 # MPlugAudioUnit.cmake
 # CMake module for creating AudioUnit v2 bundles
 
+# AudioUnit is only available on Apple platforms
+if(NOT APPLE)
+  function(mplug_add_audiounit target_name)
+    message(STATUS "Skipping AudioUnit ${target_name} (not building on Apple platform)")
+  endfunction()
+  return()
+endif()
+
 include(MPlugDeploy)
 
 function(mplug_add_audiounit target_name)
