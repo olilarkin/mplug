@@ -4,13 +4,17 @@
 function(mplug_add_audiounit target_name)
   cmake_parse_arguments(AU
     ""
-    "PLUGIN_CLASS;FACTORY_NAME;IDENTIFIER;MANUFACTURER;SUBTYPE;TYPE;VERSION"
+    "PLUGIN_CLASS;PLUGIN_HEADER;FACTORY_NAME;IDENTIFIER;MANUFACTURER;SUBTYPE;TYPE;VERSION"
     "SOURCES"
     ${ARGN}
   )
 
   if(NOT AU_PLUGIN_CLASS)
     message(FATAL_ERROR "mplug_add_audiounit: PLUGIN_CLASS is required")
+  endif()
+
+  if(NOT AU_PLUGIN_HEADER)
+    message(FATAL_ERROR "mplug_add_audiounit: PLUGIN_HEADER is required (e.g., src/mplug_gain.h)")
   endif()
 
   if(NOT AU_FACTORY_NAME)
@@ -62,8 +66,18 @@ function(mplug_add_audiounit target_name)
   set(INFO_PLIST_OUT "${CMAKE_CURRENT_BINARY_DIR}/${target_name}-Info.plist")
   configure_file("${INFO_PLIST_IN}" "${INFO_PLIST_OUT}" @ONLY)
 
+  # Generate the AudioUnit entry point source file (Objective-C++)
+  set(AU_ENTRY_FILE "${CMAKE_CURRENT_BINARY_DIR}/${target_name}_au_entry.mm")
+  file(WRITE "${AU_ENTRY_FILE}"
+"// Auto-generated AudioUnit entry point for ${AU_PLUGIN_CLASS}
+#include \"${AU_PLUGIN_HEADER}\"
+#include \"mplug_audiounit_factory.h\"
+
+MPLUG_AUDIOUNIT(${AU_PLUGIN_CLASS}, ${AU_FACTORY_NAME})
+")
+
   # Create the AudioUnit bundle
-  add_library(${target_name} MODULE ${AU_SOURCES})
+  add_library(${target_name} MODULE ${AU_SOURCES} ${AU_ENTRY_FILE})
 
   set_target_properties(${target_name} PROPERTIES
     BUNDLE TRUE
@@ -88,6 +102,7 @@ function(mplug_add_audiounit target_name)
 
   target_include_directories(${target_name}
     PRIVATE
+      ${CMAKE_CURRENT_SOURCE_DIR}
       ${CMAKE_SOURCE_DIR}/include
       ${CMAKE_SOURCE_DIR}/src/formats/audiounit
   )

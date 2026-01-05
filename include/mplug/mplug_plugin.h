@@ -68,6 +68,17 @@ constexpr bool processesMidi()
   return false;
 }
 
+// Helper to check if a plugin generates MIDI output
+template<Plugin T>
+constexpr bool generatesMidi()
+{
+  if constexpr (requires { { T::generatesMidi() } -> std::convertible_to<bool>; })
+  {
+    return T::generatesMidi();
+  }
+  return false;
+}
+
 // Helper to check if a plugin has flexible channel support
 template<Plugin T>
 constexpr bool hasFlexibleChannels()

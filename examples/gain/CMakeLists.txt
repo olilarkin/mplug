@@ -1,8 +1,10 @@
 include(MPlugAudioUnit)
+include(MPlugClap)
 
 # MPlugGain AudioUnit
 mplug_add_audiounit(MPlugGain
   PLUGIN_CLASS MPlugGain
+  PLUGIN_HEADER src/mplug_gain.h
   FACTORY_NAME MPlugGainAUFactory
   IDENTIFIER "com.mplug.gain"
   MANUFACTURER "MPlg"
@@ -12,5 +14,18 @@ mplug_add_audiounit(MPlugGain
   SOURCES
     src/mplug_gain.h
     src/mplug_gain.cpp
-    src/mplug_gain_au.mm
+)
+
+# MPlugGain CLAP
+mplug_add_clap(MPlugGainClap
+  PLUGIN_CLASS MPlugGain
+  PLUGIN_HEADER src/mplug_gain.h
+  PLUGIN_ID "com.mplug.gain"
+  VENDOR "MPlug"
+  VERSION "1.0.0"
+  DESCRIPTION "A simple stereo gain plugin"
+  FEATURES "audio-effect" "utility" "stereo"
+  SOURCES
+    src/mplug_gain.h
+    src/mplug_gain.cpp
 )

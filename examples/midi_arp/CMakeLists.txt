@@ -1,8 +1,10 @@
 include(MPlugAudioUnit)
+include(MPlugClap)
 
 # MidiArpeggiator AudioUnit - demonstrates MIDI-only plugin (no audio I/O)
 mplug_add_audiounit(MidiArpeggiator
   PLUGIN_CLASS MidiArpeggiator
+  PLUGIN_HEADER src/midi_arpeggiator.h
   FACTORY_NAME MidiArpeggiatorAUFactory
   IDENTIFIER "com.mplug.midi-arpeggiator"
   MANUFACTURER "MPlg"
@@ -12,5 +14,18 @@ mplug_add_audiounit(MidiArpeggiator
   SOURCES
     src/midi_arpeggiator.h
     src/midi_arpeggiator.cpp
-    src/midi_arpeggiator_au.mm
+)
+
+# MidiArpeggiator CLAP - demonstrates MIDI-only plugin (no audio I/O)
+mplug_add_clap(MidiArpeggiatorClap
+  PLUGIN_CLASS MidiArpeggiator
+  PLUGIN_HEADER src/midi_arpeggiator.h
+  PLUGIN_ID "com.mplug.midi-arpeggiator"
+  VENDOR "MPlug"
+  VERSION "1.0.0"
+  DESCRIPTION "MIDI arpeggiator note effect"
+  FEATURES "note-effect"
+  SOURCES
+    src/midi_arpeggiator.h
+    src/midi_arpeggiator.cpp
 )
