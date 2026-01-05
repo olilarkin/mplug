@@ -31,8 +31,8 @@ public:
           .minValue = 20.0,
           .maxValue = 2000.0,
           .defaultValue = 440.0,
-          .unit = ParameterUnit::Hertz,
-          .flags = ParameterFlags::Automatable
+          .flags = ParameterFlags::Automatable,
+          .unit = ParameterUnit::Hertz
         };
       case 1:
         return ParameterInfo{
@@ -40,8 +40,8 @@ public:
           .minValue = 0.0,
           .maxValue = 100.0,
           .defaultValue = 50.0,
-          .unit = ParameterUnit::Percent,
-          .flags = ParameterFlags::Automatable
+          .flags = ParameterFlags::Automatable,
+          .unit = ParameterUnit::Percent
         };
       case 2:
         return ParameterInfo{
@@ -49,8 +49,8 @@ public:
           .minValue = 0.0,
           .maxValue = 1.0,
           .defaultValue = 0.0,
-          .unit = ParameterUnit::Generic,
-          .flags = ParameterFlags::Automatable
+          .flags = ParameterFlags::Automatable,
+          .unit = ParameterUnit::Generic
         };
       default:
         return ParameterInfo{};
