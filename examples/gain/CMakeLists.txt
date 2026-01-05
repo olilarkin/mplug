@@ -1,5 +1,6 @@
 include(MPlugAudioUnit)
 include(MPlugClap)
+include(MPlugVST3)
 
 # MPlugGain AudioUnit
 mplug_add_audiounit(MPlugGain
@@ -25,6 +26,19 @@ mplug_add_clap(MPlugGainClap
   VERSION "1.0.0"
   DESCRIPTION "A simple stereo gain plugin"
   FEATURES "audio-effect" "utility" "stereo"
+  SOURCES
+    src/mplug_gain.h
+    src/mplug_gain.cpp
+)
+
+# MPlugGain VST3
+mplug_add_vst3(MPlugGainVST3
+  PLUGIN_CLASS MPlugGain
+  PLUGIN_HEADER src/mplug_gain.h
+  PLUGIN_ID "com.mplug.gain"
+  VENDOR "MPlug"
+  VERSION "1.0.0"
+  CATEGORY "Fx"
   SOURCES
     src/mplug_gain.h
     src/mplug_gain.cpp

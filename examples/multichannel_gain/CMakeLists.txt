@@ -1,5 +1,6 @@
 include(MPlugAudioUnit)
 include(MPlugClap)
+include(MPlugVST3)
 
 # MPlugMultiChannelGain AudioUnit
 mplug_add_audiounit(MPlugMultiChannelGain
@@ -25,6 +26,19 @@ mplug_add_clap(MPlugMultiChannelGainClap
   VERSION "1.0.0"
   DESCRIPTION "Gain plugin with flexible channel configuration"
   FEATURES "audio-effect" "utility"
+  SOURCES
+    src/multichannel_gain.h
+    src/multichannel_gain.cpp
+)
+
+# MPlugMultiChannelGain VST3 - demonstrates flexible channel configuration
+mplug_add_vst3(MPlugMultiChannelGainVST3
+  PLUGIN_CLASS MPlugMultiChannelGain
+  PLUGIN_HEADER src/multichannel_gain.h
+  PLUGIN_ID "com.mplug.multichannel-gain"
+  VENDOR "MPlug"
+  VERSION "1.0.0"
+  CATEGORY "Fx"
   SOURCES
     src/multichannel_gain.h
     src/multichannel_gain.cpp

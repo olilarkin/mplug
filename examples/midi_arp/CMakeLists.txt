@@ -1,5 +1,6 @@
 include(MPlugAudioUnit)
 include(MPlugClap)
+include(MPlugVST3)
 
 # MPlugMidiArpeggiator AudioUnit - demonstrates MIDI-only plugin (no audio I/O)
 mplug_add_audiounit(MPlugMidiArpeggiator
@@ -25,6 +26,19 @@ mplug_add_clap(MPlugMidiArpeggiatorClap
   VERSION "1.0.0"
   DESCRIPTION "MIDI arpeggiator note effect"
   FEATURES "note-effect"
+  SOURCES
+    src/midi_arpeggiator.h
+    src/midi_arpeggiator.cpp
+)
+
+# MPlugMidiArpeggiator VST3 - demonstrates MIDI-only plugin (no audio I/O)
+mplug_add_vst3(MPlugMidiArpeggiatorVST3
+  PLUGIN_CLASS MPlugMidiArpeggiator
+  PLUGIN_HEADER src/midi_arpeggiator.h
+  PLUGIN_ID "com.mplug.midi-arpeggiator"
+  VENDOR "MPlug"
+  VERSION "1.0.0"
+  CATEGORY "Fx"
   SOURCES
     src/midi_arpeggiator.h
     src/midi_arpeggiator.cpp

@@ -1,5 +1,6 @@
 include(MPlugAudioUnit)
 include(MPlugClap)
+include(MPlugVST3)
 
 # MPlugSidechainCompressor AudioUnit - demonstrates multi-bus input (main + sidechain)
 mplug_add_audiounit(MPlugSidechainCompressor
@@ -25,6 +26,19 @@ mplug_add_clap(MPlugSidechainCompressorClap
   VERSION "1.0.0"
   DESCRIPTION "Compressor with sidechain input"
   FEATURES "audio-effect" "compressor" "stereo"
+  SOURCES
+    src/sidechain_compressor.h
+    src/sidechain_compressor.cpp
+)
+
+# MPlugSidechainCompressor VST3 - demonstrates multi-bus input (main + sidechain)
+mplug_add_vst3(MPlugSidechainCompressorVST3
+  PLUGIN_CLASS MPlugSidechainCompressor
+  PLUGIN_HEADER src/sidechain_compressor.h
+  PLUGIN_ID "com.mplug.sidechain-compressor"
+  VENDOR "MPlug"
+  VERSION "1.0.0"
+  CATEGORY "Fx|Dynamics"
   SOURCES
     src/sidechain_compressor.h
     src/sidechain_compressor.cpp

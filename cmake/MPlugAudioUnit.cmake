@@ -1,6 +1,8 @@
 # MPlugAudioUnit.cmake
 # CMake module for creating AudioUnit v2 bundles
 
+include(MPlugDeploy)
+
 function(mplug_add_audiounit target_name)
   cmake_parse_arguments(AU
     ""
@@ -125,15 +127,11 @@ MPLUG_AUDIOUNIT(${AU_PLUGIN_CLASS}, ${AU_FACTORY_NAME})
     )
   endif()
 
-  # Optional: Copy to user's AudioUnit folder for testing
-  if(MPLUG_DEPLOY_PLUGINS)
-    set(AU_INSTALL_DIR "$ENV{HOME}/Library/Audio/Plug-Ins/Components")
-    add_custom_command(TARGET ${target_name} POST_BUILD
-      COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "$<TARGET_BUNDLE_DIR:${target_name}>"
-        "${AU_INSTALL_DIR}/${target_name}.component"
-      COMMENT "Deploying ${target_name}.component to ${AU_INSTALL_DIR}"
-    )
-  endif()
+  # Deploy plugin to system folder (if enabled)
+  mplug_deploy_plugin(${target_name}
+    FORMAT AU
+    BUNDLE_PATH "$<TARGET_BUNDLE_DIR:${target_name}>"
+    PLUGIN_NAME "${target_name}.component"
+  )
 
 endfunction()

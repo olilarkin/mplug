@@ -1,5 +1,6 @@
 include(MPlugAudioUnit)
 include(MPlugClap)
+include(MPlugVST3)
 
 # MPlugSynth AudioUnit (Instrument)
 mplug_add_audiounit(MPlugSynth
@@ -25,6 +26,19 @@ mplug_add_clap(MPlugSynthClap
   VERSION "1.0.0"
   DESCRIPTION "A simple synthesizer instrument"
   FEATURES "instrument" "synthesizer"
+  SOURCES
+    src/mplug_synth.h
+    src/mplug_synth.cpp
+)
+
+# MPlugSynth VST3 (Instrument)
+mplug_add_vst3(MPlugSynthVST3
+  PLUGIN_CLASS MPlugSynth
+  PLUGIN_HEADER src/mplug_synth.h
+  PLUGIN_ID "com.mplug.synth"
+  VENDOR "MPlug"
+  VERSION "1.0.0"
+  CATEGORY "Instrument|Synth"
   SOURCES
     src/mplug_synth.h
     src/mplug_synth.cpp

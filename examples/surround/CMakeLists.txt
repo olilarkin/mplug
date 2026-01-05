@@ -1,5 +1,6 @@
 include(MPlugAudioUnit)
 include(MPlugClap)
+include(MPlugVST3)
 
 # MPlugSurroundReverb AudioUnit - demonstrates 5.1 surround (6-channel) I/O
 mplug_add_audiounit(MPlugSurroundReverb
@@ -25,6 +26,19 @@ mplug_add_clap(MPlugSurroundReverbClap
   VERSION "1.0.0"
   DESCRIPTION "5.1 surround reverb effect"
   FEATURES "audio-effect" "reverb" "surround"
+  SOURCES
+    src/surround_reverb.h
+    src/surround_reverb.cpp
+)
+
+# MPlugSurroundReverb VST3 - demonstrates 5.1 surround (6-channel) I/O
+mplug_add_vst3(MPlugSurroundReverbVST3
+  PLUGIN_CLASS MPlugSurroundReverb
+  PLUGIN_HEADER src/surround_reverb.h
+  PLUGIN_ID "com.mplug.surround-reverb"
+  VENDOR "MPlug"
+  VERSION "1.0.0"
+  CATEGORY "Fx|Reverb"
   SOURCES
     src/surround_reverb.h
     src/surround_reverb.cpp

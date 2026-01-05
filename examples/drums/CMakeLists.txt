@@ -1,5 +1,6 @@
 include(MPlugAudioUnit)
 include(MPlugClap)
+include(MPlugVST3)
 
 # MPlugDrumMachine AudioUnit - demonstrates multi-bus output (main + aux)
 mplug_add_audiounit(MPlugDrumMachine
@@ -25,6 +26,19 @@ mplug_add_clap(MPlugDrumMachineClap
   VERSION "1.0.0"
   DESCRIPTION "Drum machine instrument with multi-bus output"
   FEATURES "instrument" "drum-machine" "stereo"
+  SOURCES
+    src/drum_machine.h
+    src/drum_machine.cpp
+)
+
+# MPlugDrumMachine VST3 - demonstrates multi-bus output (main + aux)
+mplug_add_vst3(MPlugDrumMachineVST3
+  PLUGIN_CLASS MPlugDrumMachine
+  PLUGIN_HEADER src/drum_machine.h
+  PLUGIN_ID "com.mplug.drum-machine"
+  VENDOR "MPlug"
+  VERSION "1.0.0"
+  CATEGORY "Instrument|Drum"
   SOURCES
     src/drum_machine.h
     src/drum_machine.cpp

@@ -1,6 +1,8 @@
 # MPlugClap.cmake
 # CMake module for creating CLAP plugin bundles
 
+include(MPlugDeploy)
+
 function(mplug_add_clap target_name)
   cmake_parse_arguments(CLAP
     ""
@@ -141,25 +143,17 @@ MPLUG_CLAP(${CLAP_PLUGIN_CLASS})
       MPLUG_CLAP_FEATURES=${FEATURES_STRING}
   )
 
-  # Optional: Copy to user's CLAP folder for testing
-  if(MPLUG_DEPLOY_PLUGINS)
-    if(APPLE)
-      set(CLAP_INSTALL_DIR "$ENV{HOME}/Library/Audio/Plug-Ins/CLAP")
-      add_custom_command(TARGET ${target_name} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-          "$<TARGET_BUNDLE_DIR:${target_name}>"
-          "${CLAP_INSTALL_DIR}/${target_name}.clap"
-        COMMENT "Deploying ${target_name}.clap to ${CLAP_INSTALL_DIR}"
-      )
-    elseif(UNIX)
-      set(CLAP_INSTALL_DIR "$ENV{HOME}/.clap")
-      add_custom_command(TARGET ${target_name} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy
-          "$<TARGET_FILE:${target_name}>"
-          "${CLAP_INSTALL_DIR}/${target_name}.clap"
-        COMMENT "Deploying ${target_name}.clap to ${CLAP_INSTALL_DIR}"
-      )
-    endif()
+  # Deploy plugin to system folder (if enabled)
+  if(APPLE)
+    set(CLAP_BUNDLE_PATH "$<TARGET_BUNDLE_DIR:${target_name}>")
+  else()
+    set(CLAP_BUNDLE_PATH "$<TARGET_FILE:${target_name}>")
   endif()
+
+  mplug_deploy_plugin(${target_name}
+    FORMAT CLAP
+    BUNDLE_PATH "${CLAP_BUNDLE_PATH}"
+    PLUGIN_NAME "${CLAP_PLUGIN_CLASS}.clap"
+  )
 
 endfunction()
