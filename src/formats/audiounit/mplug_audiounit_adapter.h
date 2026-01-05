@@ -281,13 +281,28 @@ public:
         format->mBytesPerFrame = sizeof(float);
         format->mBitsPerChannel = 32;
 
-        if (scope == kAudioUnitScope_Input)
+        if constexpr (hasFlexibleChannels<PluginType>())
         {
-          format->mChannelsPerFrame = static_cast<UInt32>(PluginType::inputBusInfo(element).channelCount);
+          // Return actual active channel count for flexible plugins
+          if (scope == kAudioUnitScope_Input)
+          {
+            format->mChannelsPerFrame = static_cast<UInt32>(mActiveInputChannels);
+          }
+          else
+          {
+            format->mChannelsPerFrame = static_cast<UInt32>(mActiveOutputChannels);
+          }
         }
         else
         {
-          format->mChannelsPerFrame = static_cast<UInt32>(PluginType::outputBusInfo(element).channelCount);
+          if (scope == kAudioUnitScope_Input)
+          {
+            format->mChannelsPerFrame = static_cast<UInt32>(PluginType::inputBusInfo(element).channelCount);
+          }
+          else
+          {
+            format->mChannelsPerFrame = static_cast<UInt32>(PluginType::outputBusInfo(element).channelCount);
+          }
         }
 
         *dataSize = sizeof(AudioStreamBasicDescription);
@@ -392,8 +407,18 @@ public:
       {
         if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope;
 
-        // Generate channel configurations (required buses first, then add optional)
         auto* channelInfo = static_cast<AUChannelInfo*>(data);
+
+        // Flexible channel plugins report n×n: any channel count, input must equal output
+        if constexpr (hasFlexibleChannels<PluginType>())
+        {
+          channelInfo[0].inChannels = -1;
+          channelInfo[0].outChannels = -2;
+          *dataSize = sizeof(AUChannelInfo);
+          return noErr;
+        }
+
+        // Generate channel configurations (required buses first, then add optional)
         UInt32 configIndex = 0;
 
         // First config: required input channels only
@@ -605,14 +630,29 @@ public:
 
         const auto* format = static_cast<const AudioStreamBasicDescription*>(data);
 
-        // Validate channel count matches our declared configuration for this bus
-        const auto expectedChannels = (scope == kAudioUnitScope_Input)
-          ? static_cast<UInt32>(PluginType::inputBusInfo(element).channelCount)
-          : static_cast<UInt32>(PluginType::outputBusInfo(element).channelCount);
-
-        if (format->mChannelsPerFrame != expectedChannels)
+        // For flexible channel plugins, accept any channel count and track it
+        if constexpr (hasFlexibleChannels<PluginType>())
         {
-          return kAudioUnitErr_FormatNotSupported;
+          if (scope == kAudioUnitScope_Input)
+          {
+            mActiveInputChannels = format->mChannelsPerFrame;
+          }
+          else
+          {
+            mActiveOutputChannels = format->mChannelsPerFrame;
+          }
+        }
+        else
+        {
+          // Fixed channel plugins: validate channel count matches our declared configuration
+          const auto expectedChannels = (scope == kAudioUnitScope_Input)
+            ? static_cast<UInt32>(PluginType::inputBusInfo(element).channelCount)
+            : static_cast<UInt32>(PluginType::outputBusInfo(element).channelCount);
+
+          if (format->mChannelsPerFrame != expectedChannels)
+          {
+            return kAudioUnitErr_FormatNotSupported;
+          }
         }
 
         mSampleRate = format->mSampleRate;
@@ -1104,6 +1144,12 @@ public:
 private:
   static constexpr std::size_t countChannelConfigurations()
   {
+    // Flexible channel plugins report a single {-1, -2} configuration
+    if constexpr (hasFlexibleChannels<PluginType>())
+    {
+      return 1;
+    }
+
     // Count optional buses
     bool hasOptionalInputBus = false;
     bool hasOptionalOutputBus = false;

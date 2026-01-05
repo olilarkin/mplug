@@ -76,6 +76,7 @@ enum class BusFlags : uint32_t
 {
   None = 0,
   Optional = 1 << 0,
+  FlexibleChannels = 1 << 1,  // Supports any channel count (n×n configuration)
 };
 
 constexpr BusFlags operator|(BusFlags a, BusFlags b)
@@ -96,6 +97,7 @@ struct BusInfo
   BusFlags flags = BusFlags::None;
 
   constexpr bool isOptional() const { return (flags & BusFlags::Optional) != BusFlags::None; }
+  constexpr bool isFlexible() const { return (flags & BusFlags::FlexibleChannels) != BusFlags::None; }
   constexpr bool isMain() const { return type == BusType::Main; }
   constexpr bool isSideChain() const { return type == BusType::SideChain; }
   constexpr bool isAux() const { return type == BusType::Aux; }

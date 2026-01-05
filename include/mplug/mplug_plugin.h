@@ -71,4 +71,25 @@ constexpr bool processesMidi()
   return false;
 }
 
+// Helper to check if a plugin has flexible channel support
+template<Plugin T>
+constexpr bool hasFlexibleChannels()
+{
+  for (std::size_t i = 0; i < T::inputBusCount(); ++i)
+  {
+    if (T::inputBusInfo(i).isFlexible())
+    {
+      return true;
+    }
+  }
+  for (std::size_t i = 0; i < T::outputBusCount(); ++i)
+  {
+    if (T::outputBusInfo(i).isFlexible())
+    {
+      return true;
+    }
+  }
+  return false;
+}
+
 } // namespace mplug
