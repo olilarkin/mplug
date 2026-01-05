@@ -12,68 +12,59 @@ if(NOT EXISTS "${VST3_SDK_DIR}/pluginterfaces")
   return()
 endif()
 
-# VST3 SDK base sources (compiled once per plugin)
-set(VST3_SDK_BASE_SOURCES
-  ${VST3_SDK_DIR}/base/source/baseiids.cpp
-  ${VST3_SDK_DIR}/base/source/fobject.cpp
-  ${VST3_SDK_DIR}/base/source/fstring.cpp
-  ${VST3_SDK_DIR}/base/source/updatehandler.cpp
-  ${VST3_SDK_DIR}/base/thread/source/flock.cpp
-)
-
-# VST3 SDK plug interfaces sources
-set(VST3_SDK_PLUGINTERFACES_SOURCES
-  ${VST3_SDK_DIR}/pluginterfaces/base/funknown.cpp
-  ${VST3_SDK_DIR}/pluginterfaces/base/ustring.cpp
-  ${VST3_SDK_DIR}/pluginterfaces/base/coreiids.cpp
-)
-
-# VST3 SDK common sources
-set(VST3_SDK_COMMON_SOURCES
-  ${VST3_SDK_DIR}/public.sdk/source/common/commoniids.cpp
-  ${VST3_SDK_DIR}/public.sdk/source/common/pluginview.cpp
-)
-
-# VST3 SDK VST sources (single component effect)
-# Note: vstsinglecomponenteffect.cpp includes vsteditcontroller.cpp directly
-set(VST3_SDK_VST_SOURCES
-  ${VST3_SDK_DIR}/public.sdk/source/vst/vstbus.cpp
-  ${VST3_SDK_DIR}/public.sdk/source/vst/vstcomponent.cpp
-  ${VST3_SDK_DIR}/public.sdk/source/vst/vstcomponentbase.cpp
-  ${VST3_SDK_DIR}/public.sdk/source/vst/vstinitiids.cpp
-  ${VST3_SDK_DIR}/public.sdk/source/vst/vstparameters.cpp
-  ${VST3_SDK_DIR}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
-)
-
-# VST3 SDK factory source
-set(VST3_SDK_FACTORY_SOURCES
-  ${VST3_SDK_DIR}/public.sdk/source/main/pluginfactory.cpp
-)
-
-# Platform-specific entry points
-if(APPLE)
-  set(VST3_SDK_ENTRY_SOURCES
-    ${VST3_SDK_DIR}/public.sdk/source/main/macmain.cpp
+# Create VST3 SDK static library (compiled once, linked by all plugins)
+if(NOT TARGET mplug_vst3_sdk)
+  add_library(mplug_vst3_sdk STATIC
+    # Base sources
+    ${VST3_SDK_DIR}/base/source/baseiids.cpp
+    ${VST3_SDK_DIR}/base/source/fobject.cpp
+    ${VST3_SDK_DIR}/base/source/fstring.cpp
+    ${VST3_SDK_DIR}/base/source/updatehandler.cpp
+    ${VST3_SDK_DIR}/base/thread/source/flock.cpp
+    # Plug interfaces
+    ${VST3_SDK_DIR}/pluginterfaces/base/funknown.cpp
+    ${VST3_SDK_DIR}/pluginterfaces/base/ustring.cpp
+    ${VST3_SDK_DIR}/pluginterfaces/base/coreiids.cpp
+    # Common
+    ${VST3_SDK_DIR}/public.sdk/source/common/commoniids.cpp
+    ${VST3_SDK_DIR}/public.sdk/source/common/pluginview.cpp
+    # VST (note: vstsinglecomponenteffect.cpp includes vsteditcontroller.cpp)
+    ${VST3_SDK_DIR}/public.sdk/source/vst/vstbus.cpp
+    ${VST3_SDK_DIR}/public.sdk/source/vst/vstcomponent.cpp
+    ${VST3_SDK_DIR}/public.sdk/source/vst/vstcomponentbase.cpp
+    ${VST3_SDK_DIR}/public.sdk/source/vst/vstinitiids.cpp
+    ${VST3_SDK_DIR}/public.sdk/source/vst/vstparameters.cpp
+    ${VST3_SDK_DIR}/public.sdk/source/vst/vstsinglecomponenteffect.cpp
+    # Factory
+    ${VST3_SDK_DIR}/public.sdk/source/main/pluginfactory.cpp
   )
-elseif(WIN32)
-  set(VST3_SDK_ENTRY_SOURCES
-    ${VST3_SDK_DIR}/public.sdk/source/main/dllmain.cpp
+
+  target_include_directories(mplug_vst3_sdk
+    PUBLIC
+      ${VST3_SDK_DIR}
+      ${VST3_SDK_DIR}/pluginterfaces
+      ${VST3_SDK_DIR}/public.sdk
+      ${VST3_SDK_DIR}/public.sdk/source
+      ${VST3_SDK_DIR}/base
   )
-else()
-  set(VST3_SDK_ENTRY_SOURCES
-    ${VST3_SDK_DIR}/public.sdk/source/main/linuxmain.cpp
-  )
+
+  # Always use RELEASE for VST3 SDK to avoid debug assertions
+  target_compile_definitions(mplug_vst3_sdk PUBLIC RELEASE=1)
+  target_compile_features(mplug_vst3_sdk PUBLIC cxx_std_20)
+
+  if(APPLE)
+    target_link_libraries(mplug_vst3_sdk PUBLIC "-framework Cocoa")
+  endif()
 endif()
 
-# Combine all SDK sources
-set(VST3_SDK_ALL_SOURCES
-  ${VST3_SDK_BASE_SOURCES}
-  ${VST3_SDK_PLUGINTERFACES_SOURCES}
-  ${VST3_SDK_COMMON_SOURCES}
-  ${VST3_SDK_VST_SOURCES}
-  ${VST3_SDK_FACTORY_SOURCES}
-  ${VST3_SDK_ENTRY_SOURCES}
-)
+# Platform-specific entry point source (must be per-plugin due to module init)
+if(APPLE)
+  set(VST3_SDK_ENTRY_SOURCE ${VST3_SDK_DIR}/public.sdk/source/main/macmain.cpp)
+elseif(WIN32)
+  set(VST3_SDK_ENTRY_SOURCE ${VST3_SDK_DIR}/public.sdk/source/main/dllmain.cpp)
+else()
+  set(VST3_SDK_ENTRY_SOURCE ${VST3_SDK_DIR}/public.sdk/source/main/linuxmain.cpp)
+endif()
 
 function(mplug_add_vst3 target_name)
   cmake_parse_arguments(VST3
@@ -147,10 +138,11 @@ MPLUG_VST3(
 ")
 
   # Create the VST3 plugin as a shared library
+  # Only plugin sources + entry point; SDK is linked as static library
   add_library(${target_name} MODULE
     ${VST3_SOURCES}
     ${VST3_ENTRY_FILE}
-    ${VST3_SDK_ALL_SOURCES}
+    ${VST3_SDK_ENTRY_SOURCE}
   )
 
   # Set C++20 standard
@@ -198,9 +190,6 @@ MPLUG_VST3(
         COMMENT "Copying PkgInfo to VST3 bundle"
       )
     endif()
-
-    # Link Cocoa framework on macOS
-    target_link_libraries(${target_name} PRIVATE "-framework Cocoa")
 
   elseif(WIN32)
     # Windows: .vst3 bundle structure
@@ -259,32 +248,22 @@ MPLUG_VST3(
     )
   endif()
 
-  # Link dependencies
+  # Link dependencies (SDK library provides include paths and definitions)
   target_link_libraries(${target_name}
     PRIVATE
+      mplug_vst3_sdk
       choc
   )
 
-  # Add include paths
+  # Add plugin-specific include paths
   target_include_directories(${target_name}
     PRIVATE
       ${CMAKE_CURRENT_SOURCE_DIR}
       ${CMAKE_SOURCE_DIR}/include
       ${CMAKE_SOURCE_DIR}/src/formats/vst3
-      ${VST3_SDK_DIR}
-      ${VST3_SDK_DIR}/pluginterfaces
-      ${VST3_SDK_DIR}/public.sdk
-      ${VST3_SDK_DIR}/public.sdk/source
-      ${VST3_SDK_DIR}/base
   )
 
-  # Define metadata as preprocessor macros
-  # Always use RELEASE for VST3 SDK to avoid its debug infrastructure
-  target_compile_definitions(${target_name}
-    PRIVATE
-      MPLUG_BUILDING_VST3=1
-      RELEASE=1
-  )
+  target_compile_definitions(${target_name} PRIVATE MPLUG_BUILDING_VST3=1)
 
   # Deploy plugin to system folder (if enabled)
   if(APPLE)
