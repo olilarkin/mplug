@@ -46,27 +46,12 @@ if(MPLUG_BUILD_BENCHMARKS)
   add_subdirectory(modules/benchmark)
 endif()
 
-# Core sources
-set(MPLUG_SOURCES
-  src/mplug_parameteter.cpp
-)
-
+# Core headers (sources added as needed)
 set(MPLUG_HEADERS
   include/mplug/mplug.h
-  include/mplug/mplug_parameter.h
-  include/mplug/mplug_paths.h
+  include/mplug/mplug_plugin.h
+  include/mplug/mplug_types.h
 )
-
-# Platform-specific sources
-if(APPLE)
-  list(APPEND MPLUG_SOURCES
-    src/platform/mplug_paths_mac.mm
-  )
-elseif(WIN32)
-  list(APPEND MPLUG_SOURCES
-    src/platform/mplug_paths_win.cpp
-  )
-endif()
 
 # Function to configure mplug target
 function(configure_mplug_target target_name)
@@ -104,19 +89,27 @@ function(configure_mplug_target target_name)
   )
 endfunction()
 
-# Static library
+# Static library (header-only for now, but keeping as INTERFACE)
 if(MPLUG_BUILD_STATIC)
-  add_library(mplug_static STATIC ${MPLUG_SOURCES} ${MPLUG_HEADERS})
-  configure_mplug_target(mplug_static)
-  set_target_properties(mplug_static PROPERTIES OUTPUT_NAME mplug)
+  add_library(mplug_static INTERFACE)
+  target_include_directories(mplug_static
+    INTERFACE
+      $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+      $<INSTALL_INTERFACE:include>
+  )
+  target_link_libraries(mplug_static INTERFACE choc)
   add_library(mplug::static ALIAS mplug_static)
 endif()
 
-# Shared library
+# Shared library (header-only for now, but keeping as INTERFACE)
 if(MPLUG_BUILD_SHARED)
-  add_library(mplug_shared SHARED ${MPLUG_SOURCES} ${MPLUG_HEADERS})
-  configure_mplug_target(mplug_shared)
-  set_target_properties(mplug_shared PROPERTIES OUTPUT_NAME mplug)
+  add_library(mplug_shared INTERFACE)
+  target_include_directories(mplug_shared
+    INTERFACE
+      $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+      $<INSTALL_INTERFACE:include>
+  )
+  target_link_libraries(mplug_shared INTERFACE choc)
   add_library(mplug::shared ALIAS mplug_shared)
 endif()
 

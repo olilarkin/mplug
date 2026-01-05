@@ -2,7 +2,7 @@ include(CTest)
 include(Catch)
 
 add_executable(mplug_tests
-  mplug_paths.cpp
+  mplug_plugin_test.cpp
 )
 
 target_link_libraries(mplug_tests
