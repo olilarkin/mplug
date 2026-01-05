@@ -44,6 +44,15 @@
       }
     },
     {
+      "name": "minsize",
+      "displayName": "Minimum Size Release",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "MinSizeRel",
+        "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON"
+      }
+    },
+    {
       "name": "asan",
       "displayName": "Address Sanitizer",
       "inherits": "base",
@@ -94,6 +103,10 @@
       "configurePreset": "relwithdebinfo"
     },
     {
+      "name": "minsize",
+      "configurePreset": "minsize"
+    },
+    {
       "name": "asan",
       "configurePreset": "asan"
     },
@@ -117,6 +130,13 @@
     {
       "name": "release",
       "configurePreset": "release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "minsize",
+      "configurePreset": "minsize",
       "output": {
         "outputOnFailure": true
       }
