@@ -91,7 +91,16 @@ public:
     switch (property)
     {
       case kAudioUnitProperty_StreamFormat:
-        if (scope == kAudioUnitScope_Input || scope == kAudioUnitScope_Output)
+        if (scope == kAudioUnitScope_Input)
+        {
+          // Instruments with no audio inputs have no input buses
+          if (PluginType::inputChannelCount() == 0) return kAudioUnitErr_InvalidScope;
+          if (element != 0) return kAudioUnitErr_InvalidElement;
+          if (dataSize) *dataSize = sizeof(AudioStreamBasicDescription);
+          if (writable) *writable = true;
+          return noErr;
+        }
+        if (scope == kAudioUnitScope_Output)
         {
           if (element != 0) return kAudioUnitErr_InvalidElement;
           if (dataSize) *dataSize = sizeof(AudioStreamBasicDescription);
@@ -101,7 +110,15 @@ public:
         return kAudioUnitErr_InvalidScope;
 
       case kAudioUnitProperty_SampleRate:
-        if (scope == kAudioUnitScope_Input || scope == kAudioUnitScope_Output)
+        if (scope == kAudioUnitScope_Input)
+        {
+          if (PluginType::inputChannelCount() == 0) return kAudioUnitErr_InvalidScope;
+          if (element != 0) return kAudioUnitErr_InvalidElement;
+          if (dataSize) *dataSize = sizeof(Float64);
+          if (writable) *writable = true;
+          return noErr;
+        }
+        if (scope == kAudioUnitScope_Output)
         {
           if (element != 0) return kAudioUnitErr_InvalidElement;
           if (dataSize) *dataSize = sizeof(Float64);
@@ -231,8 +248,14 @@ public:
     {
       case kAudioUnitProperty_StreamFormat:
       {
-        if (scope != kAudioUnitScope_Input && scope != kAudioUnitScope_Output)
+        if (scope == kAudioUnitScope_Input)
+        {
+          if (PluginType::inputChannelCount() == 0) return kAudioUnitErr_InvalidScope;
+        }
+        else if (scope != kAudioUnitScope_Output)
+        {
           return kAudioUnitErr_InvalidScope;
+        }
         if (element != 0) return kAudioUnitErr_InvalidElement;
         if (*dataSize < sizeof(AudioStreamBasicDescription))
           return kAudioUnitErr_InvalidPropertyValue;
@@ -262,8 +285,14 @@ public:
       }
 
       case kAudioUnitProperty_SampleRate:
-        if (scope != kAudioUnitScope_Input && scope != kAudioUnitScope_Output)
+        if (scope == kAudioUnitScope_Input)
+        {
+          if (PluginType::inputChannelCount() == 0) return kAudioUnitErr_InvalidScope;
+        }
+        else if (scope != kAudioUnitScope_Output)
+        {
           return kAudioUnitErr_InvalidScope;
+        }
         if (element != 0) return kAudioUnitErr_InvalidElement;
         if (*dataSize < sizeof(Float64)) return kAudioUnitErr_InvalidPropertyValue;
         *static_cast<Float64*>(data) = mSampleRate;
@@ -374,7 +403,15 @@ public:
         if (scope != kAudioUnitScope_Input && scope != kAudioUnitScope_Output)
           return kAudioUnitErr_InvalidScope;
         if (*dataSize < sizeof(UInt32)) return kAudioUnitErr_InvalidPropertyValue;
-        *static_cast<UInt32*>(data) = 1; // Single input/output bus
+        // Return 0 for input scope if plugin has no audio inputs (e.g., instruments)
+        if (scope == kAudioUnitScope_Input && PluginType::inputChannelCount() == 0)
+        {
+          *static_cast<UInt32*>(data) = 0;
+        }
+        else
+        {
+          *static_cast<UInt32*>(data) = 1;
+        }
         *dataSize = sizeof(UInt32);
         return noErr;
 
@@ -491,8 +528,14 @@ public:
     {
       case kAudioUnitProperty_StreamFormat:
       {
-        if (scope != kAudioUnitScope_Input && scope != kAudioUnitScope_Output)
+        if (scope == kAudioUnitScope_Input)
+        {
+          if (PluginType::inputChannelCount() == 0) return kAudioUnitErr_InvalidScope;
+        }
+        else if (scope != kAudioUnitScope_Output)
+        {
           return kAudioUnitErr_InvalidScope;
+        }
         if (element != 0) return kAudioUnitErr_InvalidElement;
         if (dataSize < sizeof(AudioStreamBasicDescription)) return kAudioUnitErr_InvalidPropertyValue;
 
@@ -518,8 +561,14 @@ public:
       }
 
       case kAudioUnitProperty_SampleRate:
-        if (scope != kAudioUnitScope_Input && scope != kAudioUnitScope_Output)
+        if (scope == kAudioUnitScope_Input)
+        {
+          if (PluginType::inputChannelCount() == 0) return kAudioUnitErr_InvalidScope;
+        }
+        else if (scope != kAudioUnitScope_Output)
+        {
           return kAudioUnitErr_InvalidScope;
+        }
         if (element != 0) return kAudioUnitErr_InvalidElement;
         if (dataSize < sizeof(Float64)) return kAudioUnitErr_InvalidPropertyValue;
         mSampleRate = *static_cast<const Float64*>(data);

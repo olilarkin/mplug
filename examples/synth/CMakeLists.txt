@@ -1,14 +1,16 @@
-add_library(mplug_synth STATIC
-  src/mplug_synth.h
-  src/mplug_synth.cpp
-)
+include(MPlugAudioUnit)
 
-target_link_libraries(mplug_synth
-  PRIVATE
-    mplug::mplug
-)
-
-target_include_directories(mplug_synth
-  PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
+# MPlugSynth AudioUnit (Instrument)
+mplug_add_audiounit(MPlugSynth
+  PLUGIN_CLASS MPlugSynth
+  FACTORY_NAME MPlugSynthAUFactory
+  IDENTIFIER "com.mplug.synth"
+  MANUFACTURER "MPlg"
+  SUBTYPE "synt"
+  TYPE "aumu"
+  VERSION "1.0.0"
+  SOURCES
+    src/mplug_synth.h
+    src/mplug_synth.cpp
+    src/mplug_synth_au.mm
 )
