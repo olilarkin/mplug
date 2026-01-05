@@ -2,7 +2,6 @@
 
 #include "mplug_types.h"
 
-#include <choc/audio/choc_SampleBuffers.h>
 #include <concepts>
 #include <cstddef>
 #include <string_view>
@@ -27,9 +26,7 @@ concept Plugin = requires(T& plugin, const T& constPlugin)
   { plugin.reset() } -> std::same_as<void>;
 
   // Processing (noexcept for RT safety)
-  requires noexcept(plugin.process(
-    std::declval<choc::buffer::ChannelArrayView<const float>>(),
-    std::declval<choc::buffer::ChannelArrayView<float>>()));
+  requires noexcept(plugin.process(std::declval<AudioInputsView>(), std::declval<AudioOutputsView>()));
 
   // Parameter access
   { constPlugin.getParameterValue(std::size_t{}) } -> std::convertible_to<double>;

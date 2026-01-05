@@ -1,7 +1,6 @@
 #pragma once
 
 #include <mplug/mplug.h>
-#include <choc/audio/choc_SampleBuffers.h>
 
 #include <atomic>
 #include <cmath>
@@ -63,8 +62,7 @@ public:
   void reset();
 
   // Processing
-  void process(choc::buffer::ChannelArrayView<const float> inputs,
-               choc::buffer::ChannelArrayView<float> outputs) noexcept;
+  void process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept;
 
   // Parameters
   double getParameterValue(std::size_t index) const;

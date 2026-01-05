@@ -12,8 +12,7 @@ void MPlugGain::reset()
   // No state to reset for a simple gain plugin
 }
 
-void MPlugGain::process(choc::buffer::ChannelArrayView<const float> inputs,
-                         choc::buffer::ChannelArrayView<float> outputs) noexcept
+void MPlugGain::process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept
 {
   const double gainDb = mGainDb.load(std::memory_order_relaxed);
   const auto gain = static_cast<float>(std::pow(10.0, gainDb / 20.0));

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <choc/audio/choc_SampleBuffers.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -117,5 +119,9 @@ struct AudioUnitInfo
   uint32_t manufacturer;
   std::string_view identifier;
 };
+
+// Audio buffer view type aliases for cleaner process() signatures
+using AudioInputsView = choc::buffer::ChannelArrayView<const float>;
+using AudioOutputsView = choc::buffer::ChannelArrayView<float>;
 
 } // namespace mplug

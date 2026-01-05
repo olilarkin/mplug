@@ -12,8 +12,7 @@ void MonoToStereo::reset()
   // No state to reset
 }
 
-void MonoToStereo::process(choc::buffer::ChannelArrayView<const float> inputs,
-                           choc::buffer::ChannelArrayView<float> outputs) noexcept
+void MonoToStereo::process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept
 {
   const double pan = mPan.load(std::memory_order_relaxed);
 

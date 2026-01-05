@@ -351,13 +351,22 @@ The adapter reports channel capabilities via `kAudioUnitProperty_SupportedNumCha
 | Optional buses | Multiple configs (required-only + all buses) |
 | Flexible n×n | `{-1, -2}` (wildcard) |
 
-## Audio Buffer Format
+## Audio Buffer Types
 
-The adapter uses CHOC's `ChannelArrayView` for audio buffers:
+mplug provides type aliases for cleaner code:
 
 ```cpp
-void process(choc::buffer::ChannelArrayView<const float> inputs,
-             choc::buffer::ChannelArrayView<float> outputs) noexcept
+namespace mplug
+{
+  using AudioInputsView = choc::buffer::ChannelArrayView<const float>;
+  using AudioOutputsView = choc::buffer::ChannelArrayView<float>;
+}
+```
+
+The `process()` method signature becomes:
+
+```cpp
+void process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept
 {
   const auto numChannels = std::min(inputs.getNumChannels(), outputs.getNumChannels());
   const auto numFrames = inputs.getNumFrames();

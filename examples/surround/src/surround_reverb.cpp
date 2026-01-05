@@ -44,8 +44,7 @@ void SurroundReverb::reset()
   }
 }
 
-void SurroundReverb::process(choc::buffer::ChannelArrayView<const float> inputs,
-                              choc::buffer::ChannelArrayView<float> outputs) noexcept
+void SurroundReverb::process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept
 {
   const auto mix = static_cast<float>(mMix.load(std::memory_order_relaxed) / 100.0);
   const auto decay = static_cast<float>(mDecay.load(std::memory_order_relaxed));

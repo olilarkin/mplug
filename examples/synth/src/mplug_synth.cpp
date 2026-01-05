@@ -10,8 +10,7 @@ void MPlugSynth::reset()
   mPhase = 0.0;
 }
 
-void MPlugSynth::process(choc::buffer::ChannelArrayView<const float> /*inputs*/,
-                         choc::buffer::ChannelArrayView<float> outputs) noexcept
+void MPlugSynth::process(mplug::AudioInputsView /*inputs*/, mplug::AudioOutputsView outputs) noexcept
 {
   const auto numFrames = outputs.getNumFrames();
   const auto numChannels = outputs.getNumChannels();

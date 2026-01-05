@@ -167,8 +167,7 @@ void MidiArpeggiator::handleNoteOff(int, int note)
   }
 }
 
-void MidiArpeggiator::process(choc::buffer::ChannelArrayView<const float>,
-                               choc::buffer::ChannelArrayView<float>) noexcept
+void MidiArpeggiator::process(mplug::AudioInputsView, mplug::AudioOutputsView) noexcept
 {
   // Clear previous output events
   mOutputEvents.clear();

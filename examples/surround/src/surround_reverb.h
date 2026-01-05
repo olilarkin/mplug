@@ -2,8 +2,6 @@
 
 #include <mplug/mplug.h>
 
-#include <choc/audio/choc_SampleBuffers.h>
-
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -49,8 +47,7 @@ public:
   void prepare(double sampleRate, int maxBlockSize);
   void reset();
 
-  void process(choc::buffer::ChannelArrayView<const float> inputs,
-               choc::buffer::ChannelArrayView<float> outputs) noexcept;
+  void process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept;
 
 private:
   static constexpr std::size_t kNumChannels = 6;

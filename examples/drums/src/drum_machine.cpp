@@ -104,8 +104,7 @@ void DrumMachine::handleNoteOff(int, int)
   // Drums don't respond to note off (they decay naturally)
 }
 
-void DrumMachine::process(choc::buffer::ChannelArrayView<const float>,
-                          choc::buffer::ChannelArrayView<float> outputs) noexcept
+void DrumMachine::process(mplug::AudioInputsView, mplug::AudioOutputsView outputs) noexcept
 {
   const auto volumeDb = mVolumeDb.load(std::memory_order_relaxed);
   const auto decay = mDecay.load(std::memory_order_relaxed);

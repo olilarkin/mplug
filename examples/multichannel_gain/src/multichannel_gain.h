@@ -2,11 +2,8 @@
 
 #include <mplug/mplug.h>
 
-#include <choc/audio/choc_SampleBuffers.h>
-
 #include <array>
 #include <atomic>
-#include <cmath>
 #include <cstddef>
 #include <string_view>
 
@@ -50,8 +47,7 @@ public:
   void prepare(double sampleRate, int maxBlockSize);
   void reset();
 
-  void process(choc::buffer::ChannelArrayView<const float> inputs,
-               choc::buffer::ChannelArrayView<float> outputs) noexcept;
+  void process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept;
 
   double getParameterValue(std::size_t index) const;
   void setParameterValue(std::size_t index, double value);

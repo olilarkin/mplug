@@ -14,8 +14,7 @@ void SidechainCompressor::reset()
   mEnvelope = 0.0;
 }
 
-void SidechainCompressor::process(choc::buffer::ChannelArrayView<const float> inputs,
-                                   choc::buffer::ChannelArrayView<float> outputs) noexcept
+void SidechainCompressor::process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept
 {
   const double thresholdDb = mThreshold.load(std::memory_order_relaxed);
   const double ratio = mRatio.load(std::memory_order_relaxed);
