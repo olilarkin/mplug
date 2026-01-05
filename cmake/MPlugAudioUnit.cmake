@@ -50,8 +50,8 @@ function(mplug_add_audiounit target_name)
   list(GET VERSION_LIST 2 VERSION_PATCH)
   math(EXPR AU_VERSION_HEX "(${VERSION_MAJOR} << 16) | (${VERSION_MINOR} << 8) | ${VERSION_PATCH}")
 
-  # Configure Info.plist
-  set(MPLUG_AU_BUNDLE_NAME ${target_name})
+  # Configure Info.plist (use plugin class name, not target name with suffix)
+  set(MPLUG_AU_BUNDLE_NAME ${AU_PLUGIN_CLASS})
   set(MPLUG_AU_BUNDLE_IDENTIFIER ${AU_IDENTIFIER})
   set(MPLUG_AU_VERSION ${AU_VERSION})
   set(MPLUG_AU_VERSION_HEX ${AU_VERSION_HEX})
@@ -86,7 +86,7 @@ MPLUG_AUDIOUNIT(${AU_PLUGIN_CLASS}, ${AU_FACTORY_NAME})
     BUNDLE_EXTENSION "component"
     MACOSX_BUNDLE_INFO_PLIST "${INFO_PLIST_OUT}"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out"
-    OUTPUT_NAME "${target_name}"
+    OUTPUT_NAME "${AU_PLUGIN_CLASS}"
     XCODE_ATTRIBUTE_WRAPPER_EXTENSION "component"
     XCODE_ATTRIBUTE_GENERATE_PKGINFO_FILE "YES"
     XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC "YES"
@@ -131,7 +131,7 @@ MPLUG_AUDIOUNIT(${AU_PLUGIN_CLASS}, ${AU_FACTORY_NAME})
   mplug_deploy_plugin(${target_name}
     FORMAT AU
     BUNDLE_PATH "$<TARGET_BUNDLE_DIR:${target_name}>"
-    PLUGIN_NAME "${target_name}.component"
+    PLUGIN_NAME "${AU_PLUGIN_CLASS}.component"
   )
 
 endfunction()

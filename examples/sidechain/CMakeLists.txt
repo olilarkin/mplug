@@ -3,7 +3,7 @@ include(MPlugClap)
 include(MPlugVST3)
 
 # MPlugSidechainCompressor AudioUnit - demonstrates multi-bus input (main + sidechain)
-mplug_add_audiounit(MPlugSidechainCompressor
+mplug_add_audiounit(MPlugSidechainCompressorAUv2
   PLUGIN_CLASS MPlugSidechainCompressor
   PLUGIN_HEADER src/sidechain_compressor.h
   FACTORY_NAME MPlugSidechainCompressorAUFactory

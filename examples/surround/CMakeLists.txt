@@ -3,7 +3,7 @@ include(MPlugClap)
 include(MPlugVST3)
 
 # MPlugSurroundReverb AudioUnit - demonstrates 5.1 surround (6-channel) I/O
-mplug_add_audiounit(MPlugSurroundReverb
+mplug_add_audiounit(MPlugSurroundReverbAUv2
   PLUGIN_CLASS MPlugSurroundReverb
   PLUGIN_HEADER src/surround_reverb.h
   FACTORY_NAME MPlugSurroundReverbAUFactory

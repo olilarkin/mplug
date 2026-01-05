@@ -3,7 +3,7 @@ include(MPlugClap)
 include(MPlugVST3)
 
 # MPlugSynth AudioUnit (Instrument)
-mplug_add_audiounit(MPlugSynth
+mplug_add_audiounit(MPlugSynthAUv2
   PLUGIN_CLASS MPlugSynth
   PLUGIN_HEADER src/mplug_synth.h
   FACTORY_NAME MPlugSynthAUFactory

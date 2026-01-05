@@ -3,7 +3,7 @@ include(MPlugClap)
 include(MPlugVST3)
 
 # MPlugMonoToStereo AudioUnit - demonstrates N-M channel configuration
-mplug_add_audiounit(MPlugMonoToStereo
+mplug_add_audiounit(MPlugMonoToStereoAUv2
   PLUGIN_CLASS MPlugMonoToStereo
   PLUGIN_HEADER src/mplug_mono_stereo.h
   FACTORY_NAME MPlugMonoToStereoAUFactory

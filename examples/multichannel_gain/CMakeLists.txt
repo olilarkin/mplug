@@ -3,7 +3,7 @@ include(MPlugClap)
 include(MPlugVST3)
 
 # MPlugMultiChannelGain AudioUnit
-mplug_add_audiounit(MPlugMultiChannelGain
+mplug_add_audiounit(MPlugMultiChannelGainAUv2
   PLUGIN_CLASS MPlugMultiChannelGain
   PLUGIN_HEADER src/multichannel_gain.h
   FACTORY_NAME MPlugMultiChannelGainAUFactory

@@ -3,7 +3,7 @@ include(MPlugClap)
 include(MPlugVST3)
 
 # MPlugMidiArpeggiator AudioUnit - demonstrates MIDI-only plugin (no audio I/O)
-mplug_add_audiounit(MPlugMidiArpeggiator
+mplug_add_audiounit(MPlugMidiArpeggiatorAUv2
   PLUGIN_CLASS MPlugMidiArpeggiator
   PLUGIN_HEADER src/midi_arpeggiator.h
   FACTORY_NAME MPlugMidiArpeggiatorAUFactory

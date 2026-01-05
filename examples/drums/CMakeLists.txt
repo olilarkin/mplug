@@ -3,7 +3,7 @@ include(MPlugClap)
 include(MPlugVST3)
 
 # MPlugDrumMachine AudioUnit - demonstrates multi-bus output (main + aux)
-mplug_add_audiounit(MPlugDrumMachine
+mplug_add_audiounit(MPlugDrumMachineAUv2
   PLUGIN_CLASS MPlugDrumMachine
   PLUGIN_HEADER src/drum_machine.h
   FACTORY_NAME MPlugDrumMachineAUFactory
