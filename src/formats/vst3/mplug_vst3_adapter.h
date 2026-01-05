@@ -315,10 +315,18 @@ public:
         }
         // Optional bus can be inactive - OK
       }
+      else if (busInfo.isFlexible())
+      {
+        // Flexible bus accepts any channel count from 1 to declared max
+        if (hostChannels > busInfo.channelCount)
+        {
+          return Steinberg::kResultFalse;
+        }
+        // Accept any count <= max
+      }
       else if (hostChannels != busInfo.channelCount)
       {
-        // Channel count mismatch - reject
-        // Plugin has fixed I/O configuration
+        // Fixed bus - channel count must match exactly
         return Steinberg::kResultFalse;
       }
     }
@@ -340,9 +348,18 @@ public:
         }
         // Optional bus can be inactive - OK
       }
+      else if (busInfo.isFlexible())
+      {
+        // Flexible bus accepts any channel count from 1 to declared max
+        if (hostChannels > busInfo.channelCount)
+        {
+          return Steinberg::kResultFalse;
+        }
+        // Accept any count <= max
+      }
       else if (hostChannels != busInfo.channelCount)
       {
-        // Channel count mismatch - reject
+        // Fixed bus - channel count must match exactly
         return Steinberg::kResultFalse;
       }
     }
@@ -566,17 +583,22 @@ public:
     }
 
     // Build input buffer view
-    // The plugin always expects its declared channel count - we provide silence for missing channels
-    const auto pluginInputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
+    // For fixed buses: provide silence for missing channels (plugin sees declared count)
+    // For flexible buses: pass actual host channel count (plugin adapts)
     std::size_t inputChannelIndex = 0;
+    std::size_t silenceIndex = 0;
 
     for (std::size_t busIdx = 0; busIdx < PluginType::inputBusCount(); ++busIdx)
     {
       const auto busInfo = PluginType::inputBusInfo(busIdx);
-      const auto busChannelCount = static_cast<std::size_t>(busInfo.channelCount);
       const auto activeBusChannels = static_cast<std::size_t>(mActiveInputChannels[busIdx]);
 
-      for (std::size_t ch = 0; ch < busChannelCount; ++ch)
+      // Flexible buses pass actual channel count; fixed buses pass declared count
+      const auto channelsToProvide = busInfo.isFlexible()
+                                       ? activeBusChannels
+                                       : static_cast<std::size_t>(busInfo.channelCount);
+
+      for (std::size_t ch = 0; ch < channelsToProvide; ++ch)
       {
         if (ch < activeBusChannels && busIdx < static_cast<std::size_t>(data.numInputs) &&
             data.inputs[busIdx].channelBuffers32 &&
@@ -587,25 +609,37 @@ public:
         }
         else
         {
-          // Use silence buffer for inactive/missing channels
-          mInputChannelPointers[inputChannelIndex] = mSilenceChannelPointers[inputChannelIndex];
+          // Use silence buffer for inactive/missing channels (only for fixed buses)
+          mInputChannelPointers[inputChannelIndex] = mSilenceChannelPointers[silenceIndex];
         }
         ++inputChannelIndex;
+        ++silenceIndex;
+      }
+
+      // For fixed buses, advance silence index past remaining declared channels
+      if (!busInfo.isFlexible())
+      {
+        silenceIndex = inputChannelIndex;
       }
     }
 
+    const auto actualInputChannels = inputChannelIndex;
+
     // Build output buffer view
-    // The plugin always expects its declared channel count - we discard to scratch for missing channels
-    const auto pluginOutputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
     std::size_t outputChannelIndex = 0;
+    std::size_t discardIndex = 0;
 
     for (std::size_t busIdx = 0; busIdx < PluginType::outputBusCount(); ++busIdx)
     {
       const auto busInfo = PluginType::outputBusInfo(busIdx);
-      const auto busChannelCount = static_cast<std::size_t>(busInfo.channelCount);
       const auto activeBusChannels = static_cast<std::size_t>(mActiveOutputChannels[busIdx]);
 
-      for (std::size_t ch = 0; ch < busChannelCount; ++ch)
+      // Flexible buses pass actual channel count; fixed buses pass declared count
+      const auto channelsToProvide = busInfo.isFlexible()
+                                       ? activeBusChannels
+                                       : static_cast<std::size_t>(busInfo.channelCount);
+
+      for (std::size_t ch = 0; ch < channelsToProvide; ++ch)
       {
         if (ch < activeBusChannels && busIdx < static_cast<std::size_t>(data.numOutputs) &&
             data.outputs[busIdx].channelBuffers32 &&
@@ -616,21 +650,30 @@ public:
         }
         else
         {
-          // Use discard buffer for inactive/missing channels
-          mOutputChannelPointers[outputChannelIndex] = mDiscardChannelPointers[outputChannelIndex];
+          // Use discard buffer for inactive/missing channels (only for fixed buses)
+          mOutputChannelPointers[outputChannelIndex] = mDiscardChannelPointers[discardIndex];
         }
         ++outputChannelIndex;
+        ++discardIndex;
+      }
+
+      // For fixed buses, advance discard index past remaining declared channels
+      if (!busInfo.isFlexible())
+      {
+        discardIndex = outputChannelIndex;
       }
     }
 
-    // Create choc buffer views with the plugin's expected channel counts
+    const auto actualOutputChannels = outputChannelIndex;
+
+    // Create choc buffer views with actual channel counts
     auto inputView = choc::buffer::createChannelArrayView(
       const_cast<const float* const*>(mInputChannelPointers.data()),
-      static_cast<choc::buffer::ChannelCount>(pluginInputChannels),
+      static_cast<choc::buffer::ChannelCount>(actualInputChannels),
       static_cast<choc::buffer::FrameCount>(data.numSamples));
 
     auto outputView = choc::buffer::createChannelArrayView(
-      mOutputChannelPointers.data(), static_cast<choc::buffer::ChannelCount>(pluginOutputChannels),
+      mOutputChannelPointers.data(), static_cast<choc::buffer::ChannelCount>(actualOutputChannels),
       static_cast<choc::buffer::FrameCount>(data.numSamples));
 
     // Process audio

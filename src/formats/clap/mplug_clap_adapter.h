@@ -23,19 +23,35 @@ public:
   ClapAdapter(const clap_plugin_descriptor* descriptor, const clap_host* host)
     : Base(descriptor, host)
   {
-    // Pre-allocate channel pointer arrays
-    const auto inputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
-    const auto outputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
-    mInputChannelPointers.resize(inputChannels);
-    mOutputChannelPointers.resize(outputChannels);
+    // Pre-allocate channel pointer arrays for maximum configuration
+    const auto maxInputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
+    const auto maxOutputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
+    mInputChannelPointers.resize(maxInputChannels);
+    mOutputChannelPointers.resize(maxOutputChannels);
+
+    // Initialize active channel counts to defaults
+    for (std::size_t i = 0; i < PluginType::inputBusCount(); ++i)
+    {
+      mActiveInputChannels.push_back(PluginType::inputBusInfo(i).channelCount);
+    }
+    for (std::size_t i = 0; i < PluginType::outputBusCount(); ++i)
+    {
+      mActiveOutputChannels.push_back(PluginType::outputBusInfo(i).channelCount);
+    }
   }
 
 protected:
   // Lifecycle
   bool activate(double sampleRate, uint32_t minFrameCount, uint32_t maxFrameCount) noexcept override
   {
+    (void)minFrameCount;
     mSampleRate = sampleRate;
     mMaxFrameCount = maxFrameCount;
+
+    // Allocate scratch buffers for silence/discard
+    mSilenceBuffer.resize(maxFrameCount, 0.0f);
+    mDiscardBuffer.resize(maxFrameCount, 0.0f);
+
     mPlugin.prepare(sampleRate, static_cast<int>(maxFrameCount));
     return true;
   }
@@ -43,6 +59,8 @@ protected:
   void deactivate() noexcept override
   {
     mPlugin.reset();
+    mSilenceBuffer.clear();
+    mDiscardBuffer.clear();
   }
 
   bool startProcessing() noexcept override
@@ -71,63 +89,88 @@ protected:
       return CLAP_PROCESS_CONTINUE;
     }
 
+    // Update active channel counts from host
+    updateActiveChannels(processContext);
+
     // Build input buffer view
-    const auto inputChannels = std::min(static_cast<std::size_t>(totalInputChannels<PluginType>()),
-                                        getActiveInputChannels(processContext));
-    for (std::size_t ch = 0; ch < inputChannels; ++ch)
+    // For fixed buses: provide silence for missing channels (plugin sees declared count)
+    // For flexible buses: pass actual host channel count (plugin adapts)
+    std::size_t inputChannelIndex = 0;
+
+    for (std::size_t busIdx = 0; busIdx < PluginType::inputBusCount(); ++busIdx)
     {
-      const auto [portIndex, channelIndex] = getInputPortAndChannel(ch);
-      if (portIndex < processContext->audio_inputs_count)
+      const auto busInfo = PluginType::inputBusInfo(busIdx);
+      const auto hostChannels = (busIdx < processContext->audio_inputs_count)
+                                  ? processContext->audio_inputs[busIdx].channel_count
+                                  : 0u;
+
+      // Flexible buses pass actual channel count; fixed buses pass declared count
+      const auto channelsToProvide = busInfo.isFlexible()
+                                       ? static_cast<std::size_t>(hostChannels)
+                                       : static_cast<std::size_t>(busInfo.channelCount);
+
+      for (std::size_t ch = 0; ch < channelsToProvide; ++ch)
       {
-        const auto& buffer = processContext->audio_inputs[portIndex];
-        if (channelIndex < buffer.channel_count && buffer.data32)
+        if (busIdx < processContext->audio_inputs_count &&
+            ch < processContext->audio_inputs[busIdx].channel_count &&
+            processContext->audio_inputs[busIdx].data32)
         {
-          mInputChannelPointers[ch] = buffer.data32[channelIndex];
+          mInputChannelPointers[inputChannelIndex] = processContext->audio_inputs[busIdx].data32[ch];
         }
         else
         {
-          mInputChannelPointers[ch] = nullptr;
+          // Use silence for missing channels
+          mInputChannelPointers[inputChannelIndex] = mSilenceBuffer.data();
         }
-      }
-      else
-      {
-        mInputChannelPointers[ch] = nullptr;
+        ++inputChannelIndex;
       }
     }
+
+    const auto actualInputChannels = inputChannelIndex;
 
     // Build output buffer view
-    const auto outputChannels = std::min(static_cast<std::size_t>(totalOutputChannels<PluginType>()),
-                                         getActiveOutputChannels(processContext));
-    for (std::size_t ch = 0; ch < outputChannels; ++ch)
+    std::size_t outputChannelIndex = 0;
+
+    for (std::size_t busIdx = 0; busIdx < PluginType::outputBusCount(); ++busIdx)
     {
-      const auto [portIndex, channelIndex] = getOutputPortAndChannel(ch);
-      if (portIndex < processContext->audio_outputs_count)
+      const auto busInfo = PluginType::outputBusInfo(busIdx);
+      const auto hostChannels = (busIdx < processContext->audio_outputs_count)
+                                  ? processContext->audio_outputs[busIdx].channel_count
+                                  : 0u;
+
+      // Flexible buses pass actual channel count; fixed buses pass declared count
+      const auto channelsToProvide = busInfo.isFlexible()
+                                       ? static_cast<std::size_t>(hostChannels)
+                                       : static_cast<std::size_t>(busInfo.channelCount);
+
+      for (std::size_t ch = 0; ch < channelsToProvide; ++ch)
       {
-        auto& buffer = processContext->audio_outputs[portIndex];
-        if (channelIndex < buffer.channel_count && buffer.data32)
+        if (busIdx < processContext->audio_outputs_count &&
+            ch < processContext->audio_outputs[busIdx].channel_count &&
+            processContext->audio_outputs[busIdx].data32)
         {
-          mOutputChannelPointers[ch] = buffer.data32[channelIndex];
+          mOutputChannelPointers[outputChannelIndex] = processContext->audio_outputs[busIdx].data32[ch];
         }
         else
         {
-          mOutputChannelPointers[ch] = nullptr;
+          // Use discard buffer for missing channels
+          mOutputChannelPointers[outputChannelIndex] = mDiscardBuffer.data();
         }
-      }
-      else
-      {
-        mOutputChannelPointers[ch] = nullptr;
+        ++outputChannelIndex;
       }
     }
 
-    // Create choc buffer views
+    const auto actualOutputChannels = outputChannelIndex;
+
+    // Create choc buffer views with actual channel counts
     auto inputView = choc::buffer::createChannelArrayView(
       const_cast<const float* const*>(mInputChannelPointers.data()),
-      static_cast<choc::buffer::ChannelCount>(inputChannels),
+      static_cast<choc::buffer::ChannelCount>(actualInputChannels),
       static_cast<choc::buffer::FrameCount>(frameCount));
 
     auto outputView = choc::buffer::createChannelArrayView(
       mOutputChannelPointers.data(),
-      static_cast<choc::buffer::ChannelCount>(outputChannels),
+      static_cast<choc::buffer::ChannelCount>(actualOutputChannels),
       static_cast<choc::buffer::FrameCount>(frameCount));
 
     // Process audio
@@ -570,54 +613,32 @@ private:
     }
   }
 
-  std::size_t getActiveInputChannels(const clap_process* processContext) const
+  void updateActiveChannels(const clap_process* processContext)
   {
-    std::size_t total = 0;
-    for (uint32_t i = 0; i < processContext->audio_inputs_count; ++i)
+    // Update active channel counts from host-provided buffers
+    for (std::size_t i = 0; i < PluginType::inputBusCount(); ++i)
     {
-      total += processContext->audio_inputs[i].channel_count;
-    }
-    return total;
-  }
-
-  std::size_t getActiveOutputChannels(const clap_process* processContext) const
-  {
-    std::size_t total = 0;
-    for (uint32_t i = 0; i < processContext->audio_outputs_count; ++i)
-    {
-      total += processContext->audio_outputs[i].channel_count;
-    }
-    return total;
-  }
-
-  std::pair<std::size_t, std::size_t> getInputPortAndChannel(std::size_t flatChannel) const
-  {
-    std::size_t accumulated = 0;
-    for (std::size_t port = 0; port < PluginType::inputBusCount(); ++port)
-    {
-      const auto channels = static_cast<std::size_t>(PluginType::inputBusInfo(port).channelCount);
-      if (flatChannel < accumulated + channels)
+      if (i < processContext->audio_inputs_count)
       {
-        return {port, flatChannel - accumulated};
+        mActiveInputChannels[i] = static_cast<int>(processContext->audio_inputs[i].channel_count);
       }
-      accumulated += channels;
-    }
-    return {0, 0};
-  }
-
-  std::pair<std::size_t, std::size_t> getOutputPortAndChannel(std::size_t flatChannel) const
-  {
-    std::size_t accumulated = 0;
-    for (std::size_t port = 0; port < PluginType::outputBusCount(); ++port)
-    {
-      const auto channels = static_cast<std::size_t>(PluginType::outputBusInfo(port).channelCount);
-      if (flatChannel < accumulated + channels)
+      else
       {
-        return {port, flatChannel - accumulated};
+        mActiveInputChannels[i] = 0;
       }
-      accumulated += channels;
     }
-    return {0, 0};
+
+    for (std::size_t i = 0; i < PluginType::outputBusCount(); ++i)
+    {
+      if (i < processContext->audio_outputs_count)
+      {
+        mActiveOutputChannels[i] = static_cast<int>(processContext->audio_outputs[i].channel_count);
+      }
+      else
+      {
+        mActiveOutputChannels[i] = 0;
+      }
+    }
   }
 
   PluginType mPlugin;
@@ -625,6 +646,14 @@ private:
   uint32_t mMaxFrameCount = 1024;
   std::vector<const float*> mInputChannelPointers;
   std::vector<float*> mOutputChannelPointers;
+
+  // Active channel counts per bus (updated from host each process call)
+  std::vector<int> mActiveInputChannels;
+  std::vector<int> mActiveOutputChannels;
+
+  // Scratch buffers for missing channels
+  std::vector<float> mSilenceBuffer;
+  std::vector<float> mDiscardBuffer;
 };
 
 }  // namespace mplug::clap
