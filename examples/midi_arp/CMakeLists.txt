@@ -1,3 +1,4 @@
+include(MPlugApp)
 include(MPlugAudioUnit)
 include(MPlugClap)
 include(MPlugVST3)
@@ -39,6 +40,18 @@ mplug_add_vst3(MPlugMidiArpeggiatorVST3
   VENDOR "MPlug"
   VERSION "1.0.0"
   CATEGORY "Fx"
+  SOURCES
+    src/midi_arpeggiator.h
+    src/midi_arpeggiator.cpp
+)
+
+# MPlugMidiArpeggiator Standalone App
+mplug_add_app(MPlugMidiArpeggiatorApp
+  PLUGIN_CLASS MPlugMidiArpeggiator
+  PLUGIN_HEADER src/midi_arpeggiator.h
+  APP_NAME "MPlug MIDI Arpeggiator"
+  IDENTIFIER "com.mplug.midi-arpeggiator.app"
+  VERSION "1.0.0"
   SOURCES
     src/midi_arpeggiator.h
     src/midi_arpeggiator.cpp

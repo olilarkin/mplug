@@ -1,0 +1,254 @@
+# MPlugApp.cmake
+# CMake module for creating standalone application targets
+
+function(mplug_add_app target_name)
+  cmake_parse_arguments(APP
+    ""
+    "PLUGIN_CLASS;PLUGIN_HEADER;APP_NAME;VERSION;IDENTIFIER"
+    "SOURCES"
+    ${ARGN}
+  )
+
+  if(NOT APP_PLUGIN_CLASS)
+    message(FATAL_ERROR "mplug_add_app: PLUGIN_CLASS is required")
+  endif()
+
+  if(NOT APP_PLUGIN_HEADER)
+    message(FATAL_ERROR "mplug_add_app: PLUGIN_HEADER is required (e.g., src/mplug_gain.h)")
+  endif()
+
+  if(NOT APP_APP_NAME)
+    set(APP_APP_NAME "${APP_PLUGIN_CLASS}")
+  endif()
+
+  if(NOT APP_VERSION)
+    set(APP_VERSION "1.0.0")
+  endif()
+
+  if(NOT APP_IDENTIFIER)
+    set(APP_IDENTIFIER "com.mplug.${APP_PLUGIN_CLASS}")
+  endif()
+
+  # Generate the app entry point source file
+  # Use .mm extension on Apple platforms for Objective-C++ support
+  if(APPLE)
+    set(APP_ENTRY_FILE "${CMAKE_CURRENT_BINARY_DIR}/${target_name}_app_entry.mm")
+  else()
+    set(APP_ENTRY_FILE "${CMAKE_CURRENT_BINARY_DIR}/${target_name}_app_entry.cpp")
+  endif()
+  file(WRITE "${APP_ENTRY_FILE}"
+"// Auto-generated app entry point for ${APP_PLUGIN_CLASS}
+#include \"${APP_PLUGIN_HEADER}\"
+#include \"mplug_app_main.h\"
+#include \"mplug_app_settings.h\"
+
+#include <choc/audio/io/choc_RtAudioPlayer.h>
+#include <choc/gui/choc_MessageLoop.h>
+#include <iostream>
+
+static constexpr const char* kAppName = \"${APP_APP_NAME}\";
+
+int main(int argc, const char* argv[])
+{
+  using PluginType = ${APP_PLUGIN_CLASS};
+
+  // Parse command line arguments
+  auto parsed = mplug::app::parseArguments<PluginType>(argc, argv);
+
+  // Handle early-exit flags
+  if (parsed.shouldShowHelp)
+  {
+    mplug::app::printUsage<PluginType>();
+    return 0;
+  }
+
+  if (parsed.shouldListParams)
+  {
+    mplug::app::printParameters<PluginType>();
+    return 0;
+  }
+
+  // Initialize message loop (required for GUI and RtAudio timer)
+  choc::messageloop::initialise();
+
+  // Load saved audio settings (CLI args override saved settings)
+  auto audioOptions = parsed.audioOptions;
+  auto savedSettings = mplug::app::loadAudioSettings(kAppName);
+
+  if (audioOptions.outputDeviceID.empty())
+    audioOptions.outputDeviceID = savedSettings.outputDeviceID;
+  if (audioOptions.inputDeviceID.empty())
+    audioOptions.inputDeviceID = savedSettings.inputDeviceID;
+  if (audioOptions.sampleRate == 0 && savedSettings.sampleRate != 0)
+    audioOptions.sampleRate = savedSettings.sampleRate;
+  if (audioOptions.blockSize == 0 && savedSettings.blockSize != 0)
+    audioOptions.blockSize = savedSettings.blockSize;
+
+  // Handle --list-devices (needs audio player)
+  if (parsed.shouldListDevices)
+  {
+    choc::audio::io::RtAudioMIDIPlayer audioPlayer(audioOptions, nullptr);
+    mplug::app::printDevices(audioPlayer);
+    return 0;
+  }
+
+  if (parsed.hasError)
+  {
+    std::cerr << parsed.errorMessage << \"\\n\";
+    mplug::app::printUsage<PluginType>();
+    return 1;
+  }
+
+  // Main loop - restarts when audio settings change
+  for (;;)
+  {
+    // Create audio player with current options
+    choc::audio::io::RtAudioMIDIPlayer audioPlayer(audioOptions, [](const std::string& message)
+    {
+      std::cout << \"[Audio] \" << message << \"\\n\";
+    });
+
+    // Create and run app
+    mplug::app::AppAdapter<PluginType> app(parsed.options);
+    int result = app.run(audioPlayer);
+
+    // Check if restart was requested with new audio settings
+    if (app.restartRequested())
+    {
+      auto newSettings = app.getNewSettings();
+      audioOptions.inputDeviceID = newSettings.inputDeviceID;
+      audioOptions.outputDeviceID = newSettings.outputDeviceID;
+      audioOptions.sampleRate = newSettings.sampleRate;
+      audioOptions.blockSize = newSettings.blockSize;
+
+      // Save settings for next session
+      mplug::app::saveAudioSettings(kAppName, newSettings);
+      continue;
+    }
+
+    return result;
+  }
+}
+")
+
+  # Create the standalone application
+  # Note: RtAudioMIDIPlayer is included in the entry point (can only be included once)
+  add_executable(${target_name}
+    ${APP_SOURCES}
+    ${APP_ENTRY_FILE}
+  )
+
+  target_compile_features(${target_name} PRIVATE cxx_std_20)
+
+  # Include paths
+  target_include_directories(${target_name}
+    PRIVATE
+      ${CMAKE_CURRENT_SOURCE_DIR}
+      ${CMAKE_SOURCE_DIR}/include
+      ${CMAKE_SOURCE_DIR}/src/formats/app
+  )
+
+  # Link CHOC
+  target_link_libraries(${target_name}
+    PRIVATE
+      choc
+  )
+
+  # Platform-specific configuration
+  if(APPLE)
+    set_target_properties(${target_name} PROPERTIES
+      MACOSX_BUNDLE TRUE
+      MACOSX_BUNDLE_BUNDLE_NAME "${APP_APP_NAME}"
+      MACOSX_BUNDLE_BUNDLE_VERSION "${APP_VERSION}"
+      MACOSX_BUNDLE_SHORT_VERSION_STRING "${APP_VERSION}"
+      MACOSX_BUNDLE_GUI_IDENTIFIER "${APP_IDENTIFIER}"
+      RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out"
+      OUTPUT_NAME "${APP_APP_NAME}"
+    )
+
+    # Configure Info.plist for macOS bundle
+    set(MPLUG_APP_BUNDLE_NAME ${APP_APP_NAME})
+    set(MPLUG_APP_BUNDLE_IDENTIFIER ${APP_IDENTIFIER})
+    set(MPLUG_APP_VERSION ${APP_VERSION})
+
+    set(INFO_PLIST_IN "${CMAKE_CURRENT_SOURCE_DIR}/resources/App-Info.plist.in")
+    if(NOT EXISTS "${INFO_PLIST_IN}")
+      set(INFO_PLIST_IN "${CMAKE_SOURCE_DIR}/cmake/templates/App-Info.plist.in")
+    endif()
+
+    if(EXISTS "${INFO_PLIST_IN}")
+      set(INFO_PLIST_OUT "${CMAKE_CURRENT_BINARY_DIR}/${target_name}-App-Info.plist")
+      configure_file("${INFO_PLIST_IN}" "${INFO_PLIST_OUT}" @ONLY)
+      set_target_properties(${target_name} PROPERTIES
+        MACOSX_BUNDLE_INFO_PLIST "${INFO_PLIST_OUT}"
+      )
+    endif()
+
+    # Link macOS frameworks for audio/MIDI/GUI
+    find_library(COREAUDIO_FRAMEWORK CoreAudio REQUIRED)
+    find_library(COREMIDI_FRAMEWORK CoreMIDI REQUIRED)
+    find_library(AUDIOTOOLBOX_FRAMEWORK AudioToolbox REQUIRED)
+    find_library(APPKIT_FRAMEWORK AppKit REQUIRED)
+    find_library(WEBKIT_FRAMEWORK WebKit REQUIRED)
+    find_library(COREFOUNDATION_FRAMEWORK CoreFoundation REQUIRED)
+
+    target_link_libraries(${target_name} PRIVATE
+      ${COREAUDIO_FRAMEWORK}
+      ${COREMIDI_FRAMEWORK}
+      ${AUDIOTOOLBOX_FRAMEWORK}
+      ${APPKIT_FRAMEWORK}
+      ${WEBKIT_FRAMEWORK}
+      ${COREFOUNDATION_FRAMEWORK}
+    )
+
+  elseif(WIN32)
+    set_target_properties(${target_name} PROPERTIES
+      RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out"
+      OUTPUT_NAME "${APP_APP_NAME}"
+    )
+
+    # Link Windows libraries for WASAPI audio and MIDI
+    target_link_libraries(${target_name} PRIVATE
+      winmm
+      ole32
+      oleaut32
+      ksuser
+      mfplat
+      mfuuid
+    )
+
+  else()
+    # Linux
+    set_target_properties(${target_name} PROPERTIES
+      RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out"
+      OUTPUT_NAME "${APP_APP_NAME}"
+    )
+
+    # Find GTK and WebKit for GUI
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(GTK3 REQUIRED gtk+-3.0)
+    pkg_check_modules(WEBKIT2 webkit2gtk-4.1)
+
+    if(NOT WEBKIT2_FOUND)
+      pkg_check_modules(WEBKIT2 REQUIRED webkit2gtk-4.0)
+    endif()
+
+    target_include_directories(${target_name} PRIVATE
+      ${GTK3_INCLUDE_DIRS}
+      ${WEBKIT2_INCLUDE_DIRS}
+    )
+
+    target_link_libraries(${target_name} PRIVATE
+      ${GTK3_LIBRARIES}
+      ${WEBKIT2_LIBRARIES}
+      pthread
+      asound
+    )
+  endif()
+
+  target_compile_definitions(${target_name} PRIVATE
+    MPLUG_BUILDING_APP=1
+    MPLUG_APP_NAME="${APP_APP_NAME}"
+  )
+
+endfunction()

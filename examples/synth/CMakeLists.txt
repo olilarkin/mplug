@@ -1,3 +1,4 @@
+include(MPlugApp)
 include(MPlugAudioUnit)
 include(MPlugClap)
 include(MPlugVST3)
@@ -39,6 +40,18 @@ mplug_add_vst3(MPlugSynthVST3
   VENDOR "MPlug"
   VERSION "1.0.0"
   CATEGORY "Instrument|Synth"
+  SOURCES
+    src/mplug_synth.h
+    src/mplug_synth.cpp
+)
+
+# MPlugSynth Standalone App
+mplug_add_app(MPlugSynthApp
+  PLUGIN_CLASS MPlugSynth
+  PLUGIN_HEADER src/mplug_synth.h
+  APP_NAME "MPlug Synth"
+  IDENTIFIER "com.mplug.synth.app"
+  VERSION "1.0.0"
   SOURCES
     src/mplug_synth.h
     src/mplug_synth.cpp

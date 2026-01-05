@@ -1,3 +1,4 @@
+include(MPlugApp)
 include(MPlugAudioUnit)
 include(MPlugClap)
 include(MPlugVST3)
@@ -39,6 +40,18 @@ mplug_add_vst3(MPlugMultiChannelGainVST3
   VENDOR "MPlug"
   VERSION "1.0.0"
   CATEGORY "Fx"
+  SOURCES
+    src/multichannel_gain.h
+    src/multichannel_gain.cpp
+)
+
+# MPlugMultiChannelGain Standalone App
+mplug_add_app(MPlugMultiChannelGainApp
+  PLUGIN_CLASS MPlugMultiChannelGain
+  PLUGIN_HEADER src/multichannel_gain.h
+  APP_NAME "MPlug MultiChannel Gain"
+  IDENTIFIER "com.mplug.multichannel-gain.app"
+  VERSION "1.0.0"
   SOURCES
     src/multichannel_gain.h
     src/multichannel_gain.cpp

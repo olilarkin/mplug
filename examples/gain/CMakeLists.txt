@@ -1,3 +1,4 @@
+include(MPlugApp)
 include(MPlugAudioUnit)
 include(MPlugClap)
 include(MPlugVST3)
@@ -65,4 +66,20 @@ mplug_add_vst3(MPlugGainVST3
 )
 if(MPLUG_GAIN_EDITOR_LIBS)
   target_link_libraries(MPlugGainVST3 PRIVATE ${MPLUG_GAIN_EDITOR_LIBS})
+endif()
+
+# MPlugGain Standalone App
+mplug_add_app(MPlugGainApp
+  PLUGIN_CLASS MPlugGain
+  PLUGIN_HEADER src/mplug_gain.h
+  APP_NAME "MPlug Gain"
+  IDENTIFIER "com.mplug.gain.app"
+  VERSION "1.0.0"
+  SOURCES
+    src/mplug_gain.h
+    src/mplug_gain.cpp
+    ${MPLUG_GAIN_EDITOR_SOURCES}
+)
+if(MPLUG_GAIN_EDITOR_LIBS)
+  target_link_libraries(MPlugGainApp PRIVATE ${MPLUG_GAIN_EDITOR_LIBS})
 endif()

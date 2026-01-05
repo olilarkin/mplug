@@ -1,3 +1,4 @@
+include(MPlugApp)
 include(MPlugAudioUnit)
 include(MPlugClap)
 include(MPlugVST3)
@@ -39,6 +40,18 @@ mplug_add_vst3(MPlugMonoToStereoVST3
   VENDOR "MPlug"
   VERSION "1.0.0"
   CATEGORY "Fx|Tools"
+  SOURCES
+    src/mplug_mono_stereo.h
+    src/mplug_mono_stereo.cpp
+)
+
+# MPlugMonoToStereo Standalone App - demonstrates WebView auto-UI
+mplug_add_app(MPlugMonoToStereoApp
+  PLUGIN_CLASS MPlugMonoToStereo
+  PLUGIN_HEADER src/mplug_mono_stereo.h
+  APP_NAME "MPlug Mono To Stereo"
+  IDENTIFIER "com.mplug.mono-to-stereo.app"
+  VERSION "1.0.0"
   SOURCES
     src/mplug_mono_stereo.h
     src/mplug_mono_stereo.cpp

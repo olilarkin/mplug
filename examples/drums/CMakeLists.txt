@@ -1,3 +1,4 @@
+include(MPlugApp)
 include(MPlugAudioUnit)
 include(MPlugClap)
 include(MPlugVST3)
@@ -39,6 +40,18 @@ mplug_add_vst3(MPlugDrumMachineVST3
   VENDOR "MPlug"
   VERSION "1.0.0"
   CATEGORY "Instrument|Drum"
+  SOURCES
+    src/drum_machine.h
+    src/drum_machine.cpp
+)
+
+# MPlugDrumMachine Standalone App
+mplug_add_app(MPlugDrumMachineApp
+  PLUGIN_CLASS MPlugDrumMachine
+  PLUGIN_HEADER src/drum_machine.h
+  APP_NAME "MPlug Drum Machine"
+  IDENTIFIER "com.mplug.drum-machine.app"
+  VERSION "1.0.0"
   SOURCES
     src/drum_machine.h
     src/drum_machine.cpp

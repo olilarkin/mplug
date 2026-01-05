@@ -1,3 +1,4 @@
+include(MPlugApp)
 include(MPlugAudioUnit)
 include(MPlugClap)
 include(MPlugVST3)
@@ -39,6 +40,18 @@ mplug_add_vst3(MPlugSurroundReverbVST3
   VENDOR "MPlug"
   VERSION "1.0.0"
   CATEGORY "Fx|Reverb"
+  SOURCES
+    src/surround_reverb.h
+    src/surround_reverb.cpp
+)
+
+# MPlugSurroundReverb Standalone App
+mplug_add_app(MPlugSurroundReverbApp
+  PLUGIN_CLASS MPlugSurroundReverb
+  PLUGIN_HEADER src/surround_reverb.h
+  APP_NAME "MPlug Surround Reverb"
+  IDENTIFIER "com.mplug.surround-reverb.app"
+  VERSION "1.0.0"
   SOURCES
     src/surround_reverb.h
     src/surround_reverb.cpp

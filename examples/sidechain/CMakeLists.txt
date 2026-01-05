@@ -1,3 +1,4 @@
+include(MPlugApp)
 include(MPlugAudioUnit)
 include(MPlugClap)
 include(MPlugVST3)
@@ -39,6 +40,18 @@ mplug_add_vst3(MPlugSidechainCompressorVST3
   VENDOR "MPlug"
   VERSION "1.0.0"
   CATEGORY "Fx|Dynamics"
+  SOURCES
+    src/sidechain_compressor.h
+    src/sidechain_compressor.cpp
+)
+
+# MPlugSidechainCompressor Standalone App
+mplug_add_app(MPlugSidechainCompressorApp
+  PLUGIN_CLASS MPlugSidechainCompressor
+  PLUGIN_HEADER src/sidechain_compressor.h
+  APP_NAME "MPlug Sidechain Compressor"
+  IDENTIFIER "com.mplug.sidechain-compressor.app"
+  VERSION "1.0.0"
   SOURCES
     src/sidechain_compressor.h
     src/sidechain_compressor.cpp
