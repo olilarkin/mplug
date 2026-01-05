@@ -8,12 +8,12 @@
 #include <cstdint>
 #include <string_view>
 
-/// DrumMachine - A simple drum synthesizer with multi-output
+/// MPlugDrumMachine - A simple drum synthesizer with multi-output
 /// Demonstrates multi-bus output configuration (main + aux outputs)
-class DrumMachine
+class MPlugDrumMachine
 {
 public:
-  static constexpr std::string_view name() { return "DrumMachine"; }
+  static constexpr std::string_view name() { return "MPlugDrumMachine"; }
   static constexpr bool processesMidi() { return true; }  // Instruments receive MIDI
 
   // No audio input (instrument)

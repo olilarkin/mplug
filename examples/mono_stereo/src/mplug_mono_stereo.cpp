@@ -2,17 +2,17 @@
 
 #include <cmath>
 
-void MonoToStereo::prepare(double sampleRate, int)
+void MPlugMonoToStereo::prepare(double sampleRate, int)
 {
   mSampleRate = sampleRate;
 }
 
-void MonoToStereo::reset()
+void MPlugMonoToStereo::reset()
 {
   // No state to reset
 }
 
-void MonoToStereo::process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept
+void MPlugMonoToStereo::process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept
 {
   const double pan = mPan.load(std::memory_order_relaxed);
 
@@ -38,7 +38,7 @@ void MonoToStereo::process(mplug::AudioInputsView inputs, mplug::AudioOutputsVie
   }
 }
 
-double MonoToStereo::getParameterValue(std::size_t index) const
+double MPlugMonoToStereo::getParameterValue(std::size_t index) const
 {
   if (index == 0)
   {
@@ -47,7 +47,7 @@ double MonoToStereo::getParameterValue(std::size_t index) const
   return 0.0;
 }
 
-void MonoToStereo::setParameterValue(std::size_t index, double value)
+void MPlugMonoToStereo::setParameterValue(std::size_t index, double value)
 {
   if (index == 0)
   {

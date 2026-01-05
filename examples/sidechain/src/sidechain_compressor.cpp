@@ -3,18 +3,18 @@
 #include <cmath>
 #include <algorithm>
 
-void SidechainCompressor::prepare(double sampleRate, int)
+void MPlugSidechainCompressor::prepare(double sampleRate, int)
 {
   mSampleRate = sampleRate;
   mEnvelope = 0.0;
 }
 
-void SidechainCompressor::reset()
+void MPlugSidechainCompressor::reset()
 {
   mEnvelope = 0.0;
 }
 
-void SidechainCompressor::process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept
+void MPlugSidechainCompressor::process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept
 {
   const double thresholdDb = mThreshold.load(std::memory_order_relaxed);
   const double ratio = mRatio.load(std::memory_order_relaxed);
@@ -82,7 +82,7 @@ void SidechainCompressor::process(mplug::AudioInputsView inputs, mplug::AudioOut
   mEnvelope = static_cast<double>(envelope);
 }
 
-double SidechainCompressor::getParameterValue(std::size_t index) const
+double MPlugSidechainCompressor::getParameterValue(std::size_t index) const
 {
   switch (index)
   {
@@ -94,7 +94,7 @@ double SidechainCompressor::getParameterValue(std::size_t index) const
   }
 }
 
-void SidechainCompressor::setParameterValue(std::size_t index, double value)
+void MPlugSidechainCompressor::setParameterValue(std::size_t index, double value)
 {
   switch (index)
   {

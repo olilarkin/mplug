@@ -1,11 +1,11 @@
 include(MPlugAudioUnit)
 include(MPlugClap)
 
-# DrumMachine AudioUnit - demonstrates multi-bus output (main + aux)
-mplug_add_audiounit(DrumMachine
-  PLUGIN_CLASS DrumMachine
+# MPlugDrumMachine AudioUnit - demonstrates multi-bus output (main + aux)
+mplug_add_audiounit(MPlugDrumMachine
+  PLUGIN_CLASS MPlugDrumMachine
   PLUGIN_HEADER src/drum_machine.h
-  FACTORY_NAME DrumMachineAUFactory
+  FACTORY_NAME MPlugDrumMachineAUFactory
   IDENTIFIER "com.mplug.drum-machine"
   MANUFACTURER "MPlg"
   SUBTYPE "drmm"
@@ -16,9 +16,9 @@ mplug_add_audiounit(DrumMachine
     src/drum_machine.cpp
 )
 
-# DrumMachine CLAP - demonstrates multi-bus output (main + aux)
-mplug_add_clap(DrumMachineClap
-  PLUGIN_CLASS DrumMachine
+# MPlugDrumMachine CLAP - demonstrates multi-bus output (main + aux)
+mplug_add_clap(MPlugDrumMachineClap
+  PLUGIN_CLASS MPlugDrumMachine
   PLUGIN_HEADER src/drum_machine.h
   PLUGIN_ID "com.mplug.drum-machine"
   VENDOR "MPlug"

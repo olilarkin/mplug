@@ -1,11 +1,11 @@
 include(MPlugAudioUnit)
 include(MPlugClap)
 
-# MultiChannelGain AudioUnit
-mplug_add_audiounit(MultiChannelGain
-  PLUGIN_CLASS MultiChannelGain
+# MPlugMultiChannelGain AudioUnit
+mplug_add_audiounit(MPlugMultiChannelGain
+  PLUGIN_CLASS MPlugMultiChannelGain
   PLUGIN_HEADER src/multichannel_gain.h
-  FACTORY_NAME MultiChannelGainAUFactory
+  FACTORY_NAME MPlugMultiChannelGainAUFactory
   IDENTIFIER "com.mplug.multichannel-gain"
   MANUFACTURER "MPlg"
   SUBTYPE "mcgn"
@@ -16,9 +16,9 @@ mplug_add_audiounit(MultiChannelGain
     src/multichannel_gain.cpp
 )
 
-# MultiChannelGain CLAP - demonstrates flexible channel configuration
-mplug_add_clap(MultiChannelGainClap
-  PLUGIN_CLASS MultiChannelGain
+# MPlugMultiChannelGain CLAP - demonstrates flexible channel configuration
+mplug_add_clap(MPlugMultiChannelGainClap
+  PLUGIN_CLASS MPlugMultiChannelGain
   PLUGIN_HEADER src/multichannel_gain.h
   PLUGIN_ID "com.mplug.multichannel-gain"
   VENDOR "MPlug"

@@ -8,12 +8,12 @@
 #include <string_view>
 #include <vector>
 
-/// SurroundReverb - A simple 5.1 surround reverb effect
+/// MPlugSurroundReverb - A simple 5.1 surround reverb effect
 /// Demonstrates 6-channel I/O configuration
-class SurroundReverb
+class MPlugSurroundReverb
 {
 public:
-  static constexpr std::string_view name() { return "SurroundReverb"; }
+  static constexpr std::string_view name() { return "MPlugSurroundReverb"; }
 
   // 5.1 surround: L, R, C, LFE, Ls, Rs (6 channels)
   static constexpr std::size_t inputBusCount() { return 1; }

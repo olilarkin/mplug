@@ -2,16 +2,16 @@
 
 #include <cmath>
 
-void MultiChannelGain::prepare(double sampleRate, int)
+void MPlugMultiChannelGain::prepare(double sampleRate, int)
 {
   mSampleRate = sampleRate;
 }
 
-void MultiChannelGain::reset()
+void MPlugMultiChannelGain::reset()
 {
 }
 
-void MultiChannelGain::process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept
+void MPlugMultiChannelGain::process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept
 {
   const double gainDb = mGainDb.load(std::memory_order_relaxed);
   const auto gain = static_cast<float>(std::pow(10.0, gainDb / 20.0));
@@ -32,7 +32,7 @@ void MultiChannelGain::process(mplug::AudioInputsView inputs, mplug::AudioOutput
   }
 }
 
-double MultiChannelGain::getParameterValue(std::size_t index) const
+double MPlugMultiChannelGain::getParameterValue(std::size_t index) const
 {
   if (index == 0)
   {
@@ -41,7 +41,7 @@ double MultiChannelGain::getParameterValue(std::size_t index) const
   return 0.0;
 }
 
-void MultiChannelGain::setParameterValue(std::size_t index, double value)
+void MPlugMultiChannelGain::setParameterValue(std::size_t index, double value)
 {
   if (index == 0)
   {

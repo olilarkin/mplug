@@ -9,12 +9,12 @@
 #include <string_view>
 #include <vector>
 
-/// MidiArpeggiator - A simple MIDI arpeggiator
+/// MPlugMidiArpeggiator - A simple MIDI arpeggiator
 /// Demonstrates MIDI-only plugin (aumi) with no audio I/O
-class MidiArpeggiator
+class MPlugMidiArpeggiator
 {
 public:
-  static constexpr std::string_view name() { return "MidiArpeggiator"; }
+  static constexpr std::string_view name() { return "MPlugMidiArpeggiator"; }
 
   // No audio I/O (MIDI-only plugin)
   static constexpr std::size_t inputBusCount() { return 0; }

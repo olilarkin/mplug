@@ -1,11 +1,11 @@
 include(MPlugAudioUnit)
 include(MPlugClap)
 
-# SidechainCompressor AudioUnit - demonstrates multi-bus input (main + sidechain)
-mplug_add_audiounit(SidechainCompressor
-  PLUGIN_CLASS SidechainCompressor
+# MPlugSidechainCompressor AudioUnit - demonstrates multi-bus input (main + sidechain)
+mplug_add_audiounit(MPlugSidechainCompressor
+  PLUGIN_CLASS MPlugSidechainCompressor
   PLUGIN_HEADER src/sidechain_compressor.h
-  FACTORY_NAME SidechainCompressorAUFactory
+  FACTORY_NAME MPlugSidechainCompressorAUFactory
   IDENTIFIER "com.mplug.sidechain"
   MANUFACTURER "MPlg"
   SUBTYPE "scmp"
@@ -16,9 +16,9 @@ mplug_add_audiounit(SidechainCompressor
     src/sidechain_compressor.cpp
 )
 
-# SidechainCompressor CLAP - demonstrates multi-bus input (main + sidechain)
-mplug_add_clap(SidechainCompressorClap
-  PLUGIN_CLASS SidechainCompressor
+# MPlugSidechainCompressor CLAP - demonstrates multi-bus input (main + sidechain)
+mplug_add_clap(MPlugSidechainCompressorClap
+  PLUGIN_CLASS MPlugSidechainCompressor
   PLUGIN_HEADER src/sidechain_compressor.h
   PLUGIN_ID "com.mplug.sidechain-compressor"
   VENDOR "MPlug"

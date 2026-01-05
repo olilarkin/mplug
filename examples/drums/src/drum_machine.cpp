@@ -3,13 +3,13 @@
 #include <algorithm>
 #include <cmath>
 
-void DrumMachine::prepare(double sampleRate, int)
+void MPlugDrumMachine::prepare(double sampleRate, int)
 {
   mSampleRate = sampleRate;
   reset();
 }
 
-void DrumMachine::reset()
+void MPlugDrumMachine::reset()
 {
   for (auto& voice : mVoices)
   {
@@ -19,14 +19,14 @@ void DrumMachine::reset()
   mNoiseState = 12345;
 }
 
-float DrumMachine::nextNoise()
+float MPlugDrumMachine::nextNoise()
 {
   // Simple LCG noise generator
   mNoiseState = mNoiseState * 1664525u + 1013904223u;
   return (static_cast<float>(mNoiseState) / static_cast<float>(0xFFFFFFFF)) * 2.0f - 1.0f;
 }
 
-void DrumMachine::handleNoteOn(int, int note, float velocity)
+void MPlugDrumMachine::handleNoteOn(int, int note, float velocity)
 {
   // Map MIDI notes to drum sounds
   // C1 (36) = Kick, D1 (38) = Snare, F#1 (42) = HiHat, C2-G2 (48-55) = Toms
@@ -99,12 +99,12 @@ void DrumMachine::handleNoteOn(int, int note, float velocity)
   }
 }
 
-void DrumMachine::handleNoteOff(int, int)
+void MPlugDrumMachine::handleNoteOff(int, int)
 {
   // Drums don't respond to note off (they decay naturally)
 }
 
-void DrumMachine::process(mplug::AudioInputsView, mplug::AudioOutputsView outputs) noexcept
+void MPlugDrumMachine::process(mplug::AudioInputsView, mplug::AudioOutputsView outputs) noexcept
 {
   const auto volumeDb = mVolumeDb.load(std::memory_order_relaxed);
   const auto decay = mDecay.load(std::memory_order_relaxed);
@@ -206,7 +206,7 @@ void DrumMachine::process(mplug::AudioInputsView, mplug::AudioOutputsView output
   }
 }
 
-double DrumMachine::getParameterValue(std::size_t index) const
+double MPlugDrumMachine::getParameterValue(std::size_t index) const
 {
   switch (index)
   {
@@ -216,7 +216,7 @@ double DrumMachine::getParameterValue(std::size_t index) const
   }
 }
 
-void DrumMachine::setParameterValue(std::size_t index, double value)
+void MPlugDrumMachine::setParameterValue(std::size_t index, double value)
 {
   switch (index)
   {

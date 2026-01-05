@@ -7,9 +7,9 @@
 #include <cstddef>
 #include <string_view>
 
-/// MultiChannelGain - A gain plugin that supports any channel count (n×n)
+/// MPlugMultiChannelGain - A gain plugin that supports any channel count (n×n)
 /// Demonstrates flexible channel configuration where input channels must equal output channels
-class MultiChannelGain
+class MPlugMultiChannelGain
 {
 public:
   static constexpr std::string_view name() { return "MultiChannel Gain"; }
@@ -57,5 +57,5 @@ private:
   double mSampleRate = 44100.0;
 };
 
-static_assert(mplug::Plugin<MultiChannelGain>, "MultiChannelGain must satisfy the Plugin concept");
-static_assert(mplug::hasFlexibleChannels<MultiChannelGain>(), "MultiChannelGain should have flexible channels");
+static_assert(mplug::Plugin<MPlugMultiChannelGain>, "MPlugMultiChannelGain must satisfy the Plugin concept");
+static_assert(mplug::hasFlexibleChannels<MPlugMultiChannelGain>(), "MPlugMultiChannelGain should have flexible channels");

@@ -7,9 +7,9 @@
 #include <cstddef>
 #include <string_view>
 
-// SidechainCompressor: Demonstrates multi-bus input (main + sidechain)
+// MPlugSidechainCompressor: Demonstrates multi-bus input (main + sidechain)
 // Uses sidechain signal to control compression of main signal
-class SidechainCompressor
+class MPlugSidechainCompressor
 {
 public:
   // Static metadata (constexpr)
@@ -95,6 +95,6 @@ private:
 };
 
 // Verify concept satisfaction at compile time
-static_assert(mplug::Plugin<SidechainCompressor>, "SidechainCompressor must satisfy the Plugin concept");
-static_assert(mplug::totalInputChannels<SidechainCompressor>() == 4, "SidechainCompressor should have 4 input channels (2 main + 2 sidechain)");
-static_assert(mplug::totalOutputChannels<SidechainCompressor>() == 2, "SidechainCompressor should have 2 output channels");
+static_assert(mplug::Plugin<MPlugSidechainCompressor>, "MPlugSidechainCompressor must satisfy the Plugin concept");
+static_assert(mplug::totalInputChannels<MPlugSidechainCompressor>() == 4, "MPlugSidechainCompressor should have 4 input channels (2 main + 2 sidechain)");
+static_assert(mplug::totalOutputChannels<MPlugSidechainCompressor>() == 2, "MPlugSidechainCompressor should have 2 output channels");

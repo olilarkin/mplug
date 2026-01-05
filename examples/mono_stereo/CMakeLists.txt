@@ -1,11 +1,11 @@
 include(MPlugAudioUnit)
 include(MPlugClap)
 
-# MonoToStereo AudioUnit - demonstrates N-M channel configuration
-mplug_add_audiounit(MonoToStereo
-  PLUGIN_CLASS MonoToStereo
+# MPlugMonoToStereo AudioUnit - demonstrates N-M channel configuration
+mplug_add_audiounit(MPlugMonoToStereo
+  PLUGIN_CLASS MPlugMonoToStereo
   PLUGIN_HEADER src/mplug_mono_stereo.h
-  FACTORY_NAME MonoToStereoAUFactory
+  FACTORY_NAME MPlugMonoToStereoAUFactory
   IDENTIFIER "com.mplug.mono_stereo"
   MANUFACTURER "MPlg"
   SUBTYPE "m2st"
@@ -16,9 +16,9 @@ mplug_add_audiounit(MonoToStereo
     src/mplug_mono_stereo.cpp
 )
 
-# MonoToStereo CLAP - demonstrates N-M channel configuration
-mplug_add_clap(MonoToStereoClap
-  PLUGIN_CLASS MonoToStereo
+# MPlugMonoToStereo CLAP - demonstrates N-M channel configuration
+mplug_add_clap(MPlugMonoToStereoClap
+  PLUGIN_CLASS MPlugMonoToStereo
   PLUGIN_HEADER src/mplug_mono_stereo.h
   PLUGIN_ID "com.mplug.mono-to-stereo"
   VENDOR "MPlug"

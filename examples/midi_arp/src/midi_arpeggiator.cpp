@@ -3,13 +3,13 @@
 #include <algorithm>
 #include <cmath>
 
-void MidiArpeggiator::prepare(double sampleRate, int)
+void MPlugMidiArpeggiator::prepare(double sampleRate, int)
 {
   mSampleRate = sampleRate;
   reset();
 }
 
-void MidiArpeggiator::reset()
+void MPlugMidiArpeggiator::reset()
 {
   mNumHeldNotes = 0;
   mArpIndex = 0;
@@ -20,7 +20,7 @@ void MidiArpeggiator::reset()
   mOutputEvents.clear();
 }
 
-void MidiArpeggiator::addHeldNote(int note)
+void MPlugMidiArpeggiator::addHeldNote(int note)
 {
   // Don't add duplicates
   for (std::size_t i = 0; i < mNumHeldNotes; ++i)
@@ -36,7 +36,7 @@ void MidiArpeggiator::addHeldNote(int note)
   }
 }
 
-void MidiArpeggiator::removeHeldNote(int note)
+void MPlugMidiArpeggiator::removeHeldNote(int note)
 {
   for (std::size_t i = 0; i < mNumHeldNotes; ++i)
   {
@@ -59,7 +59,7 @@ void MidiArpeggiator::removeHeldNote(int note)
   }
 }
 
-int MidiArpeggiator::getNextArpNote()
+int MPlugMidiArpeggiator::getNextArpNote()
 {
   if (mNumHeldNotes == 0) return -1;
 
@@ -143,14 +143,14 @@ int MidiArpeggiator::getNextArpNote()
   return note;
 }
 
-void MidiArpeggiator::handleNoteOn(int channel, int note, float velocity)
+void MPlugMidiArpeggiator::handleNoteOn(int channel, int note, float velocity)
 {
   mMidiChannel = channel;
   mLastVelocity = velocity;
   addHeldNote(note);
 }
 
-void MidiArpeggiator::handleNoteOff(int, int note)
+void MPlugMidiArpeggiator::handleNoteOff(int, int note)
 {
   removeHeldNote(note);
 
@@ -167,7 +167,7 @@ void MidiArpeggiator::handleNoteOff(int, int note)
   }
 }
 
-void MidiArpeggiator::process(mplug::AudioInputsView, mplug::AudioOutputsView) noexcept
+void MPlugMidiArpeggiator::process(mplug::AudioInputsView, mplug::AudioOutputsView) noexcept
 {
   // Clear previous output events
   mOutputEvents.clear();
@@ -219,7 +219,7 @@ void MidiArpeggiator::process(mplug::AudioInputsView, mplug::AudioOutputsView) n
   }
 }
 
-double MidiArpeggiator::getParameterValue(std::size_t index) const
+double MPlugMidiArpeggiator::getParameterValue(std::size_t index) const
 {
   switch (index)
   {
@@ -230,7 +230,7 @@ double MidiArpeggiator::getParameterValue(std::size_t index) const
   }
 }
 
-void MidiArpeggiator::setParameterValue(std::size_t index, double value)
+void MPlugMidiArpeggiator::setParameterValue(std::size_t index, double value)
 {
   switch (index)
   {

@@ -7,8 +7,8 @@
 #include <cstddef>
 #include <string_view>
 
-// MonoToStereo: Demonstrates N-M channel configuration (1 input -> 2 outputs)
-class MonoToStereo
+// MPlugMonoToStereo: Demonstrates N-M channel configuration (1 input -> 2 outputs)
+class MPlugMonoToStereo
 {
 public:
   // Static metadata (constexpr)
@@ -52,6 +52,6 @@ private:
 };
 
 // Verify concept satisfaction at compile time
-static_assert(mplug::Plugin<MonoToStereo>, "MonoToStereo must satisfy the Plugin concept");
-static_assert(mplug::totalInputChannels<MonoToStereo>() == 1, "MonoToStereo should have 1 input channel");
-static_assert(mplug::totalOutputChannels<MonoToStereo>() == 2, "MonoToStereo should have 2 output channels");
+static_assert(mplug::Plugin<MPlugMonoToStereo>, "MPlugMonoToStereo must satisfy the Plugin concept");
+static_assert(mplug::totalInputChannels<MPlugMonoToStereo>() == 1, "MPlugMonoToStereo should have 1 input channel");
+static_assert(mplug::totalOutputChannels<MPlugMonoToStereo>() == 2, "MPlugMonoToStereo should have 2 output channels");

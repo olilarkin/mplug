@@ -1,11 +1,11 @@
 include(MPlugAudioUnit)
 include(MPlugClap)
 
-# MidiArpeggiator AudioUnit - demonstrates MIDI-only plugin (no audio I/O)
-mplug_add_audiounit(MidiArpeggiator
-  PLUGIN_CLASS MidiArpeggiator
+# MPlugMidiArpeggiator AudioUnit - demonstrates MIDI-only plugin (no audio I/O)
+mplug_add_audiounit(MPlugMidiArpeggiator
+  PLUGIN_CLASS MPlugMidiArpeggiator
   PLUGIN_HEADER src/midi_arpeggiator.h
-  FACTORY_NAME MidiArpeggiatorAUFactory
+  FACTORY_NAME MPlugMidiArpeggiatorAUFactory
   IDENTIFIER "com.mplug.midi-arpeggiator"
   MANUFACTURER "MPlg"
   SUBTYPE "marp"
@@ -16,9 +16,9 @@ mplug_add_audiounit(MidiArpeggiator
     src/midi_arpeggiator.cpp
 )
 
-# MidiArpeggiator CLAP - demonstrates MIDI-only plugin (no audio I/O)
-mplug_add_clap(MidiArpeggiatorClap
-  PLUGIN_CLASS MidiArpeggiator
+# MPlugMidiArpeggiator CLAP - demonstrates MIDI-only plugin (no audio I/O)
+mplug_add_clap(MPlugMidiArpeggiatorClap
+  PLUGIN_CLASS MPlugMidiArpeggiator
   PLUGIN_HEADER src/midi_arpeggiator.h
   PLUGIN_ID "com.mplug.midi-arpeggiator"
   VENDOR "MPlug"

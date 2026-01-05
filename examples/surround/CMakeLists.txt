@@ -1,11 +1,11 @@
 include(MPlugAudioUnit)
 include(MPlugClap)
 
-# SurroundReverb AudioUnit - demonstrates 5.1 surround (6-channel) I/O
-mplug_add_audiounit(SurroundReverb
-  PLUGIN_CLASS SurroundReverb
+# MPlugSurroundReverb AudioUnit - demonstrates 5.1 surround (6-channel) I/O
+mplug_add_audiounit(MPlugSurroundReverb
+  PLUGIN_CLASS MPlugSurroundReverb
   PLUGIN_HEADER src/surround_reverb.h
-  FACTORY_NAME SurroundReverbAUFactory
+  FACTORY_NAME MPlugSurroundReverbAUFactory
   IDENTIFIER "com.mplug.surround-reverb"
   MANUFACTURER "MPlg"
   SUBTYPE "srev"
@@ -16,9 +16,9 @@ mplug_add_audiounit(SurroundReverb
     src/surround_reverb.cpp
 )
 
-# SurroundReverb CLAP - demonstrates 5.1 surround (6-channel) I/O
-mplug_add_clap(SurroundReverbClap
-  PLUGIN_CLASS SurroundReverb
+# MPlugSurroundReverb CLAP - demonstrates 5.1 surround (6-channel) I/O
+mplug_add_clap(MPlugSurroundReverbClap
+  PLUGIN_CLASS MPlugSurroundReverb
   PLUGIN_HEADER src/surround_reverb.h
   PLUGIN_ID "com.mplug.surround-reverb"
   VENDOR "MPlug"

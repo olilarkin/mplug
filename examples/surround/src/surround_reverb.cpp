@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-void SurroundReverb::prepare(double sampleRate, int)
+void MPlugSurroundReverb::prepare(double sampleRate, int)
 {
   mSampleRate = sampleRate;
 
@@ -32,7 +32,7 @@ void SurroundReverb::prepare(double sampleRate, int)
   reset();
 }
 
-void SurroundReverb::reset()
+void MPlugSurroundReverb::reset()
 {
   for (auto& channelDelays : mDelayLines)
   {
@@ -44,7 +44,7 @@ void SurroundReverb::reset()
   }
 }
 
-void SurroundReverb::process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept
+void MPlugSurroundReverb::process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept
 {
   const auto mix = static_cast<float>(mMix.load(std::memory_order_relaxed) / 100.0);
   const auto decay = static_cast<float>(mDecay.load(std::memory_order_relaxed));
@@ -108,7 +108,7 @@ void SurroundReverb::process(mplug::AudioInputsView inputs, mplug::AudioOutputsV
   }
 }
 
-double SurroundReverb::getParameterValue(std::size_t index) const
+double MPlugSurroundReverb::getParameterValue(std::size_t index) const
 {
   switch (index)
   {
@@ -119,7 +119,7 @@ double SurroundReverb::getParameterValue(std::size_t index) const
   }
 }
 
-void SurroundReverb::setParameterValue(std::size_t index, double value)
+void MPlugSurroundReverb::setParameterValue(std::size_t index, double value)
 {
   switch (index)
   {
