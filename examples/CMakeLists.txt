@@ -1,2 +1,7 @@
 add_subdirectory(gain)
 add_subdirectory(synth)
+add_subdirectory(mono_stereo)
+add_subdirectory(sidechain)
+add_subdirectory(surround)
+add_subdirectory(drums)
+add_subdirectory(midi_arp)

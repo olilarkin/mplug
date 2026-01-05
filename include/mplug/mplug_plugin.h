@@ -15,8 +15,10 @@ concept Plugin = requires(T& plugin, const T& constPlugin)
 {
   // Static metadata (constexpr)
   { T::name() } -> std::convertible_to<std::string_view>;
-  { T::inputChannelCount() } -> std::convertible_to<int>;
-  { T::outputChannelCount() } -> std::convertible_to<int>;
+  { T::inputBusCount() } -> std::convertible_to<std::size_t>;
+  { T::outputBusCount() } -> std::convertible_to<std::size_t>;
+  { T::inputBusInfo(std::size_t{}) } -> std::convertible_to<BusInfo>;
+  { T::outputBusInfo(std::size_t{}) } -> std::convertible_to<BusInfo>;
   { T::parameterCount() } -> std::convertible_to<std::size_t>;
   { T::parameterInfo(std::size_t{}) } -> std::same_as<ParameterInfo>;
 
@@ -33,5 +35,40 @@ concept Plugin = requires(T& plugin, const T& constPlugin)
   { constPlugin.getParameterValue(std::size_t{}) } -> std::convertible_to<double>;
   { plugin.setParameterValue(std::size_t{}, double{}) } -> std::same_as<void>;
 };
+
+template<Plugin T>
+constexpr int totalInputChannels()
+{
+  int total = 0;
+  for (std::size_t i = 0; i < T::inputBusCount(); ++i)
+    total += T::inputBusInfo(i).channelCount;
+  return total;
+}
+
+template<Plugin T>
+constexpr int totalOutputChannels()
+{
+  int total = 0;
+  for (std::size_t i = 0; i < T::outputBusCount(); ++i)
+    total += T::outputBusInfo(i).channelCount;
+  return total;
+}
+
+// Concept to detect if a plugin processes MIDI
+template<typename T>
+concept MidiCapablePlugin = Plugin<T> && requires {
+  { T::processesMidi() } -> std::convertible_to<bool>;
+} && T::processesMidi();
+
+// Helper to check MIDI capability at compile time
+template<Plugin T>
+constexpr bool processesMidi()
+{
+  if constexpr (requires { { T::processesMidi() } -> std::convertible_to<bool>; })
+  {
+    return T::processesMidi();
+  }
+  return false;
+}
 
 } // namespace mplug

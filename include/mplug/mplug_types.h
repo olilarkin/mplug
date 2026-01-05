@@ -65,6 +65,42 @@ struct ParameterInfo
   constexpr bool isReadOnly() const { return hasFlag(flags, ParameterFlags::ReadOnly); }
 };
 
+enum class BusType
+{
+  Main,
+  Aux,
+  SideChain
+};
+
+enum class BusFlags : uint32_t
+{
+  None = 0,
+  Optional = 1 << 0,
+};
+
+constexpr BusFlags operator|(BusFlags a, BusFlags b)
+{
+  return static_cast<BusFlags>(static_cast<uint32_t>(a) | static_cast<uint32_t>(b));
+}
+
+constexpr BusFlags operator&(BusFlags a, BusFlags b)
+{
+  return static_cast<BusFlags>(static_cast<uint32_t>(a) & static_cast<uint32_t>(b));
+}
+
+struct BusInfo
+{
+  std::string_view name;
+  int channelCount = 0;
+  BusType type = BusType::Main;
+  BusFlags flags = BusFlags::None;
+
+  constexpr bool isOptional() const { return (flags & BusFlags::Optional) != BusFlags::None; }
+  constexpr bool isMain() const { return type == BusType::Main; }
+  constexpr bool isSideChain() const { return type == BusType::SideChain; }
+  constexpr bool isAux() const { return type == BusType::Aux; }
+};
+
 enum class PluginType
 {
   Effect,

@@ -15,8 +15,10 @@ class MPlugGain
 public:
   // Static metadata (constexpr)
   static constexpr std::string_view name() { return "MPlug Gain"; }
-  static constexpr int inputChannelCount() { return 2; }
-  static constexpr int outputChannelCount() { return 2; }
+  static constexpr std::size_t inputBusCount() { return 1; }
+  static constexpr std::size_t outputBusCount() { return 1; }
+  static constexpr mplug::BusInfo inputBusInfo(std::size_t) { return {"Input", 2}; }
+  static constexpr mplug::BusInfo outputBusInfo(std::size_t) { return {"Output", 2}; }
   static constexpr std::size_t parameterCount() { return 1; }
 
   static constexpr mplug::ParameterInfo parameterInfo(std::size_t index)
@@ -54,3 +56,5 @@ private:
 
 // Verify concept satisfaction at compile time
 static_assert(mplug::Plugin<MPlugGain>, "MPlugGain must satisfy the Plugin concept");
+static_assert(mplug::totalInputChannels<MPlugGain>() == 2, "MPlugGain should have 2 input channels");
+static_assert(mplug::totalOutputChannels<MPlugGain>() == 2, "MPlugGain should have 2 output channels");

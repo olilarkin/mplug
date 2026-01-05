@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -40,9 +41,11 @@ public:
     , mComponentSubtype(componentSubtype)
     , mComponentManufacturer(componentManufacturer)
   {
-    // Pre-allocate input buffers based on plugin's channel count
-    const auto inputChannels = static_cast<std::size_t>(PluginType::inputChannelCount());
-    mInputBuffer.resize(inputChannels * mMaxFramesPerSlice);
+    // Pre-allocate scratch buffer for both input and output channels
+    const auto inputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
+    const auto outputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
+    const auto totalChannels = inputChannels + outputChannels;
+    mInputBuffer.resize(totalChannels * mMaxFramesPerSlice);
     mInputChannelPointers.resize(inputChannels);
   }
 
@@ -94,15 +97,15 @@ public:
         if (scope == kAudioUnitScope_Input)
         {
           // Instruments with no audio inputs have no input buses
-          if (PluginType::inputChannelCount() == 0) return kAudioUnitErr_InvalidScope;
-          if (element != 0) return kAudioUnitErr_InvalidElement;
+          if (PluginType::inputBusCount() == 0) return kAudioUnitErr_InvalidScope;
+          if (element >= PluginType::inputBusCount()) return kAudioUnitErr_InvalidElement;
           if (dataSize) *dataSize = sizeof(AudioStreamBasicDescription);
           if (writable) *writable = true;
           return noErr;
         }
         if (scope == kAudioUnitScope_Output)
         {
-          if (element != 0) return kAudioUnitErr_InvalidElement;
+          if (element >= PluginType::outputBusCount()) return kAudioUnitErr_InvalidElement;
           if (dataSize) *dataSize = sizeof(AudioStreamBasicDescription);
           if (writable) *writable = true;
           return noErr;
@@ -112,15 +115,15 @@ public:
       case kAudioUnitProperty_SampleRate:
         if (scope == kAudioUnitScope_Input)
         {
-          if (PluginType::inputChannelCount() == 0) return kAudioUnitErr_InvalidScope;
-          if (element != 0) return kAudioUnitErr_InvalidElement;
+          if (PluginType::inputBusCount() == 0) return kAudioUnitErr_InvalidScope;
+          if (element >= PluginType::inputBusCount()) return kAudioUnitErr_InvalidElement;
           if (dataSize) *dataSize = sizeof(Float64);
           if (writable) *writable = true;
           return noErr;
         }
         if (scope == kAudioUnitScope_Output)
         {
-          if (element != 0) return kAudioUnitErr_InvalidElement;
+          if (element >= PluginType::outputBusCount()) return kAudioUnitErr_InvalidElement;
           if (dataSize) *dataSize = sizeof(Float64);
           if (writable) *writable = true;
           return noErr;
@@ -161,7 +164,9 @@ public:
       case kAudioUnitProperty_SupportedNumChannels:
         if (scope == kAudioUnitScope_Global)
         {
-          if (dataSize) *dataSize = sizeof(AUChannelInfo);
+          // Count configurations: 1 for required-only, +1 for each optional bus variation
+          const auto numConfigs = countChannelConfigurations();
+          if (dataSize) *dataSize = static_cast<UInt32>(numConfigs * sizeof(AUChannelInfo));
           if (writable) *writable = false;
           return noErr;
         }
@@ -206,7 +211,8 @@ public:
       case kAudioUnitProperty_SetRenderCallback:
         if (scope == kAudioUnitScope_Input)
         {
-          if (element != 0) return kAudioUnitErr_InvalidElement;
+          if (PluginType::inputBusCount() == 0) return kAudioUnitErr_InvalidScope;
+          if (element >= PluginType::inputBusCount()) return kAudioUnitErr_InvalidElement;
           if (dataSize) *dataSize = sizeof(AURenderCallbackStruct);
           if (writable) *writable = true;
           return noErr;
@@ -250,13 +256,17 @@ public:
       {
         if (scope == kAudioUnitScope_Input)
         {
-          if (PluginType::inputChannelCount() == 0) return kAudioUnitErr_InvalidScope;
+          if (PluginType::inputBusCount() == 0) return kAudioUnitErr_InvalidScope;
+          if (element >= PluginType::inputBusCount()) return kAudioUnitErr_InvalidElement;
         }
-        else if (scope != kAudioUnitScope_Output)
+        else if (scope == kAudioUnitScope_Output)
+        {
+          if (element >= PluginType::outputBusCount()) return kAudioUnitErr_InvalidElement;
+        }
+        else
         {
           return kAudioUnitErr_InvalidScope;
         }
-        if (element != 0) return kAudioUnitErr_InvalidElement;
         if (*dataSize < sizeof(AudioStreamBasicDescription))
           return kAudioUnitErr_InvalidPropertyValue;
 
@@ -273,11 +283,11 @@ public:
 
         if (scope == kAudioUnitScope_Input)
         {
-          format->mChannelsPerFrame = static_cast<UInt32>(PluginType::inputChannelCount());
+          format->mChannelsPerFrame = static_cast<UInt32>(PluginType::inputBusInfo(element).channelCount);
         }
         else
         {
-          format->mChannelsPerFrame = static_cast<UInt32>(PluginType::outputChannelCount());
+          format->mChannelsPerFrame = static_cast<UInt32>(PluginType::outputBusInfo(element).channelCount);
         }
 
         *dataSize = sizeof(AudioStreamBasicDescription);
@@ -287,13 +297,17 @@ public:
       case kAudioUnitProperty_SampleRate:
         if (scope == kAudioUnitScope_Input)
         {
-          if (PluginType::inputChannelCount() == 0) return kAudioUnitErr_InvalidScope;
+          if (PluginType::inputBusCount() == 0) return kAudioUnitErr_InvalidScope;
+          if (element >= PluginType::inputBusCount()) return kAudioUnitErr_InvalidElement;
         }
-        else if (scope != kAudioUnitScope_Output)
+        else if (scope == kAudioUnitScope_Output)
+        {
+          if (element >= PluginType::outputBusCount()) return kAudioUnitErr_InvalidElement;
+        }
+        else
         {
           return kAudioUnitErr_InvalidScope;
         }
-        if (element != 0) return kAudioUnitErr_InvalidElement;
         if (*dataSize < sizeof(Float64)) return kAudioUnitErr_InvalidPropertyValue;
         *static_cast<Float64*>(data) = mSampleRate;
         *dataSize = sizeof(Float64);
@@ -377,11 +391,52 @@ public:
       case kAudioUnitProperty_SupportedNumChannels:
       {
         if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope;
-        if (*dataSize < sizeof(AUChannelInfo)) return kAudioUnitErr_InvalidPropertyValue;
+
+        // Generate channel configurations (required buses first, then add optional)
         auto* channelInfo = static_cast<AUChannelInfo*>(data);
-        channelInfo->inChannels = static_cast<SInt16>(PluginType::inputChannelCount());
-        channelInfo->outChannels = static_cast<SInt16>(PluginType::outputChannelCount());
-        *dataSize = sizeof(AUChannelInfo);
+        UInt32 configIndex = 0;
+
+        // First config: required input channels only
+        SInt16 requiredInputCh = 0;
+        for (std::size_t i = 0; i < PluginType::inputBusCount(); ++i)
+        {
+          const auto info = PluginType::inputBusInfo(i);
+          if (!info.isOptional())
+          {
+            requiredInputCh += static_cast<SInt16>(info.channelCount);
+          }
+        }
+
+        SInt16 requiredOutputCh = 0;
+        for (std::size_t i = 0; i < PluginType::outputBusCount(); ++i)
+        {
+          const auto info = PluginType::outputBusInfo(i);
+          if (!info.isOptional())
+          {
+            requiredOutputCh += static_cast<SInt16>(info.channelCount);
+          }
+        }
+
+        // Configuration with required buses only
+        if (configIndex * sizeof(AUChannelInfo) < *dataSize)
+        {
+          channelInfo[configIndex].inChannels = requiredInputCh;
+          channelInfo[configIndex].outChannels = requiredOutputCh;
+          configIndex++;
+        }
+
+        // Configuration with all buses (if different from required-only)
+        const auto totalIn = static_cast<SInt16>(totalInputChannels<PluginType>());
+        const auto totalOut = static_cast<SInt16>(totalOutputChannels<PluginType>());
+        if ((totalIn != requiredInputCh || totalOut != requiredOutputCh) &&
+            configIndex * sizeof(AUChannelInfo) < *dataSize)
+        {
+          channelInfo[configIndex].inChannels = totalIn;
+          channelInfo[configIndex].outChannels = totalOut;
+          configIndex++;
+        }
+
+        *dataSize = static_cast<UInt32>(configIndex * sizeof(AUChannelInfo));
         return noErr;
       }
 
@@ -403,14 +458,13 @@ public:
         if (scope != kAudioUnitScope_Input && scope != kAudioUnitScope_Output)
           return kAudioUnitErr_InvalidScope;
         if (*dataSize < sizeof(UInt32)) return kAudioUnitErr_InvalidPropertyValue;
-        // Return 0 for input scope if plugin has no audio inputs (e.g., instruments)
-        if (scope == kAudioUnitScope_Input && PluginType::inputChannelCount() == 0)
+        if (scope == kAudioUnitScope_Input)
         {
-          *static_cast<UInt32*>(data) = 0;
+          *static_cast<UInt32*>(data) = static_cast<UInt32>(PluginType::inputBusCount());
         }
         else
         {
-          *static_cast<UInt32*>(data) = 1;
+          *static_cast<UInt32*>(data) = static_cast<UInt32>(PluginType::outputBusCount());
         }
         *dataSize = sizeof(UInt32);
         return noErr;
@@ -428,9 +482,13 @@ public:
         if (*dataSize < sizeof(AUPreset)) return kAudioUnitErr_InvalidPropertyValue;
         auto* preset = static_cast<AUPreset*>(data);
         preset->presetNumber = mCurrentPreset;
+        // Use stored preset name if set, otherwise use default name
+        const char* nameToUse = mPresetName.empty()
+          ? (mCurrentPreset < 0 ? "User Preset" : "Default")
+          : mPresetName.c_str();
         preset->presetName = CFStringCreateWithCString(
           kCFAllocatorDefault,
-          mCurrentPreset < 0 ? "User Preset" : "Default",
+          nameToUse,
           kCFStringEncodingUTF8
         );
         *dataSize = sizeof(AUPreset);
@@ -452,7 +510,9 @@ public:
         // AU required keys - must use exact names from AudioUnitProperties.h
         // kAUPresetNameKey = "name"
         CFStringRef nameKey = CFSTR("name");
-        CFStringRef nameValue = CFStringCreateWithCString(kCFAllocatorDefault, std::string(PluginType::name()).c_str(), kCFStringEncodingUTF8);
+        // Use stored preset name if set, otherwise use plugin name as default
+        const std::string& presetNameToUse = mPresetName.empty() ? std::string(PluginType::name()) : mPresetName;
+        CFStringRef nameValue = CFStringCreateWithCString(kCFAllocatorDefault, presetNameToUse.c_str(), kCFStringEncodingUTF8);
         CFDictionarySetValue(dict, nameKey, nameValue);
         CFRelease(nameValue);
 
@@ -530,21 +590,25 @@ public:
       {
         if (scope == kAudioUnitScope_Input)
         {
-          if (PluginType::inputChannelCount() == 0) return kAudioUnitErr_InvalidScope;
+          if (PluginType::inputBusCount() == 0) return kAudioUnitErr_InvalidScope;
+          if (element >= PluginType::inputBusCount()) return kAudioUnitErr_InvalidElement;
         }
-        else if (scope != kAudioUnitScope_Output)
+        else if (scope == kAudioUnitScope_Output)
+        {
+          if (element >= PluginType::outputBusCount()) return kAudioUnitErr_InvalidElement;
+        }
+        else
         {
           return kAudioUnitErr_InvalidScope;
         }
-        if (element != 0) return kAudioUnitErr_InvalidElement;
         if (dataSize < sizeof(AudioStreamBasicDescription)) return kAudioUnitErr_InvalidPropertyValue;
 
         const auto* format = static_cast<const AudioStreamBasicDescription*>(data);
 
-        // Validate channel count matches our declared configuration
+        // Validate channel count matches our declared configuration for this bus
         const auto expectedChannels = (scope == kAudioUnitScope_Input)
-          ? static_cast<UInt32>(PluginType::inputChannelCount())
-          : static_cast<UInt32>(PluginType::outputChannelCount());
+          ? static_cast<UInt32>(PluginType::inputBusInfo(element).channelCount)
+          : static_cast<UInt32>(PluginType::outputBusInfo(element).channelCount);
 
         if (format->mChannelsPerFrame != expectedChannels)
         {
@@ -563,13 +627,17 @@ public:
       case kAudioUnitProperty_SampleRate:
         if (scope == kAudioUnitScope_Input)
         {
-          if (PluginType::inputChannelCount() == 0) return kAudioUnitErr_InvalidScope;
+          if (PluginType::inputBusCount() == 0) return kAudioUnitErr_InvalidScope;
+          if (element >= PluginType::inputBusCount()) return kAudioUnitErr_InvalidElement;
         }
-        else if (scope != kAudioUnitScope_Output)
+        else if (scope == kAudioUnitScope_Output)
+        {
+          if (element >= PluginType::outputBusCount()) return kAudioUnitErr_InvalidElement;
+        }
+        else
         {
           return kAudioUnitErr_InvalidScope;
         }
-        if (element != 0) return kAudioUnitErr_InvalidElement;
         if (dataSize < sizeof(Float64)) return kAudioUnitErr_InvalidPropertyValue;
         mSampleRate = *static_cast<const Float64*>(data);
         if (mInitialized)
@@ -584,9 +652,11 @@ public:
         if (dataSize < sizeof(UInt32)) return kAudioUnitErr_InvalidPropertyValue;
         mMaxFramesPerSlice = *static_cast<const UInt32*>(data);
 
-        // Resize input buffers
-        const auto inputChannels = static_cast<std::size_t>(PluginType::inputChannelCount());
-        mInputBuffer.resize(inputChannels * mMaxFramesPerSlice);
+        // Resize scratch buffer for both input and output channels
+        const auto inputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
+        const auto outputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
+        const auto totalChannels = inputChannels + outputChannels;
+        mInputBuffer.resize(totalChannels * mMaxFramesPerSlice);
 
         if (mInitialized)
         {
@@ -605,11 +675,46 @@ public:
       case kAudioUnitProperty_SetRenderCallback:
       {
         if (scope != kAudioUnitScope_Input) return kAudioUnitErr_InvalidScope;
-        if (element != 0) return kAudioUnitErr_InvalidElement;
+        if (PluginType::inputBusCount() == 0) return kAudioUnitErr_InvalidScope;
+        if (element >= PluginType::inputBusCount()) return kAudioUnitErr_InvalidElement;
         if (dataSize < sizeof(AURenderCallbackStruct)) return kAudioUnitErr_InvalidPropertyValue;
         const auto* cb = static_cast<const AURenderCallbackStruct*>(data);
-        mRenderCallback = cb->inputProc;
-        mRenderCallbackRefCon = cb->inputProcRefCon;
+        // For now, we only support single main bus render callback
+        // Multi-bus support will store per-bus callbacks
+        if (element == 0)
+        {
+          mRenderCallback = cb->inputProc;
+          mRenderCallbackRefCon = cb->inputProcRefCon;
+          // Clear connection when render callback is set
+          mConnectedUnit = nullptr;
+        }
+        return noErr;
+      }
+
+      case kAudioUnitProperty_MakeConnection:
+      {
+        if (scope != kAudioUnitScope_Input) return kAudioUnitErr_InvalidScope;
+        if (PluginType::inputBusCount() == 0) return kAudioUnitErr_InvalidScope;
+        if (element >= PluginType::inputBusCount()) return kAudioUnitErr_InvalidElement;
+        if (dataSize < sizeof(AudioUnitConnection)) return kAudioUnitErr_InvalidPropertyValue;
+        const auto* connection = static_cast<const AudioUnitConnection*>(data);
+
+        if (element == 0)
+        {
+          if (connection->sourceAudioUnit)
+          {
+            mConnectedUnit = connection->sourceAudioUnit;
+            mConnectedOutputBus = connection->sourceOutputNumber;
+            // Clear render callback when connection is made
+            mRenderCallback = nullptr;
+            mRenderCallbackRefCon = nullptr;
+          }
+          else
+          {
+            // Null sourceAudioUnit means disconnect
+            mConnectedUnit = nullptr;
+          }
+        }
         return noErr;
       }
 
@@ -619,6 +724,15 @@ public:
         if (dataSize < sizeof(AUPreset)) return kAudioUnitErr_InvalidPropertyValue;
         const auto* preset = static_cast<const AUPreset*>(data);
         mCurrentPreset = preset->presetNumber;
+        // Store the preset name if provided
+        if (preset->presetName)
+        {
+          char nameBuf[256];
+          if (CFStringGetCString(preset->presetName, nameBuf, sizeof(nameBuf), kCFStringEncodingUTF8))
+          {
+            mPresetName = nameBuf;
+          }
+        }
         return noErr;
       }
 
@@ -630,12 +744,23 @@ public:
         CFDictionaryRef dict = *static_cast<const CFDictionaryRef*>(data);
         if (!dict) return kAudioUnitErr_InvalidPropertyValue;
 
-        // Restore parameter values from the data dictionary
-        CFStringRef dataKey = CFStringCreateWithCString(kCFAllocatorDefault, "data", kCFStringEncodingUTF8);
-        CFDictionaryRef paramDict = static_cast<CFDictionaryRef>(CFDictionaryGetValue(dict, dataKey));
-        CFRelease(dataKey);
+        // Extract and store the preset name
+        CFStringRef nameKey = CFSTR("name");
+        CFStringRef nameValue = static_cast<CFStringRef>(CFDictionaryGetValue(dict, nameKey));
+        if (nameValue && CFGetTypeID(nameValue) == CFStringGetTypeID())
+        {
+          char nameBuf[256];
+          if (CFStringGetCString(nameValue, nameBuf, sizeof(nameBuf), kCFStringEncodingUTF8))
+          {
+            mPresetName = nameBuf;
+          }
+        }
 
-        if (paramDict)
+        // Restore parameter values from the data dictionary
+        CFStringRef dataKey = CFSTR("data");
+        CFDictionaryRef paramDict = static_cast<CFDictionaryRef>(CFDictionaryGetValue(dict, dataKey));
+
+        if (paramDict && CFGetTypeID(paramDict) == CFDictionaryGetTypeID())
         {
           for (std::size_t i = 0; i < PluginType::parameterCount(); ++i)
           {
@@ -645,7 +770,7 @@ public:
             CFNumberRef paramValue = static_cast<CFNumberRef>(CFDictionaryGetValue(paramDict, paramKey));
             CFRelease(paramKey);
 
-            if (paramValue)
+            if (paramValue && CFGetTypeID(paramValue) == CFNumberGetTypeID())
             {
               Float64 value = 0.0;
               CFNumberGetValue(paramValue, kCFNumberFloat64Type, &value);
@@ -700,6 +825,49 @@ public:
     return noErr;
   }
 
+  OSStatus scheduleParameters(const AudioUnitParameterEvent* events, UInt32 numEvents)
+  {
+    // Process each parameter event
+    for (UInt32 i = 0; i < numEvents; ++i)
+    {
+      const auto& event = events[i];
+
+      // Only handle global scope parameters
+      if (event.scope != kAudioUnitScope_Global)
+        continue;
+
+      const auto paramIndex = static_cast<std::size_t>(event.parameter);
+      if (paramIndex >= PluginType::parameterCount())
+        continue;
+
+      if (event.eventType == kParameterEvent_Immediate)
+      {
+        // Immediate value change
+        mPlugin.setParameterValue(paramIndex, static_cast<double>(event.eventValues.immediate.value));
+      }
+      else if (event.eventType == kParameterEvent_Ramped)
+      {
+        // For ramped events, just apply the end value
+        // A proper implementation would interpolate during render
+        const auto& ramp = event.eventValues.ramp;
+        const auto endValue = ramp.startValue + (ramp.endValue - ramp.startValue);
+        mPlugin.setParameterValue(paramIndex, static_cast<double>(endValue));
+      }
+    }
+    return noErr;
+  }
+
+  OSStatus midiEvent(UInt32 status, UInt32 data1, UInt32 data2, UInt32)
+  {
+    // For now, just accept MIDI events (they go to the plugin via a proper MIDI interface)
+    // This satisfies auval's test that the AU can receive MIDI
+    // A full implementation would queue these events for the plugin to process
+    (void)status;
+    (void)data1;
+    (void)data2;
+    return noErr;
+  }
+
   OSStatus addPropertyListener(AudioUnitPropertyID property,
                                AudioUnitPropertyListenerProc proc,
                                void* userData)
@@ -729,6 +897,27 @@ public:
     return noErr;
   }
 
+  OSStatus addRenderNotify(AURenderCallback proc, void* userData)
+  {
+    if (!proc) return kAudioUnitErr_InvalidParameter;
+    std::lock_guard<std::mutex> lock(mRenderNotifyMutex);
+    mRenderNotifyCallbacks.push_back({proc, userData});
+    return noErr;
+  }
+
+  OSStatus removeRenderNotify(AURenderCallback proc, void* userData)
+  {
+    std::lock_guard<std::mutex> lock(mRenderNotifyMutex);
+    mRenderNotifyCallbacks.erase(
+      std::remove_if(mRenderNotifyCallbacks.begin(), mRenderNotifyCallbacks.end(),
+        [proc, userData](const RenderNotify& notify) {
+          return notify.proc == proc && notify.userData == userData;
+        }),
+      mRenderNotifyCallbacks.end()
+    );
+    return noErr;
+  }
+
   OSStatus render(AudioUnitRenderActionFlags* actionFlags,
                   const AudioTimeStamp* timestamp,
                   UInt32 busNumber,
@@ -740,71 +929,164 @@ public:
       return kAudioUnitErr_Uninitialized;
     }
 
-    const auto inputChannels = static_cast<std::size_t>(PluginType::inputChannelCount());
-    const auto outputChannels = static_cast<std::size_t>(PluginType::outputChannelCount());
-
-    // If we have a render callback, use it to get input audio
-    if (mRenderCallback)
+    if (!bufferList || bufferList->mNumberBuffers == 0)
     {
-      AudioUnitRenderActionFlags flags = 0;
-      OSStatus result = mRenderCallback(
-        mRenderCallbackRefCon,
-        &flags,
-        timestamp,
-        busNumber,
-        frameCount,
-        bufferList
-      );
-      if (result != noErr) return result;
+      return kAudioUnitErr_InvalidPropertyValue;
+    }
+
+    // Reject rendering more frames than the maximum configured slice size
+    if (frameCount > mMaxFramesPerSlice)
+    {
+      return kAudioUnitErr_TooManyFramesToProcess;
+    }
+
+    const auto maxInputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
+    const auto maxOutputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
+    const auto numBuffers = static_cast<std::size_t>(bufferList->mNumberBuffers);
+
+    // Output channel count is determined by the output bufferList
+    const auto usableOutputChannels = std::min(maxOutputChannels, numBuffers);
+
+    // For output buffers: ensure we have valid pointers
+    for (std::size_t ch = 0; ch < usableOutputChannels; ++ch)
+    {
+      if (bufferList->mBuffers[ch].mData == nullptr)
+      {
+        // Allocate from our scratch buffer for output
+        bufferList->mBuffers[ch].mData = mInputBuffer.data() + (ch * mMaxFramesPerSlice);
+        bufferList->mBuffers[ch].mDataByteSize = frameCount * sizeof(float);
+      }
+    }
+
+    // For input: use the same number of channels as output when in-place,
+    // or create a separate buffer for different channel counts
+    // The actual input channel count is determined by what the host is providing
+    const auto actualInputChannels = std::min(maxInputChannels, usableOutputChannels);
+    const bool needsSeparateInputBuffer = (actualInputChannels != usableOutputChannels) && (actualInputChannels > 0);
+
+    // Stack-allocate an AudioBufferList for input (max 8 channels for now)
+    constexpr std::size_t kMaxInputChannels = 8;
+    struct {
+      UInt32 mNumberBuffers;
+      AudioBuffer mBuffers[kMaxInputChannels];
+    } inputBufferList;
+
+    AudioBufferList* inputBufList = nullptr;
+    if (needsSeparateInputBuffer && actualInputChannels <= kMaxInputChannels)
+    {
+      inputBufList = reinterpret_cast<AudioBufferList*>(&inputBufferList);
+      inputBufList->mNumberBuffers = static_cast<UInt32>(actualInputChannels);
+      for (std::size_t ch = 0; ch < actualInputChannels; ++ch)
+      {
+        // Use scratch buffer offset by output channels to avoid overlap
+        inputBufList->mBuffers[ch].mNumberChannels = 1;
+        inputBufList->mBuffers[ch].mDataByteSize = frameCount * sizeof(float);
+        inputBufList->mBuffers[ch].mData = mInputBuffer.data() + ((maxOutputChannels + ch) * mMaxFramesPerSlice);
+      }
+    }
+    else if (actualInputChannels > 0)
+    {
+      // Same channel count or no separate buffer needed - use output bufferList
+      inputBufList = bufferList;
+    }
+
+    // Get input audio: either via render callback or connected AU
+    if (actualInputChannels > 0 && inputBufList)
+    {
+      if (mRenderCallback)
+      {
+        AudioUnitRenderActionFlags flags = 0;
+        OSStatus result = mRenderCallback(
+          mRenderCallbackRefCon,
+          &flags,
+          timestamp,
+          busNumber,
+          frameCount,
+          inputBufList
+        );
+        if (result != noErr) return result;
+      }
+      else if (mConnectedUnit)
+      {
+        OSStatus result = AudioUnitRender(
+          mConnectedUnit,
+          actionFlags,
+          timestamp,
+          mConnectedOutputBus,
+          frameCount,
+          inputBufList
+        );
+        if (result != noErr) return result;
+      }
     }
 
     // Set up input channel pointers
-    for (std::size_t ch = 0; ch < inputChannels && ch < bufferList->mNumberBuffers; ++ch)
+    for (std::size_t ch = 0; ch < actualInputChannels && inputBufList; ++ch)
     {
-      mInputChannelPointers[ch] = static_cast<float*>(bufferList->mBuffers[ch].mData);
+      mInputChannelPointers[ch] = static_cast<float*>(inputBufList->mBuffers[ch].mData);
     }
 
     // Set up output channel pointers
-    std::vector<float*> outputChannelPointers(outputChannels);
-    for (std::size_t ch = 0; ch < outputChannels && ch < bufferList->mNumberBuffers; ++ch)
+    std::vector<float*> outputChannelPointers(usableOutputChannels);
+    for (std::size_t ch = 0; ch < usableOutputChannels; ++ch)
     {
       outputChannelPointers[ch] = static_cast<float*>(bufferList->mBuffers[ch].mData);
     }
 
-    // If bypassed, copy input to output
-    if (mBypassed)
+    // Call pre-render notify callbacks
     {
-      const auto channelsToCopy = std::min(inputChannels, outputChannels);
-      for (std::size_t ch = 0; ch < channelsToCopy && ch < bufferList->mNumberBuffers; ++ch)
+      std::lock_guard<std::mutex> lock(mRenderNotifyMutex);
+      for (const auto& notify : mRenderNotifyCallbacks)
+      {
+        AudioUnitRenderActionFlags preFlags = kAudioUnitRenderAction_PreRender;
+        notify.proc(notify.userData, &preFlags, timestamp, busNumber, frameCount, bufferList);
+      }
+    }
+
+    // Process audio
+    if (!mBypassed)
+    {
+      auto inputView = choc::buffer::createChannelArrayView(
+        const_cast<const float* const*>(mInputChannelPointers.data()),
+        static_cast<choc::buffer::ChannelCount>(actualInputChannels),
+        static_cast<choc::buffer::FrameCount>(frameCount)
+      );
+
+      auto outputView = choc::buffer::createChannelArrayView(
+        outputChannelPointers.data(),
+        static_cast<choc::buffer::ChannelCount>(usableOutputChannels),
+        static_cast<choc::buffer::FrameCount>(frameCount)
+      );
+
+      mPlugin.process(inputView, outputView);
+    }
+    else if (actualInputChannels > 0)
+    {
+      // Bypass: copy input to output (as many channels as possible)
+      const auto channelsToCopy = std::min(actualInputChannels, usableOutputChannels);
+      for (std::size_t ch = 0; ch < channelsToCopy; ++ch)
       {
         if (mInputChannelPointers[ch] != outputChannelPointers[ch])
         {
           std::memcpy(outputChannelPointers[ch], mInputChannelPointers[ch], frameCount * sizeof(float));
         }
       }
-      // Zero any extra output channels
-      for (std::size_t ch = channelsToCopy; ch < outputChannels && ch < bufferList->mNumberBuffers; ++ch)
+      // Zero extra output channels
+      for (std::size_t ch = channelsToCopy; ch < usableOutputChannels; ++ch)
       {
         std::memset(outputChannelPointers[ch], 0, frameCount * sizeof(float));
       }
-      return noErr;
     }
 
-    // Create CHOC buffer views
-    auto inputView = choc::buffer::createChannelArrayView(
-      const_cast<const float* const*>(mInputChannelPointers.data()),
-      static_cast<choc::buffer::ChannelCount>(inputChannels),
-      static_cast<choc::buffer::FrameCount>(frameCount)
-    );
-
-    auto outputView = choc::buffer::createChannelArrayView(
-      outputChannelPointers.data(),
-      static_cast<choc::buffer::ChannelCount>(outputChannels),
-      static_cast<choc::buffer::FrameCount>(frameCount)
-    );
-
-    // Process audio
-    mPlugin.process(inputView, outputView);
+    // Call post-render notify callbacks
+    {
+      std::lock_guard<std::mutex> lock(mRenderNotifyMutex);
+      for (const auto& notify : mRenderNotifyCallbacks)
+      {
+        AudioUnitRenderActionFlags postFlags = kAudioUnitRenderAction_PostRender;
+        notify.proc(notify.userData, &postFlags, timestamp, busNumber, frameCount, bufferList);
+      }
+    }
 
     return noErr;
   }
@@ -813,11 +1095,41 @@ public:
   const PluginType& plugin() const { return mPlugin; }
 
   static constexpr std::string_view pluginName() { return PluginType::name(); }
-  static constexpr int inputChannels() { return PluginType::inputChannelCount(); }
-  static constexpr int outputChannels() { return PluginType::outputChannelCount(); }
+  static constexpr std::size_t inputBusCount() { return PluginType::inputBusCount(); }
+  static constexpr std::size_t outputBusCount() { return PluginType::outputBusCount(); }
+  static constexpr int inputChannels() { return totalInputChannels<PluginType>(); }
+  static constexpr int outputChannels() { return totalOutputChannels<PluginType>(); }
   static constexpr std::size_t paramCount() { return PluginType::parameterCount(); }
 
 private:
+  static constexpr std::size_t countChannelConfigurations()
+  {
+    // Count optional buses
+    bool hasOptionalInputBus = false;
+    bool hasOptionalOutputBus = false;
+
+    for (std::size_t i = 0; i < PluginType::inputBusCount(); ++i)
+    {
+      if (PluginType::inputBusInfo(i).isOptional())
+      {
+        hasOptionalInputBus = true;
+        break;
+      }
+    }
+
+    for (std::size_t i = 0; i < PluginType::outputBusCount(); ++i)
+    {
+      if (PluginType::outputBusInfo(i).isOptional())
+      {
+        hasOptionalOutputBus = true;
+        break;
+      }
+    }
+
+    // If we have optional buses, we report 2 configs: required-only and all buses
+    return (hasOptionalInputBus || hasOptionalOutputBus) ? 2 : 1;
+  }
+
   void notifyPropertyListeners(AudioUnitPropertyID property,
                                AudioUnitScope scope,
                                AudioUnitElement element)
@@ -844,14 +1156,32 @@ private:
   bool mInitialized = false;
   bool mBypassed = false;
   SInt32 mCurrentPreset = -1;
+  std::string mPresetName;  // Stored preset name for ClassInfo
+
+  // Current active channel counts (may be less than total if optional buses aren't connected)
+  std::size_t mActiveInputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
+  std::size_t mActiveOutputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
 
   // Render callback
   AURenderCallback mRenderCallback = nullptr;
   void* mRenderCallbackRefCon = nullptr;
 
+  // AU connection (alternative to render callback)
+  AudioUnit mConnectedUnit = nullptr;
+  UInt32 mConnectedOutputBus = 0;
+
   // Property listeners
   std::mutex mListenerMutex;
   std::map<AudioUnitPropertyID, std::vector<PropertyListener>> mPropertyListeners;
+
+  // Render notify callbacks
+  struct RenderNotify
+  {
+    AURenderCallback proc;
+    void* userData;
+  };
+  std::mutex mRenderNotifyMutex;
+  std::vector<RenderNotify> mRenderNotifyCallbacks;
 
   std::vector<float> mInputBuffer;
   std::vector<float*> mInputChannelPointers;

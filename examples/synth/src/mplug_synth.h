@@ -13,8 +13,11 @@ class MPlugSynth
 public:
   // Plugin metadata
   static constexpr std::string_view name() { return "MPlug Synth"; }
-  static constexpr int inputChannelCount() { return 0; }  // Instruments have no audio input
-  static constexpr int outputChannelCount() { return 2; }
+  static constexpr bool processesMidi() { return true; }  // Instruments receive MIDI
+  static constexpr std::size_t inputBusCount() { return 0; }  // Instruments have no audio input
+  static constexpr std::size_t outputBusCount() { return 1; }
+  static constexpr mplug::BusInfo inputBusInfo(std::size_t) { return {}; }
+  static constexpr mplug::BusInfo outputBusInfo(std::size_t) { return {"Output", 2}; }
   static constexpr std::size_t parameterCount() { return 3; }
 
   static constexpr mplug::ParameterInfo parameterInfo(std::size_t index)

@@ -111,6 +111,36 @@ struct AudioUnitMethods
     return getAdapter(self)->removePropertyListener(property, proc, userData);
   }
 
+  static OSStatus AddRenderNotify(void* self,
+                                  AURenderCallback proc,
+                                  void* userData)
+  {
+    return getAdapter(self)->addRenderNotify(proc, userData);
+  }
+
+  static OSStatus RemoveRenderNotify(void* self,
+                                     AURenderCallback proc,
+                                     void* userData)
+  {
+    return getAdapter(self)->removeRenderNotify(proc, userData);
+  }
+
+  static OSStatus ScheduleParameters(void* self,
+                                     const AudioUnitParameterEvent* events,
+                                     UInt32 numEvents)
+  {
+    return getAdapter(self)->scheduleParameters(events, numEvents);
+  }
+
+  static OSStatus MIDIEvent(void* self,
+                            UInt32 status,
+                            UInt32 data1,
+                            UInt32 data2,
+                            UInt32 offsetSampleFrame)
+  {
+    return getAdapter(self)->midiEvent(status, data1, data2, offsetSampleFrame);
+  }
+
   static AudioComponentMethod Lookup(SInt16 selector)
   {
     switch (selector)
@@ -127,6 +157,16 @@ struct AudioUnitMethods
       case kAudioUnitAddPropertyListenerSelect: return reinterpret_cast<AudioComponentMethod>(AddPropertyListener);
       case kAudioUnitRemovePropertyListenerSelect: return reinterpret_cast<AudioComponentMethod>(RemovePropertyListener);
       case kAudioUnitRemovePropertyListenerWithUserDataSelect: return reinterpret_cast<AudioComponentMethod>(RemovePropertyListenerWithUserData);
+      case kAudioUnitAddRenderNotifySelect: return reinterpret_cast<AudioComponentMethod>(AddRenderNotify);
+      case kAudioUnitRemoveRenderNotifySelect: return reinterpret_cast<AudioComponentMethod>(RemoveRenderNotify);
+      case kAudioUnitScheduleParametersSelect: return reinterpret_cast<AudioComponentMethod>(ScheduleParameters);
+      case kMusicDeviceMIDIEventSelect:
+        // Only expose MIDI for plugins that declare processesMidi()
+        if constexpr (processesMidi<PluginType>())
+        {
+          return reinterpret_cast<AudioComponentMethod>(MIDIEvent);
+        }
+        return nullptr;
       default: return nullptr;
     }
   }
