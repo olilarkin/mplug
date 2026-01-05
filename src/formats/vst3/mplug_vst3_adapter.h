@@ -45,6 +45,12 @@ inline Steinberg::Vst::SpeakerArrangement channelCountToSpeakerArrangement(int c
   }
 }
 
+// Helper to get channel count from speaker arrangement
+inline int speakerArrangementToChannelCount(Steinberg::Vst::SpeakerArrangement arr)
+{
+  return static_cast<int>(Steinberg::Vst::SpeakerArr::getChannelCount(arr));
+}
+
 // Helper to convert UTF-8 string to VST3 TChar (UTF-16)
 inline void copyStringToTChar(const std::string_view& src, Steinberg::Vst::String128 dst)
 {
@@ -62,11 +68,24 @@ class Vst3Adapter : public Steinberg::Vst::SingleComponentEffect
 public:
   Vst3Adapter()
   {
-    // Pre-allocate channel pointer arrays
-    const auto inputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
-    const auto outputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
-    mInputChannelPointers.resize(inputChannels);
-    mOutputChannelPointers.resize(outputChannels);
+    // Initialize active channel counts to plugin defaults
+    mActiveInputChannels.resize(PluginType::inputBusCount());
+    for (std::size_t i = 0; i < PluginType::inputBusCount(); ++i)
+    {
+      mActiveInputChannels[i] = PluginType::inputBusInfo(i).channelCount;
+    }
+
+    mActiveOutputChannels.resize(PluginType::outputBusCount());
+    for (std::size_t i = 0; i < PluginType::outputBusCount(); ++i)
+    {
+      mActiveOutputChannels[i] = PluginType::outputBusInfo(i).channelCount;
+    }
+
+    // Pre-allocate channel pointer arrays for maximum configuration
+    const auto maxInputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
+    const auto maxOutputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
+    mInputChannelPointers.resize(maxInputChannels);
+    mOutputChannelPointers.resize(maxOutputChannels);
   }
 
   ~Vst3Adapter() override = default;
@@ -88,8 +107,9 @@ public:
       copyStringToTChar(busInfo.name, name);
 
       const auto arrangement = channelCountToSpeakerArrangement(busInfo.channelCount);
-      const auto busType =
-        (busInfo.isMain() && i == 0) ? Steinberg::Vst::kMain : Steinberg::Vst::kAux;
+      const auto busType = busInfo.isSideChain() ? Steinberg::Vst::kAux
+                           : (i == 0)            ? Steinberg::Vst::kMain
+                                                 : Steinberg::Vst::kAux;
       const auto flags = busInfo.isOptional() ? 0 : Steinberg::Vst::BusInfo::kDefaultActive;
 
       addAudioInput(name, arrangement, busType, flags);
@@ -102,8 +122,7 @@ public:
       copyStringToTChar(busInfo.name, name);
 
       const auto arrangement = channelCountToSpeakerArrangement(busInfo.channelCount);
-      const auto busType =
-        (busInfo.isMain() && i == 0) ? Steinberg::Vst::kMain : Steinberg::Vst::kAux;
+      const auto busType = (i == 0) ? Steinberg::Vst::kMain : Steinberg::Vst::kAux;
       const auto flags = busInfo.isOptional() ? 0 : Steinberg::Vst::BusInfo::kDefaultActive;
 
       addAudioOutput(name, arrangement, busType, flags);
@@ -159,8 +178,8 @@ public:
       }
 
       // Normalize default value
-      const auto normalizedDefault = (paramInfo.defaultValue - paramInfo.minValue) /
-                                     (paramInfo.maxValue - paramInfo.minValue);
+      const auto normalizedDefault =
+        (paramInfo.defaultValue - paramInfo.minValue) / (paramInfo.maxValue - paramInfo.minValue);
 
       Steinberg::Vst::String128 title;
       copyStringToTChar(paramInfo.name, title);
@@ -222,23 +241,150 @@ public:
     return Steinberg::kResultOk;
   }
 
-  Steinberg::tresult PLUGIN_API terminate() override
-  {
-    return SingleComponentEffect::terminate();
-  }
+  Steinberg::tresult PLUGIN_API terminate() override { return SingleComponentEffect::terminate(); }
 
   //--- IComponent ---
   Steinberg::tresult PLUGIN_API setActive(Steinberg::TBool state) override
   {
     if (state)
     {
+      // Allocate scratch buffers for silence/discard
+      const auto maxSamples = static_cast<std::size_t>(processSetup.maxSamplesPerBlock);
+      const auto maxInputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
+      const auto maxOutputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
+
+      mSilenceBuffer.resize(maxInputChannels * maxSamples, 0.0f);
+      mDiscardBuffer.resize(maxOutputChannels * maxSamples, 0.0f);
+
+      // Build pointers to silence buffer channels
+      mSilenceChannelPointers.resize(maxInputChannels);
+      for (std::size_t ch = 0; ch < maxInputChannels; ++ch)
+      {
+        mSilenceChannelPointers[ch] = mSilenceBuffer.data() + (ch * maxSamples);
+      }
+
+      // Build pointers to discard buffer channels
+      mDiscardChannelPointers.resize(maxOutputChannels);
+      for (std::size_t ch = 0; ch < maxOutputChannels; ++ch)
+      {
+        mDiscardChannelPointers[ch] = mDiscardBuffer.data() + (ch * maxSamples);
+      }
+
       mPlugin.prepare(processSetup.sampleRate, static_cast<int>(processSetup.maxSamplesPerBlock));
     }
     else
     {
       mPlugin.reset();
+      mSilenceBuffer.clear();
+      mDiscardBuffer.clear();
+      mSilenceChannelPointers.clear();
+      mDiscardChannelPointers.clear();
     }
     return Steinberg::kResultOk;
+  }
+
+  Steinberg::tresult PLUGIN_API setBusArrangements(Steinberg::Vst::SpeakerArrangement* inputs,
+                                                   Steinberg::int32 numIns,
+                                                   Steinberg::Vst::SpeakerArrangement* outputs,
+                                                   Steinberg::int32 numOuts) override
+  {
+    // Validate input bus arrangements
+    const auto pluginInputBusCount = static_cast<Steinberg::int32>(PluginType::inputBusCount());
+    const auto pluginOutputBusCount = static_cast<Steinberg::int32>(PluginType::outputBusCount());
+
+    // If host provides different number of buses, check if it's acceptable
+    if (numIns > pluginInputBusCount || numOuts > pluginOutputBusCount)
+    {
+      return Steinberg::kResultFalse;
+    }
+
+    // Validate each input bus
+    for (Steinberg::int32 i = 0; i < pluginInputBusCount; ++i)
+    {
+      const auto busInfo = PluginType::inputBusInfo(static_cast<std::size_t>(i));
+      const int hostChannels =
+        (i < numIns) ? speakerArrangementToChannelCount(inputs[i]) : 0;
+
+      if (hostChannels == 0)
+      {
+        // Host wants bus inactive
+        if (!busInfo.isOptional())
+        {
+          // Non-optional bus cannot be deactivated
+          return Steinberg::kResultFalse;
+        }
+        // Optional bus can be inactive - OK
+      }
+      else if (hostChannels != busInfo.channelCount)
+      {
+        // Channel count mismatch - reject
+        // Plugin has fixed I/O configuration
+        return Steinberg::kResultFalse;
+      }
+    }
+
+    // Validate each output bus
+    for (Steinberg::int32 i = 0; i < pluginOutputBusCount; ++i)
+    {
+      const auto busInfo = PluginType::outputBusInfo(static_cast<std::size_t>(i));
+      const int hostChannels =
+        (i < numOuts) ? speakerArrangementToChannelCount(outputs[i]) : 0;
+
+      if (hostChannels == 0)
+      {
+        // Host wants bus inactive
+        if (!busInfo.isOptional())
+        {
+          // Non-optional bus cannot be deactivated
+          return Steinberg::kResultFalse;
+        }
+        // Optional bus can be inactive - OK
+      }
+      else if (hostChannels != busInfo.channelCount)
+      {
+        // Channel count mismatch - reject
+        return Steinberg::kResultFalse;
+      }
+    }
+
+    // All arrangements are valid - update active channel counts
+    for (Steinberg::int32 i = 0; i < pluginInputBusCount; ++i)
+    {
+      mActiveInputChannels[static_cast<std::size_t>(i)] =
+        (i < numIns) ? speakerArrangementToChannelCount(inputs[i]) : 0;
+    }
+
+    for (Steinberg::int32 i = 0; i < pluginOutputBusCount; ++i)
+    {
+      mActiveOutputChannels[static_cast<std::size_t>(i)] =
+        (i < numOuts) ? speakerArrangementToChannelCount(outputs[i]) : 0;
+    }
+
+    // Let base class update its internal state
+    return SingleComponentEffect::setBusArrangements(inputs, numIns, outputs, numOuts);
+  }
+
+  Steinberg::tresult PLUGIN_API getBusArrangement(Steinberg::Vst::BusDirection dir,
+                                                  Steinberg::int32 index,
+                                                  Steinberg::Vst::SpeakerArrangement& arr) override
+  {
+    if (dir == Steinberg::Vst::kInput)
+    {
+      if (index >= 0 && index < static_cast<Steinberg::int32>(mActiveInputChannels.size()))
+      {
+        arr = channelCountToSpeakerArrangement(mActiveInputChannels[static_cast<std::size_t>(index)]);
+        return Steinberg::kResultOk;
+      }
+    }
+    else
+    {
+      if (index >= 0 && index < static_cast<Steinberg::int32>(mActiveOutputChannels.size()))
+      {
+        arr = channelCountToSpeakerArrangement(mActiveOutputChannels[static_cast<std::size_t>(index)]);
+        return Steinberg::kResultOk;
+      }
+    }
+    return Steinberg::kResultFalse;
   }
 
   Steinberg::tresult PLUGIN_API setState(Steinberg::IBStream* state) override
@@ -371,15 +517,9 @@ public:
     return Steinberg::kResultFalse;
   }
 
-  Steinberg::uint32 PLUGIN_API getLatencySamples() override
-  {
-    return 0;
-  }
+  Steinberg::uint32 PLUGIN_API getLatencySamples() override { return 0; }
 
-  Steinberg::uint32 PLUGIN_API getTailSamples() override
-  {
-    return Steinberg::Vst::kNoTail;
-  }
+  Steinberg::uint32 PLUGIN_API getTailSamples() override { return Steinberg::Vst::kNoTail; }
 
   Steinberg::tresult PLUGIN_API process(Steinberg::Vst::ProcessData& data) override
   {
@@ -426,63 +566,71 @@ public:
     }
 
     // Build input buffer view
-    const auto inputChannels =
-      std::min(static_cast<std::size_t>(totalInputChannels<PluginType>()),
-               getActiveInputChannels(data));
-    for (std::size_t ch = 0; ch < inputChannels; ++ch)
+    // The plugin always expects its declared channel count - we provide silence for missing channels
+    const auto pluginInputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
+    std::size_t inputChannelIndex = 0;
+
+    for (std::size_t busIdx = 0; busIdx < PluginType::inputBusCount(); ++busIdx)
     {
-      const auto [busIndex, channelIndex] = getInputBusAndChannel(ch);
-      if (busIndex < static_cast<std::size_t>(data.numInputs))
+      const auto busInfo = PluginType::inputBusInfo(busIdx);
+      const auto busChannelCount = static_cast<std::size_t>(busInfo.channelCount);
+      const auto activeBusChannels = static_cast<std::size_t>(mActiveInputChannels[busIdx]);
+
+      for (std::size_t ch = 0; ch < busChannelCount; ++ch)
       {
-        const auto& buffer = data.inputs[busIndex];
-        if (channelIndex < static_cast<std::size_t>(buffer.numChannels) && buffer.channelBuffers32)
+        if (ch < activeBusChannels && busIdx < static_cast<std::size_t>(data.numInputs) &&
+            data.inputs[busIdx].channelBuffers32 &&
+            ch < static_cast<std::size_t>(data.inputs[busIdx].numChannels))
         {
-          mInputChannelPointers[ch] = buffer.channelBuffers32[channelIndex];
+          // Use host-provided buffer
+          mInputChannelPointers[inputChannelIndex] = data.inputs[busIdx].channelBuffers32[ch];
         }
         else
         {
-          mInputChannelPointers[ch] = nullptr;
+          // Use silence buffer for inactive/missing channels
+          mInputChannelPointers[inputChannelIndex] = mSilenceChannelPointers[inputChannelIndex];
         }
-      }
-      else
-      {
-        mInputChannelPointers[ch] = nullptr;
+        ++inputChannelIndex;
       }
     }
 
     // Build output buffer view
-    const auto outputChannels =
-      std::min(static_cast<std::size_t>(totalOutputChannels<PluginType>()),
-               getActiveOutputChannels(data));
-    for (std::size_t ch = 0; ch < outputChannels; ++ch)
+    // The plugin always expects its declared channel count - we discard to scratch for missing channels
+    const auto pluginOutputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
+    std::size_t outputChannelIndex = 0;
+
+    for (std::size_t busIdx = 0; busIdx < PluginType::outputBusCount(); ++busIdx)
     {
-      const auto [busIndex, channelIndex] = getOutputBusAndChannel(ch);
-      if (busIndex < static_cast<std::size_t>(data.numOutputs))
+      const auto busInfo = PluginType::outputBusInfo(busIdx);
+      const auto busChannelCount = static_cast<std::size_t>(busInfo.channelCount);
+      const auto activeBusChannels = static_cast<std::size_t>(mActiveOutputChannels[busIdx]);
+
+      for (std::size_t ch = 0; ch < busChannelCount; ++ch)
       {
-        auto& buffer = data.outputs[busIndex];
-        if (channelIndex < static_cast<std::size_t>(buffer.numChannels) && buffer.channelBuffers32)
+        if (ch < activeBusChannels && busIdx < static_cast<std::size_t>(data.numOutputs) &&
+            data.outputs[busIdx].channelBuffers32 &&
+            ch < static_cast<std::size_t>(data.outputs[busIdx].numChannels))
         {
-          mOutputChannelPointers[ch] = buffer.channelBuffers32[channelIndex];
+          // Use host-provided buffer
+          mOutputChannelPointers[outputChannelIndex] = data.outputs[busIdx].channelBuffers32[ch];
         }
         else
         {
-          mOutputChannelPointers[ch] = nullptr;
+          // Use discard buffer for inactive/missing channels
+          mOutputChannelPointers[outputChannelIndex] = mDiscardChannelPointers[outputChannelIndex];
         }
-      }
-      else
-      {
-        mOutputChannelPointers[ch] = nullptr;
+        ++outputChannelIndex;
       }
     }
 
-    // Create choc buffer views
+    // Create choc buffer views with the plugin's expected channel counts
     auto inputView = choc::buffer::createChannelArrayView(
       const_cast<const float* const*>(mInputChannelPointers.data()),
-      static_cast<choc::buffer::ChannelCount>(inputChannels),
+      static_cast<choc::buffer::ChannelCount>(pluginInputChannels),
       static_cast<choc::buffer::FrameCount>(data.numSamples));
 
     auto outputView = choc::buffer::createChannelArrayView(
-      mOutputChannelPointers.data(), static_cast<choc::buffer::ChannelCount>(outputChannels),
+      mOutputChannelPointers.data(), static_cast<choc::buffer::ChannelCount>(pluginOutputChannels),
       static_cast<choc::buffer::FrameCount>(data.numSamples));
 
     // Process audio
@@ -494,59 +642,21 @@ public:
 private:
   static constexpr Steinberg::uint32 kStateMagic = 0x4D504C47;  // "MPLG"
 
-  std::size_t getActiveInputChannels(const Steinberg::Vst::ProcessData& data) const
-  {
-    std::size_t total = 0;
-    for (Steinberg::int32 i = 0; i < data.numInputs; ++i)
-    {
-      total += static_cast<std::size_t>(data.inputs[i].numChannels);
-    }
-    return total;
-  }
-
-  std::size_t getActiveOutputChannels(const Steinberg::Vst::ProcessData& data) const
-  {
-    std::size_t total = 0;
-    for (Steinberg::int32 i = 0; i < data.numOutputs; ++i)
-    {
-      total += static_cast<std::size_t>(data.outputs[i].numChannels);
-    }
-    return total;
-  }
-
-  std::pair<std::size_t, std::size_t> getInputBusAndChannel(std::size_t flatChannel) const
-  {
-    std::size_t accumulated = 0;
-    for (std::size_t bus = 0; bus < PluginType::inputBusCount(); ++bus)
-    {
-      const auto channels = static_cast<std::size_t>(PluginType::inputBusInfo(bus).channelCount);
-      if (flatChannel < accumulated + channels)
-      {
-        return {bus, flatChannel - accumulated};
-      }
-      accumulated += channels;
-    }
-    return {0, 0};
-  }
-
-  std::pair<std::size_t, std::size_t> getOutputBusAndChannel(std::size_t flatChannel) const
-  {
-    std::size_t accumulated = 0;
-    for (std::size_t bus = 0; bus < PluginType::outputBusCount(); ++bus)
-    {
-      const auto channels = static_cast<std::size_t>(PluginType::outputBusInfo(bus).channelCount);
-      if (flatChannel < accumulated + channels)
-      {
-        return {bus, flatChannel - accumulated};
-      }
-      accumulated += channels;
-    }
-    return {0, 0};
-  }
-
   PluginType mPlugin;
+
+  // Negotiated active channel counts per bus
+  std::vector<int> mActiveInputChannels;
+  std::vector<int> mActiveOutputChannels;
+
+  // Channel pointer arrays for building buffer views
   std::vector<const float*> mInputChannelPointers;
   std::vector<float*> mOutputChannelPointers;
+
+  // Scratch buffers for missing channels
+  std::vector<float> mSilenceBuffer;   // Silence for missing input channels
+  std::vector<float> mDiscardBuffer;   // Discard target for missing output channels
+  std::vector<const float*> mSilenceChannelPointers;
+  std::vector<float*> mDiscardChannelPointers;
 };
 
 }  // namespace mplug::vst3
