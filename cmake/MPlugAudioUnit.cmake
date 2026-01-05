@@ -1,0 +1,124 @@
+# MPlugAudioUnit.cmake
+# CMake module for creating AudioUnit v2 bundles
+
+function(mplug_add_audiounit target_name)
+  cmake_parse_arguments(AU
+    ""
+    "PLUGIN_CLASS;FACTORY_NAME;IDENTIFIER;MANUFACTURER;SUBTYPE;TYPE;VERSION"
+    "SOURCES"
+    ${ARGN}
+  )
+
+  if(NOT AU_PLUGIN_CLASS)
+    message(FATAL_ERROR "mplug_add_audiounit: PLUGIN_CLASS is required")
+  endif()
+
+  if(NOT AU_FACTORY_NAME)
+    set(AU_FACTORY_NAME "${AU_PLUGIN_CLASS}AUFactory")
+  endif()
+
+  if(NOT AU_IDENTIFIER)
+    message(FATAL_ERROR "mplug_add_audiounit: IDENTIFIER is required (e.g., com.mplug.gain)")
+  endif()
+
+  if(NOT AU_MANUFACTURER)
+    set(AU_MANUFACTURER "MPlg")
+  endif()
+
+  if(NOT AU_SUBTYPE)
+    message(FATAL_ERROR "mplug_add_audiounit: SUBTYPE is required (4-char code)")
+  endif()
+
+  if(NOT AU_TYPE)
+    set(AU_TYPE "aufx")  # Effect by default
+  endif()
+
+  if(NOT AU_VERSION)
+    set(AU_VERSION "1.0.0")
+  endif()
+
+  # Parse version for Info.plist
+  string(REPLACE "." ";" VERSION_LIST ${AU_VERSION})
+  list(GET VERSION_LIST 0 VERSION_MAJOR)
+  list(GET VERSION_LIST 1 VERSION_MINOR)
+  list(GET VERSION_LIST 2 VERSION_PATCH)
+  math(EXPR AU_VERSION_HEX "(${VERSION_MAJOR} << 16) | (${VERSION_MINOR} << 8) | ${VERSION_PATCH}")
+
+  # Configure Info.plist
+  set(MPLUG_AU_BUNDLE_NAME ${target_name})
+  set(MPLUG_AU_BUNDLE_IDENTIFIER ${AU_IDENTIFIER})
+  set(MPLUG_AU_VERSION ${AU_VERSION})
+  set(MPLUG_AU_VERSION_HEX ${AU_VERSION_HEX})
+  set(MPLUG_AU_MANUFACTURER ${AU_MANUFACTURER})
+  set(MPLUG_AU_SUBTYPE ${AU_SUBTYPE})
+  set(MPLUG_AU_TYPE ${AU_TYPE})
+  set(MPLUG_AU_FACTORY_NAME ${AU_FACTORY_NAME})
+
+  set(INFO_PLIST_IN "${CMAKE_CURRENT_SOURCE_DIR}/resources/AudioUnit-Info.plist.in")
+  if(NOT EXISTS "${INFO_PLIST_IN}")
+    set(INFO_PLIST_IN "${CMAKE_SOURCE_DIR}/cmake/templates/AudioUnit-Info.plist.in")
+  endif()
+
+  set(INFO_PLIST_OUT "${CMAKE_CURRENT_BINARY_DIR}/${target_name}-Info.plist")
+  configure_file("${INFO_PLIST_IN}" "${INFO_PLIST_OUT}" @ONLY)
+
+  # Create the AudioUnit bundle
+  add_library(${target_name} MODULE ${AU_SOURCES})
+
+  set_target_properties(${target_name} PROPERTIES
+    BUNDLE TRUE
+    BUNDLE_EXTENSION "component"
+    MACOSX_BUNDLE_INFO_PLIST "${INFO_PLIST_OUT}"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out"
+    OUTPUT_NAME "${target_name}"
+    XCODE_ATTRIBUTE_WRAPPER_EXTENSION "component"
+    XCODE_ATTRIBUTE_GENERATE_PKGINFO_FILE "YES"
+    XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC "YES"
+  )
+
+  target_link_libraries(${target_name}
+    PRIVATE
+      choc
+      "-framework AudioToolbox"
+      "-framework AudioUnit"
+      "-framework CoreAudio"
+      "-framework CoreFoundation"
+      "-framework Foundation"
+  )
+
+  target_include_directories(${target_name}
+    PRIVATE
+      ${CMAKE_SOURCE_DIR}/include
+      ${CMAKE_SOURCE_DIR}/src/formats/audiounit
+  )
+
+  target_compile_definitions(${target_name}
+    PRIVATE
+      MPLUG_BUILDING_AUDIOUNIT=1
+  )
+
+  # Generate PkgInfo for non-Xcode builds
+  if(NOT CMAKE_GENERATOR MATCHES "Xcode")
+    set(PKGINFO_FILE "${CMAKE_CURRENT_BINARY_DIR}/PkgInfo")
+    file(WRITE "${PKGINFO_FILE}" "BNDL????")
+
+    add_custom_command(TARGET ${target_name} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy
+        "${PKGINFO_FILE}"
+        "$<TARGET_BUNDLE_CONTENT_DIR:${target_name}>/PkgInfo"
+      COMMENT "Copying PkgInfo to bundle"
+    )
+  endif()
+
+  # Optional: Copy to user's AudioUnit folder for testing
+  if(MPLUG_DEPLOY_PLUGINS)
+    set(AU_INSTALL_DIR "$ENV{HOME}/Library/Audio/Plug-Ins/Components")
+    add_custom_command(TARGET ${target_name} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "$<TARGET_BUNDLE_DIR:${target_name}>"
+        "${AU_INSTALL_DIR}/${target_name}.component"
+      COMMENT "Deploying ${target_name}.component to ${AU_INSTALL_DIR}"
+    )
+  endif()
+
+endfunction()

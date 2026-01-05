@@ -1,14 +1,16 @@
-add_library(mplug_gain STATIC
-  src/mplug_gain.h
-  src/mplug_gain.cpp
-)
+include(MPlugAudioUnit)
 
-target_link_libraries(mplug_gain
-  PRIVATE
-    mplug::mplug
-)
-
-target_include_directories(mplug_gain
-  PUBLIC
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
+# MPlugGain AudioUnit
+mplug_add_audiounit(MPlugGain
+  PLUGIN_CLASS MPlugGain
+  FACTORY_NAME MPlugGainAUFactory
+  IDENTIFIER "com.mplug.gain"
+  MANUFACTURER "MPlg"
+  SUBTYPE "gain"
+  TYPE "aufx"
+  VERSION "1.0.0"
+  SOURCES
+    src/mplug_gain.h
+    src/mplug_gain.cpp
+    src/mplug_gain_au.mm
 )

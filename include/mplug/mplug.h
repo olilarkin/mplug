@@ -1,0 +1,4 @@
+#pragma once
+
+#include "mplug_types.h"
+#include "mplug_plugin.h"

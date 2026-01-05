@@ -19,6 +19,9 @@ if(APPLE)
   set(CMAKE_XCODE_ATTRIBUTE_XROS_DEPLOYMENT_TARGET "26.0" CACHE STRING "Minimum visionOS version")
 endif()
 
+# CMake modules
+list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
+
 # Options
 option(MPLUG_BUILD_SHARED "Build shared library" ON)
 option(MPLUG_BUILD_STATIC "Build static library" ON)
@@ -29,6 +32,10 @@ option(MPLUG_BUILD_EXAMPLES "Build examples" ON)
 # Dependencies
 add_subdirectory(modules/clap)
 add_subdirectory(modules/clap-helpers)
+
+# CHOC (header-only)
+add_library(choc INTERFACE)
+target_include_directories(choc INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/modules/choc)
 
 if(MPLUG_BUILD_TESTS)
   add_subdirectory(modules/catch2)
@@ -54,7 +61,6 @@ set(MPLUG_HEADERS
 if(APPLE)
   list(APPEND MPLUG_SOURCES
     src/platform/mplug_paths_mac.mm
-    src/formats/audiounit/mplug_audiounit.mm
   )
 elseif(WIN32)
   list(APPEND MPLUG_SOURCES
@@ -74,6 +80,7 @@ function(configure_mplug_target target_name)
 
   target_link_libraries(${target_name}
     PUBLIC
+      choc
       clap
       clap-helpers
   )
