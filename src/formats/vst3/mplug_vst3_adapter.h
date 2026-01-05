@@ -3,9 +3,12 @@
 #include <mplug/mplug_plugin.h>
 
 #include <pluginterfaces/base/ibstream.h>
+#include <pluginterfaces/gui/iplugview.h>
+#include <pluginterfaces/gui/iplugviewcontentscalesupport.h>
 #include <pluginterfaces/vst/ivstevents.h>
 #include <pluginterfaces/vst/ivstparameterchanges.h>
 #include <pluginterfaces/vst/vstspeaker.h>
+#include <public.sdk/source/common/pluginview.h>
 #include <public.sdk/source/vst/vstsinglecomponenteffect.h>
 
 #include <algorithm>
@@ -61,6 +64,188 @@ inline void copyStringToTChar(const std::string_view& src, Steinberg::Vst::Strin
   }
   dst[len] = 0;
 }
+
+// Forward declaration
+template<Plugin PluginType>
+class Vst3Adapter;
+
+// IPlugView implementation for MPlug plugins with editors
+template<Plugin PluginType>
+class Vst3PluginView : public Steinberg::CPluginView,
+                       public Steinberg::IPlugViewContentScaleSupport
+{
+public:
+  explicit Vst3PluginView(Vst3Adapter<PluginType>* adapter)
+    : mAdapter(adapter)
+  {
+    const auto size = defaultEditorSize<PluginType>();
+    rect.left = 0;
+    rect.top = 0;
+    rect.right = size.width;
+    rect.bottom = size.height;
+  }
+
+  ~Vst3PluginView() override
+  {
+    if (mEditorView)
+    {
+      mAdapter->getPlugin().destroyEditor();
+      mEditorView = nullptr;
+    }
+  }
+
+  // IPlugView
+  Steinberg::tresult PLUGIN_API isPlatformTypeSupported(Steinberg::FIDString type) override
+  {
+#if defined(__APPLE__)
+  #if TARGET_OS_IPHONE
+    if (std::strcmp(type, Steinberg::kPlatformTypeUIView) == 0)
+    {
+      return Steinberg::kResultTrue;
+    }
+  #else
+    if (std::strcmp(type, Steinberg::kPlatformTypeNSView) == 0)
+    {
+      return Steinberg::kResultTrue;
+    }
+  #endif
+#elif defined(_WIN32)
+    if (std::strcmp(type, Steinberg::kPlatformTypeHWND) == 0)
+    {
+      return Steinberg::kResultTrue;
+    }
+#elif defined(__linux__)
+    if (std::strcmp(type, Steinberg::kPlatformTypeX11EmbedWindowID) == 0)
+    {
+      return Steinberg::kResultTrue;
+    }
+#endif
+    return Steinberg::kResultFalse;
+  }
+
+  Steinberg::tresult PLUGIN_API attached(void* parent, Steinberg::FIDString type) override
+  {
+    WindowType windowType = WindowType::Unknown;
+
+#if defined(__APPLE__)
+  #if TARGET_OS_IPHONE
+    if (std::strcmp(type, Steinberg::kPlatformTypeUIView) == 0)
+    {
+      windowType = WindowType::UIKit;
+    }
+  #else
+    if (std::strcmp(type, Steinberg::kPlatformTypeNSView) == 0)
+    {
+      windowType = WindowType::Cocoa;
+    }
+  #endif
+#elif defined(_WIN32)
+    if (std::strcmp(type, Steinberg::kPlatformTypeHWND) == 0)
+    {
+      windowType = WindowType::Win32;
+    }
+#elif defined(__linux__)
+    if (std::strcmp(type, Steinberg::kPlatformTypeX11EmbedWindowID) == 0)
+    {
+      windowType = WindowType::X11;
+    }
+#endif
+
+    if (windowType == WindowType::Unknown)
+    {
+      return Steinberg::kResultFalse;
+    }
+
+    mEditorView = mAdapter->getPlugin().createEditor(parent, windowType);
+    if (!mEditorView)
+    {
+      return Steinberg::kResultFalse;
+    }
+
+    return CPluginView::attached(parent, type);
+  }
+
+  Steinberg::tresult PLUGIN_API removed() override
+  {
+    if (mEditorView)
+    {
+      mAdapter->getPlugin().destroyEditor();
+      mEditorView = nullptr;
+    }
+    return CPluginView::removed();
+  }
+
+  Steinberg::tresult PLUGIN_API onSize(Steinberg::ViewRect* newSize) override
+  {
+    if (!newSize)
+    {
+      return Steinberg::kResultFalse;
+    }
+
+    rect = *newSize;
+
+    if constexpr (requires(PluginType& p) { p.onEditorResize(int{}, int{}); })
+    {
+      mAdapter->getPlugin().onEditorResize(rect.getWidth(), rect.getHeight());
+    }
+
+    return Steinberg::kResultOk;
+  }
+
+  Steinberg::tresult PLUGIN_API canResize() override
+  {
+    return editorResizable<PluginType>() ? Steinberg::kResultTrue : Steinberg::kResultFalse;
+  }
+
+  Steinberg::tresult PLUGIN_API checkSizeConstraint(Steinberg::ViewRect* rectToCheck) override
+  {
+    if (!rectToCheck)
+    {
+      return Steinberg::kResultFalse;
+    }
+
+    if constexpr (requires(PluginType& p, int& w, int& h) { p.constrainEditorSize(w, h); })
+    {
+      int w = rectToCheck->getWidth();
+      int h = rectToCheck->getHeight();
+      mAdapter->getPlugin().constrainEditorSize(w, h);
+      rectToCheck->right = rectToCheck->left + w;
+      rectToCheck->bottom = rectToCheck->top + h;
+    }
+
+    return Steinberg::kResultOk;
+  }
+
+  // IPlugViewContentScaleSupport (Windows DPI)
+  Steinberg::tresult PLUGIN_API setContentScaleFactor(ScaleFactor factor) override
+  {
+    mScaleFactor = factor;
+
+    if constexpr (requires(PluginType& p) { p.setEditorScale(float{}); })
+    {
+      mAdapter->getPlugin().setEditorScale(factor);
+    }
+
+    // If we have a plugFrame, we may need to resize the view
+    // based on the new scale factor
+    return Steinberg::kResultOk;
+  }
+
+  // FUnknown
+  Steinberg::tresult PLUGIN_API queryInterface(const Steinberg::TUID iid, void** obj) override
+  {
+    QUERY_INTERFACE(iid, obj, Steinberg::IPlugViewContentScaleSupport::iid,
+                    Steinberg::IPlugViewContentScaleSupport)
+    return CPluginView::queryInterface(iid, obj);
+  }
+
+  DELEGATE_REFCOUNT(CPluginView)
+
+private:
+  Vst3Adapter<PluginType>* mAdapter = nullptr;
+  void* mEditorView = nullptr;
+  ScaleFactor mScaleFactor = 1.0f;
+};
 
 template<Plugin PluginType>
 class Vst3Adapter : public Steinberg::Vst::SingleComponentEffect
@@ -242,6 +427,22 @@ public:
   }
 
   Steinberg::tresult PLUGIN_API terminate() override { return SingleComponentEffect::terminate(); }
+
+  //--- IEditController ---
+  Steinberg::IPlugView* PLUGIN_API createView(Steinberg::FIDString name) override
+  {
+    if constexpr (hasEditor<PluginType>())
+    {
+      if (std::strcmp(name, Steinberg::Vst::ViewType::kEditor) == 0)
+      {
+        return new Vst3PluginView<PluginType>(this);
+      }
+    }
+    return nullptr;
+  }
+
+  // Accessor for plugin (used by view)
+  PluginType& getPlugin() { return mPlugin; }
 
   //--- IComponent ---
   Steinberg::tresult PLUGIN_API setActive(Steinberg::TBool state) override

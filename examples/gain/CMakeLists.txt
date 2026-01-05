@@ -2,6 +2,17 @@ include(MPlugAudioUnit)
 include(MPlugClap)
 include(MPlugVST3)
 
+# Platform-specific editor sources and frameworks
+if(APPLE)
+  set(MPLUG_GAIN_EDITOR_SOURCES src/mplug_gain_editor_mac.mm)
+  find_library(APPKIT_FRAMEWORK AppKit REQUIRED)
+  find_library(COCOA_FRAMEWORK Cocoa REQUIRED)
+  set(MPLUG_GAIN_EDITOR_LIBS ${APPKIT_FRAMEWORK} ${COCOA_FRAMEWORK})
+else()
+  set(MPLUG_GAIN_EDITOR_SOURCES)
+  set(MPLUG_GAIN_EDITOR_LIBS)
+endif()
+
 # MPlugGain AudioUnit
 mplug_add_audiounit(MPlugGainAUv2
   PLUGIN_CLASS MPlugGain
@@ -15,7 +26,11 @@ mplug_add_audiounit(MPlugGainAUv2
   SOURCES
     src/mplug_gain.h
     src/mplug_gain.cpp
+    ${MPLUG_GAIN_EDITOR_SOURCES}
 )
+if(MPLUG_GAIN_EDITOR_LIBS)
+  target_link_libraries(MPlugGainAUv2 PRIVATE ${MPLUG_GAIN_EDITOR_LIBS})
+endif()
 
 # MPlugGain CLAP
 mplug_add_clap(MPlugGainClap
@@ -29,7 +44,11 @@ mplug_add_clap(MPlugGainClap
   SOURCES
     src/mplug_gain.h
     src/mplug_gain.cpp
+    ${MPLUG_GAIN_EDITOR_SOURCES}
 )
+if(MPLUG_GAIN_EDITOR_LIBS)
+  target_link_libraries(MPlugGainClap PRIVATE ${MPLUG_GAIN_EDITOR_LIBS})
+endif()
 
 # MPlugGain VST3
 mplug_add_vst3(MPlugGainVST3
@@ -42,4 +61,8 @@ mplug_add_vst3(MPlugGainVST3
   SOURCES
     src/mplug_gain.h
     src/mplug_gain.cpp
+    ${MPLUG_GAIN_EDITOR_SOURCES}
 )
+if(MPLUG_GAIN_EDITOR_LIBS)
+  target_link_libraries(MPlugGainVST3 PRIVATE ${MPLUG_GAIN_EDITOR_LIBS})
+endif()

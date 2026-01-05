@@ -124,4 +124,20 @@ struct AudioUnitInfo
 using AudioInputsView = choc::buffer::ChannelArrayView<const float>;
 using AudioOutputsView = choc::buffer::ChannelArrayView<float>;
 
+// Editor types
+struct EditorSize
+{
+  int width = 0;
+  int height = 0;
+};
+
+enum class WindowType
+{
+  Unknown,
+  Cocoa,  // macOS NSView*
+  UIKit,  // iOS UIView*
+  Win32,  // Windows HWND
+  X11,    // Linux X11 Window
+};
+
 } // namespace mplug

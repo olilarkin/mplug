@@ -100,4 +100,37 @@ constexpr bool hasFlexibleChannels()
   return false;
 }
 
+// Helper to check if a plugin has an editor
+template<Plugin T>
+constexpr bool hasEditor()
+{
+  if constexpr (requires { { T::hasEditor() } -> std::convertible_to<bool>; })
+  {
+    return T::hasEditor();
+  }
+  return false;
+}
+
+// Helper to get default editor size
+template<Plugin T>
+constexpr EditorSize defaultEditorSize()
+{
+  if constexpr (requires { { T::defaultEditorSize() } -> std::same_as<EditorSize>; })
+  {
+    return T::defaultEditorSize();
+  }
+  return {0, 0};
+}
+
+// Helper to check if editor is resizable
+template<Plugin T>
+constexpr bool editorResizable()
+{
+  if constexpr (requires { { T::editorResizable() } -> std::convertible_to<bool>; })
+  {
+    return T::editorResizable();
+  }
+  return false;
+}
+
 } // namespace mplug

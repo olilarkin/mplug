@@ -34,6 +34,13 @@ public:
     return sParameters[index];
   }
 
+  // Editor support
+  static constexpr bool hasEditor() { return true; }
+  static constexpr mplug::EditorSize defaultEditorSize() { return {400, 300}; }
+
+  void* createEditor(void* parentView, mplug::WindowType windowType);
+  void destroyEditor();
+
   // Lifecycle
   void prepare(double sampleRate, int maxBlockSize);
   void reset();
@@ -48,6 +55,7 @@ public:
 private:
   std::atomic<double> mGainDb{0.0};
   double mSampleRate = 44100.0;
+  void* mEditorView = nullptr;
 };
 
 // Verify concept satisfaction at compile time

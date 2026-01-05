@@ -2,6 +2,7 @@
 
 #include <mplug/mplug_plugin.h>
 
+#include <clap/ext/gui.h>
 #include <clap/helpers/plugin.hh>
 #include <clap/helpers/plugin.hxx>
 
@@ -526,6 +527,235 @@ protected:
     }
   }
 
+  // GUI Extension
+  bool implementsGui() const noexcept override
+  {
+    return hasEditor<PluginType>();
+  }
+
+  bool guiIsApiSupported(const char* api, bool isFloating) noexcept override
+  {
+    if constexpr (!hasEditor<PluginType>())
+    {
+      return false;
+    }
+    if (isFloating)
+    {
+      return false;  // Only embedded windows for now
+    }
+#if defined(__APPLE__)
+    return std::strcmp(api, CLAP_WINDOW_API_COCOA) == 0;
+#elif defined(_WIN32)
+    return std::strcmp(api, CLAP_WINDOW_API_WIN32) == 0;
+#elif defined(__linux__)
+    return std::strcmp(api, CLAP_WINDOW_API_X11) == 0;
+#else
+    return false;
+#endif
+  }
+
+  bool guiGetPreferredApi(const char** api, bool* isFloating) noexcept override
+  {
+    if constexpr (!hasEditor<PluginType>())
+    {
+      return false;
+    }
+    *isFloating = false;
+#if defined(__APPLE__)
+    *api = CLAP_WINDOW_API_COCOA;
+#elif defined(_WIN32)
+    *api = CLAP_WINDOW_API_WIN32;
+#elif defined(__linux__)
+    *api = CLAP_WINDOW_API_X11;
+#else
+    return false;
+#endif
+    return true;
+  }
+
+  bool guiCreate(const char* api, bool isFloating) noexcept override
+  {
+    if constexpr (!hasEditor<PluginType>())
+    {
+      return false;
+    }
+    if (isFloating)
+    {
+      return false;
+    }
+    mEditorApi = api;
+    mEditorSize = defaultEditorSize<PluginType>();
+    return true;
+  }
+
+  void guiDestroy() noexcept override
+  {
+    if constexpr (hasEditor<PluginType>())
+    {
+      if (mEditorView)
+      {
+        if constexpr (requires(PluginType& p) { p.destroyEditor(); })
+        {
+          mPlugin.destroyEditor();
+        }
+        mEditorView = nullptr;
+      }
+    }
+  }
+
+  bool guiSetScale(double scale) noexcept override
+  {
+    if constexpr (!hasEditor<PluginType>())
+    {
+      return false;
+    }
+    // Store scale factor for Windows DPI support
+    mEditorScale = static_cast<float>(scale);
+    if constexpr (requires(PluginType& p) { p.setEditorScale(float{}); })
+    {
+      mPlugin.setEditorScale(mEditorScale);
+    }
+    return true;
+  }
+
+  bool guiGetSize(uint32_t* width, uint32_t* height) noexcept override
+  {
+    if constexpr (!hasEditor<PluginType>())
+    {
+      return false;
+    }
+    *width = static_cast<uint32_t>(mEditorSize.width);
+    *height = static_cast<uint32_t>(mEditorSize.height);
+    return true;
+  }
+
+  bool guiCanResize() const noexcept override
+  {
+    return editorResizable<PluginType>();
+  }
+
+  bool guiGetResizeHints(clap_gui_resize_hints_t* hints) noexcept override
+  {
+    if constexpr (!hasEditor<PluginType>())
+    {
+      return false;
+    }
+    hints->can_resize_horizontally = editorResizable<PluginType>();
+    hints->can_resize_vertically = editorResizable<PluginType>();
+    hints->preserve_aspect_ratio = false;
+    hints->aspect_ratio_width = 1;
+    hints->aspect_ratio_height = 1;
+    return true;
+  }
+
+  bool guiAdjustSize(uint32_t* width, uint32_t* height) noexcept override
+  {
+    if constexpr (!hasEditor<PluginType>())
+    {
+      return false;
+    }
+    if constexpr (requires(PluginType& p, int& w, int& h) { p.constrainEditorSize(w, h); })
+    {
+      int w = static_cast<int>(*width);
+      int h = static_cast<int>(*height);
+      mPlugin.constrainEditorSize(w, h);
+      *width = static_cast<uint32_t>(w);
+      *height = static_cast<uint32_t>(h);
+    }
+    return true;
+  }
+
+  bool guiSetSize(uint32_t width, uint32_t height) noexcept override
+  {
+    if constexpr (!hasEditor<PluginType>())
+    {
+      return false;
+    }
+    mEditorSize.width = static_cast<int>(width);
+    mEditorSize.height = static_cast<int>(height);
+    if constexpr (requires(PluginType& p) { p.onEditorResize(int{}, int{}); })
+    {
+      mPlugin.onEditorResize(mEditorSize.width, mEditorSize.height);
+    }
+    return true;
+  }
+
+  bool guiSetParent(const clap_window* window) noexcept override
+  {
+    if constexpr (!hasEditor<PluginType>())
+    {
+      return false;
+    }
+    else
+    {
+      if (!window)
+      {
+        return false;
+      }
+
+      WindowType windowType = WindowType::Unknown;
+      void* parentView = nullptr;
+
+#if defined(__APPLE__)
+      if (std::strcmp(window->api, CLAP_WINDOW_API_COCOA) == 0)
+      {
+        windowType = WindowType::Cocoa;
+        parentView = window->cocoa;
+      }
+#elif defined(_WIN32)
+      if (std::strcmp(window->api, CLAP_WINDOW_API_WIN32) == 0)
+      {
+        windowType = WindowType::Win32;
+        parentView = window->win32;
+      }
+#elif defined(__linux__)
+      if (std::strcmp(window->api, CLAP_WINDOW_API_X11) == 0)
+      {
+        windowType = WindowType::X11;
+        parentView = reinterpret_cast<void*>(window->x11);
+      }
+#endif
+
+      if (windowType == WindowType::Unknown)
+      {
+        return false;
+      }
+
+      mEditorView = mPlugin.createEditor(parentView, windowType);
+      return mEditorView != nullptr;
+    }
+  }
+
+  bool guiSetTransient(const clap_window* window) noexcept override
+  {
+    (void)window;
+    return false;  // Floating windows not supported
+  }
+
+  void guiSuggestTitle(const char* title) noexcept override
+  {
+    (void)title;  // Floating windows not supported
+  }
+
+  bool guiShow() noexcept override
+  {
+    if constexpr (!hasEditor<PluginType>())
+    {
+      return false;
+    }
+    // View visibility is typically managed by the parent window
+    return mEditorView != nullptr;
+  }
+
+  bool guiHide() noexcept override
+  {
+    if constexpr (!hasEditor<PluginType>())
+    {
+      return false;
+    }
+    return mEditorView != nullptr;
+  }
+
 private:
   void processInputEvents(const clap_input_events* events)
   {
@@ -654,6 +884,12 @@ private:
   // Scratch buffers for missing channels
   std::vector<float> mSilenceBuffer;
   std::vector<float> mDiscardBuffer;
+
+  // Editor state
+  void* mEditorView = nullptr;
+  const char* mEditorApi = nullptr;
+  EditorSize mEditorSize{};
+  float mEditorScale = 1.0f;
 };
 
 }  // namespace mplug::clap
