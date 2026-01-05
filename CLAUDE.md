@@ -101,4 +101,4 @@ examples/
 
 ## Significant Learnings
 
-(Record important discoveries and decisions here as the project evolves)
+- **Greenfield project**: No backward compatibility required. Don't add compatibility layers, detection traits, or fallback code. Just implement the clean API and update all existing code to use it.
