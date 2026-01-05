@@ -1,0 +1,104 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project Overview
+
+MPLUG is a modern audio plugin framework inspired by iPlug2, targeting C++20 and modern CMake. The framework supports multiple plugin formats: CLAP, VST3, AudioUnit v2, AudioUnit v3 (app extension), and WCLAP (WebAssembly). Currently focused on headless plugins with hooks for UI framework integration.
+
+## Build Commands
+
+```bash
+# Configure and build (uses Ninja + ccache)
+cmake --preset debug && cmake --build --preset debug
+cmake --preset release && cmake --build --preset release
+
+# Run tests
+ctest --preset debug
+
+# Sanitizer builds
+cmake --preset asan && cmake --build --preset asan    # Address Sanitizer
+cmake --preset tsan && cmake --build --preset tsan    # Thread Sanitizer
+cmake --preset rtsan && cmake --build --preset rtsan  # Real-Time Sanitizer
+
+# Format code
+clang-format -i <files>
+```
+
+## Architecture
+
+```
+include/mplug/          # Public API headers
+src/
+  formats/              # Plugin format implementations
+    audiounit/          # AudioUnit v2 (.mm for Objective-C++)
+    auv3/               # AudioUnit v3 app extension
+    clap/               # CLAP format
+    vst3/               # VST3 format
+    app/                # Standalone application
+    cli/                # Command-line interface
+  platform/             # Platform-specific implementations
+    *_mac.mm            # macOS/iOS (Objective-C++)
+    *_win.cpp           # Windows
+tests/                  # Catch2 test files
+modules/                # Git submodules (SDKs and dependencies)
+examples/
+  gain/                 # Gain effect example
+  synth/                # Synthesizer example
+```
+
+## Dependencies (Git Submodules)
+
+- **catch2**: Unit testing
+- **benchmark**: Performance benchmarking (Google Benchmark)
+- **clap**, **clap-helpers**: CLAP plugin SDK
+- **vst3sdk**: Steinberg VST3 SDK
+- **audiounitsdk**: Apple AudioUnit SDK
+- **libremidi**: MIDI handling
+
+## Target Platforms
+
+- **macOS 15+** - Primary development platform
+- **iOS 26+** - Shares implementation with macOS
+- **visionOS 26+** - Shares implementation with macOS/iOS
+- **Windows** - MSVC toolchain
+- **Linux** - ALSA audio backend
+- **WebAssembly** - Via Emscripten for WCLAP format
+
+## Design Principles
+
+- **Pimpl idiom** for cross-platform abstractions
+- **macOS and iOS share implementations** where possible
+- **RTSAN testing** for real-time safety (critical for audio)
+- **Modern Objective-C** with ARC-first approach
+- **No abbreviations** in naming - use full descriptive names
+- **Atomic testing** - test individual components in isolation
+- **Library builds** - offer both DLL and static builds to speed up build times
+
+## Code Style
+
+- C++20 standard
+- 2-space indentation, no tabs
+- Allman brace style (braces on new lines)
+- Pointers attach to type: `int* pointer`
+- 200 character line limit
+- Run `clang-format` before committing
+- mPrefix members pPointers sStatics.
+
+## Branching Strategy
+
+- **Feature branches**: `feature/<name>` - for new functionality
+- **Bug fix branches**: `fix/<name>` - for bug fixes
+- Branch from `main`, merge back via pull request
+
+## Commit Guidelines
+
+- **Atomic commits**: Each commit should represent one logical change
+- **Compilable**: Every commit must compile and pass tests
+- **Tell a story**: Commits should read as a narrative of the work done
+- **Small and focused**: Prefer multiple small commits over one large commit
+- Do not include Claude co-author attribution in commit messages
+
+## Significant Learnings
+
+(Record important discoveries and decisions here as the project evolves)

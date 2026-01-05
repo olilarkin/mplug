@@ -1,0 +1,21 @@
+[submodule "modules/libremidi"]
+	path = modules/libremidi
+	url = git@github.com:celtera/libremidi.git
+[submodule "modules/benchmark"]
+	path = modules/benchmark
+	url = git@github.com:google/benchmark.git
+[submodule "modules/catch2"]
+	path = modules/catch2
+	url = git@github.com:catchorg/Catch2.git
+[submodule "modules/vst3sdk"]
+	path = modules/vst3sdk
+	url = git@github.com:steinbergmedia/vst3sdk.git
+[submodule "modules/clap"]
+	path = modules/clap
+	url = git@github.com:free-audio/clap.git
+[submodule "modules/clap-helpers"]
+	path = modules/clap-helpers
+	url = git@github.com:free-audio/clap-helpers.git
+[submodule "modules/audiounitsdk"]
+	path = modules/audiounitsdk
+	url = git@github.com:apple/AudioUnitSDK.git

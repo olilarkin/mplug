@@ -1,0 +1,132 @@
+cmake_minimum_required(VERSION 3.21)
+
+project(mplug
+  VERSION 0.1.0
+  DESCRIPTION "Modern cross-platform audio plugin framework"
+  LANGUAGES CXX C OBJCXX
+)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# Apple deployment targets
+if(APPLE)
+  set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "Minimum macOS version")
+  set(CMAKE_XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET "26.0" CACHE STRING "Minimum iOS version")
+  set(CMAKE_XCODE_ATTRIBUTE_XROS_DEPLOYMENT_TARGET "26.0" CACHE STRING "Minimum visionOS version")
+endif()
+
+# Options
+option(MPLUG_BUILD_SHARED "Build shared library" ON)
+option(MPLUG_BUILD_STATIC "Build static library" ON)
+option(MPLUG_BUILD_TESTS "Build tests" ON)
+option(MPLUG_BUILD_BENCHMARKS "Build benchmarks" OFF)
+option(MPLUG_BUILD_EXAMPLES "Build examples" ON)
+
+# Dependencies
+add_subdirectory(modules/clap)
+add_subdirectory(modules/clap-helpers)
+
+if(MPLUG_BUILD_TESTS)
+  add_subdirectory(modules/catch2)
+endif()
+
+if(MPLUG_BUILD_BENCHMARKS)
+  set(BENCHMARK_ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+  add_subdirectory(modules/benchmark)
+endif()
+
+# Core sources
+set(MPLUG_SOURCES
+  src/mplug_parameteter.cpp
+)
+
+set(MPLUG_HEADERS
+  include/mplug/mplug.h
+  include/mplug/mplug_parameter.h
+  include/mplug/mplug_paths.h
+)
+
+# Platform-specific sources
+if(APPLE)
+  list(APPEND MPLUG_SOURCES
+    src/platform/mplug_paths_mac.mm
+    src/formats/audiounit/mplug_audiounit.mm
+  )
+elseif(WIN32)
+  list(APPEND MPLUG_SOURCES
+    src/platform/mplug_paths_win.cpp
+  )
+endif()
+
+# Function to configure mplug target
+function(configure_mplug_target target_name)
+  target_include_directories(${target_name}
+    PUBLIC
+      $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+      $<INSTALL_INTERFACE:include>
+    PRIVATE
+      ${CMAKE_CURRENT_SOURCE_DIR}/src
+  )
+
+  target_link_libraries(${target_name}
+    PUBLIC
+      clap
+      clap-helpers
+  )
+
+  if(APPLE)
+    target_link_libraries(${target_name}
+      PRIVATE
+        "-framework Foundation"
+        "-framework CoreFoundation"
+        "-framework AudioToolbox"
+    )
+    set_target_properties(${target_name} PROPERTIES
+      XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC YES
+    )
+  endif()
+
+  target_compile_options(${target_name}
+    PRIVATE
+      $<$<CXX_COMPILER_ID:Clang,AppleClang,GNU>:-Wall -Wextra -Wpedantic>
+      $<$<CXX_COMPILER_ID:MSVC>:/W4>
+  )
+endfunction()
+
+# Static library
+if(MPLUG_BUILD_STATIC)
+  add_library(mplug_static STATIC ${MPLUG_SOURCES} ${MPLUG_HEADERS})
+  configure_mplug_target(mplug_static)
+  set_target_properties(mplug_static PROPERTIES OUTPUT_NAME mplug)
+  add_library(mplug::static ALIAS mplug_static)
+endif()
+
+# Shared library
+if(MPLUG_BUILD_SHARED)
+  add_library(mplug_shared SHARED ${MPLUG_SOURCES} ${MPLUG_HEADERS})
+  configure_mplug_target(mplug_shared)
+  set_target_properties(mplug_shared PROPERTIES OUTPUT_NAME mplug)
+  add_library(mplug::shared ALIAS mplug_shared)
+endif()
+
+# Default alias (prefer static)
+if(MPLUG_BUILD_STATIC)
+  add_library(mplug::mplug ALIAS mplug_static)
+elseif(MPLUG_BUILD_SHARED)
+  add_library(mplug::mplug ALIAS mplug_shared)
+endif()
+
+# Tests
+if(MPLUG_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
+
+# Examples
+if(MPLUG_BUILD_EXAMPLES)
+  add_subdirectory(examples)
+endif()
