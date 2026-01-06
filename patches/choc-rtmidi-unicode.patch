@@ -1,0 +1,55 @@
+diff --git a/choc/audio/io/rtaudio/RtMidi.cpp b/choc/audio/io/rtaudio/RtMidi.cpp
+index 6323d6c..94b49c2 100644
+--- a/choc/audio/io/rtaudio/RtMidi.cpp
++++ b/choc/audio/io/rtaudio/RtMidi.cpp
+@@ -2645,24 +2645,12 @@ void MidiOutAlsa :: sendMessage( const unsigned char *message, size_t size )
+ #include <windows.h>
+ #include <mmsystem.h>
+ 
+-// Convert a null-terminated wide string or ANSI-encoded string to UTF-8.
+-static std::string ConvertToUTF8(const TCHAR *str)
++// Convert a null-terminated wide string to UTF-8.
++static std::string ConvertToUTF8(const WCHAR *wstr)
+ {
+   std::string u8str;
+-  const WCHAR *wstr = L"";
+-#if defined( UNICODE ) || defined( _UNICODE )
+-  wstr = str;
+-#else
+-  // Convert from ANSI encoding to wide string
+-  int wlength = MultiByteToWideChar( CP_ACP, 0, str, -1, NULL, 0 );
+-  std::wstring wstrtemp;
+-  if ( wlength )
+-  {
+-    wstrtemp.assign( wlength - 1, 0 );
+-    MultiByteToWideChar( CP_ACP, 0, str, -1, &wstrtemp[0], wlength );
+-    wstr = &wstrtemp[0];
+-  }
+-#endif
++  if ( wstr == nullptr )
++    return u8str;
+   // Convert from wide string to UTF-8
+   int length = WideCharToMultiByte( CP_UTF8, 0, wstr, -1, NULL, 0, NULL, NULL );
+   if ( length )
+@@ -2968,8 +2956,8 @@ std::string MidiInWinMM :: getPortName( unsigned int portNumber )
+     return stringName;
+   }
+ 
+-  MIDIINCAPS deviceCaps;
+-  midiInGetDevCaps( portNumber, &deviceCaps, sizeof(MIDIINCAPS));
++  MIDIINCAPSW deviceCaps;
++  midiInGetDevCapsW( portNumber, &deviceCaps, sizeof(MIDIINCAPSW));
+   stringName = ConvertToUTF8( deviceCaps.szPname );
+ 
+   // Next lines added to add the portNumber to the name so that
+@@ -3037,8 +3025,8 @@ std::string MidiOutWinMM :: getPortName( unsigned int portNumber )
+     return stringName;
+   }
+ 
+-  MIDIOUTCAPS deviceCaps;
+-  midiOutGetDevCaps( portNumber, &deviceCaps, sizeof( MIDIOUTCAPS ) );
++  MIDIOUTCAPSW deviceCaps;
++  midiOutGetDevCapsW( portNumber, &deviceCaps, sizeof( MIDIOUTCAPSW ) );
+   stringName = ConvertToUTF8( deviceCaps.szPname );
+ 
+   // Next lines added to add the portNumber to the name so that

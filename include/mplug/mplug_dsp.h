@@ -12,7 +12,7 @@ namespace mplug::dsp
 /// Convert decibels to linear amplitude
 /// @param dB Decibel value
 /// @return Linear amplitude (0.0 to 1.0 for dB <= 0, > 1.0 for dB > 0)
-constexpr double dbToLinear(double dB)
+inline double dbToLinear(double dB)
 {
   return std::pow(10.0, dB / 20.0);
 }
@@ -20,7 +20,7 @@ constexpr double dbToLinear(double dB)
 /// Convert decibels to linear amplitude (float version)
 /// @param dB Decibel value
 /// @return Linear amplitude
-constexpr float dbToLinearF(float dB)
+inline float dbToLinearF(float dB)
 {
   return std::pow(10.0f, dB / 20.0f);
 }
@@ -28,7 +28,7 @@ constexpr float dbToLinearF(float dB)
 /// Convert linear amplitude to decibels
 /// @param linear Linear amplitude (must be > 0)
 /// @return Decibel value
-constexpr double linearToDb(double linear)
+inline double linearToDb(double linear)
 {
   return 20.0 * std::log10(linear);
 }
@@ -36,7 +36,7 @@ constexpr double linearToDb(double linear)
 /// Convert linear amplitude to decibels (float version)
 /// @param linear Linear amplitude (must be > 0)
 /// @return Decibel value
-constexpr float linearToDbF(float linear)
+inline float linearToDbF(float linear)
 {
   return 20.0f * std::log10(linear);
 }

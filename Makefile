@@ -5,6 +5,8 @@ ifeq ($(OS),Windows_NT)
     OPEN_CMD = start ""
     APP_EXT = .exe
     APP_PATH = build/$(1)/out/MPlug Gain$(APP_EXT)
+    # Use helper script to set up VS environment
+    CMAKE_CMD = cmd //c "scripts\vscmake.cmd"
 else
     UNAME_S := $(shell uname -s)
     ifeq ($(UNAME_S),Darwin)
@@ -15,6 +17,7 @@ else
         APP_EXT =
         APP_PATH = build/$(1)/out/MPlug Gain$(APP_EXT)
     endif
+    CMAKE_CMD = cmake
 endif
 
 # Run option (use RUN=1 to launch MPlug Gain after build)
@@ -31,50 +34,50 @@ endif
 .PHONY: debug release relwithdebinfo minsize
 
 debug:
-	cmake --preset debug
-	cmake --build --preset debug
+	$(CMAKE_CMD) --preset debug
+	$(CMAKE_CMD) --build --preset debug
 	$(call run_app,debug)
 
 release:
-	cmake --preset release
-	cmake --build --preset release
+	$(CMAKE_CMD) --preset release
+	$(CMAKE_CMD) --build --preset release
 	$(call run_app,release)
 
 relwithdebinfo:
-	cmake --preset relwithdebinfo
-	cmake --build --preset relwithdebinfo
+	$(CMAKE_CMD) --preset relwithdebinfo
+	$(CMAKE_CMD) --build --preset relwithdebinfo
 	$(call run_app,relwithdebinfo)
 
 minsize:
-	cmake --preset minsize
-	cmake --build --preset minsize
+	$(CMAKE_CMD) --preset minsize
+	$(CMAKE_CMD) --build --preset minsize
 	$(call run_app,minsize)
 
 # Sanitizer builds
 .PHONY: asan tsan rtsan
 
 asan:
-	cmake --preset asan
-	cmake --build --preset asan
+	$(CMAKE_CMD) --preset asan
+	$(CMAKE_CMD) --build --preset asan
 
 tsan:
-	cmake --preset tsan
-	cmake --build --preset tsan
+	$(CMAKE_CMD) --preset tsan
+	$(CMAKE_CMD) --build --preset tsan
 
 rtsan:
-	cmake --preset rtsan
-	cmake --build --preset rtsan
+	$(CMAKE_CMD) --preset rtsan
+	$(CMAKE_CMD) --build --preset rtsan
 
 # Web builds (Emscripten)
 .PHONY: web-debug web-release
 
 web-debug:
 	emcmake cmake -B build/web-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug
-	cmake --build build/web-debug
+	$(CMAKE_CMD) --build build/web-debug
 
 web-release:
 	emcmake cmake -B build/web-release -G Ninja -DCMAKE_BUILD_TYPE=Release
-	cmake --build build/web-release
+	$(CMAKE_CMD) --build build/web-release
 
 # Test targets
 .PHONY: test test-debug test-release test-asan test-tsan test-rtsan
