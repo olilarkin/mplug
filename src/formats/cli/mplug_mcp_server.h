@@ -80,7 +80,7 @@ public:
       }
       catch (const std::exception& e)
       {
-        sendError(-1, kInternalError, std::string("Internal error: ") + e.what());
+        sendError(choc::value::Value(), kInternalError, std::string("Internal error: ") + e.what());
       }
     }
 
@@ -98,19 +98,15 @@ private:
     }
     catch (const choc::json::ParseError& e)
     {
-      sendError(-1, kParseError, std::string("Parse error: ") + e.what());
+      sendError(choc::value::Value(), kParseError, std::string("Parse error: ") + e.what());
       return;
     }
 
-    // Get request ID (may be null for notifications)
-    int requestId = -1;
+    // Get request ID (may be null for notifications, string or int for requests)
+    choc::value::Value requestId;
     if (request.hasObjectMember("id"))
     {
-      auto idValue = request["id"];
-      if (idValue.isInt())
-      {
-        requestId = idValue.get<int>();
-      }
+      requestId = request["id"];
     }
 
     // Check for jsonrpc version
@@ -134,10 +130,6 @@ private:
     {
       handleInitialize(request, requestId);
     }
-    else if (method == "initialized")
-    {
-      // Notification - no response needed
-    }
     else if (method == "tools/list")
     {
       handleToolsList(requestId);
@@ -150,9 +142,9 @@ private:
     {
       handlePing(requestId);
     }
-    else if (method == "notifications/cancelled")
+    else if (method.starts_with("notifications/"))
     {
-      // Ignore cancellation notifications
+      // Notifications don't get responses
     }
     else
     {
@@ -160,7 +152,7 @@ private:
     }
   }
 
-  void handleInitialize(const choc::value::Value& request, int requestId)
+  void handleInitialize(const choc::value::Value& request, const choc::value::Value& requestId)
   {
     (void)request;  // Could validate client info/capabilities
 
@@ -181,7 +173,7 @@ private:
     mInitialized = true;
   }
 
-  void handleToolsList(int requestId)
+  void handleToolsList(const choc::value::Value& requestId)
   {
     auto toolsArray = choc::value::createEmptyArray();
 
@@ -199,7 +191,7 @@ private:
     sendResult(requestId, result);
   }
 
-  void handleToolsCall(const choc::value::Value& request, int requestId)
+  void handleToolsCall(const choc::value::Value& request, const choc::value::Value& requestId)
   {
     if (!request.hasObjectMember("params"))
     {
@@ -272,43 +264,31 @@ private:
     }
   }
 
-  void handlePing(int requestId)
+  void handlePing(const choc::value::Value& requestId)
   {
     sendResult(requestId, choc::value::createObject(""));
   }
 
-  void sendResult(int requestId, const choc::value::Value& result)
+  void sendResult(const choc::value::Value& requestId, const choc::value::Value& result)
   {
     auto response = choc::json::create(
         "jsonrpc", "2.0",
-        "id", requestId,
         "result", result);
+    response.addMember("id", requestId);
 
     sendResponse(response);
   }
 
-  void sendError(int requestId, int code, const std::string& message)
+  void sendError(const choc::value::Value& requestId, int code, const std::string& message)
   {
     auto error = choc::json::create(
         "code", code,
         "message", message);
 
-    choc::value::Value response;
-    if (requestId >= 0)
-    {
-      response = choc::json::create(
-          "jsonrpc", "2.0",
-          "id", requestId,
-          "error", error);
-    }
-    else
-    {
-      // No valid ID - use null
-      response = choc::json::create(
-          "jsonrpc", "2.0",
-          "error", error);
-      response.addMember("id", choc::value::Value());
-    }
+    auto response = choc::json::create(
+        "jsonrpc", "2.0",
+        "error", error);
+    response.addMember("id", requestId);
 
     sendResponse(response);
   }
