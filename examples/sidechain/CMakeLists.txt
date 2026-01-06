@@ -3,6 +3,7 @@ if(NOT EMSCRIPTEN)
   include(MPlugApp)
   include(MPlugAudioUnit)
   include(MPlugClap)
+  include(MPlugCli)
   include(MPlugVST3)
 
   # MPlugSidechainCompressor AudioUnit - demonstrates multi-bus input (main + sidechain)
@@ -54,6 +55,15 @@ if(NOT EMSCRIPTEN)
     APP_NAME "MPlug Sidechain Compressor"
     IDENTIFIER "com.mplug.sidechain-compressor.app"
     VERSION "1.0.0"
+    SOURCES
+      src/sidechain_compressor.h
+      src/sidechain_compressor.cpp
+  )
+
+  # MPlugSidechainCompressor CLI (headless)
+  mplug_add_cli(MPlugSidechainCompressorCli
+    PLUGIN_CLASS MPlugSidechainCompressor
+    PLUGIN_HEADER src/sidechain_compressor.h
     SOURCES
       src/sidechain_compressor.h
       src/sidechain_compressor.cpp

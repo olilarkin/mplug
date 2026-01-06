@@ -33,6 +33,7 @@ include(MPlugApp)
 include(MPlugAudioUnit)
 include(MPlugClap)
 include(MPlugVST3)
+include(MPlugCli)
 
 # Common sources
 set(WCLAP_HOST_SOURCES
@@ -118,3 +119,12 @@ mplug_add_app(MPlugWClapHostApp
 if(TARGET MPlugWClapHostApp)
   configure_wclap_host_target(MPlugWClapHostApp)
 endif()
+
+# CLI (headless, no editor)
+mplug_add_cli(MPlugWClapHostCli
+  PLUGIN_CLASS MPlugWClapHost
+  PLUGIN_HEADER src/wclap_host.h
+  SOURCES
+    ${WCLAP_HOST_SOURCES}
+)
+configure_wclap_host_target(MPlugWClapHostCli)

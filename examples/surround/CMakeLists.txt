@@ -3,6 +3,7 @@ if(NOT EMSCRIPTEN)
   include(MPlugApp)
   include(MPlugAudioUnit)
   include(MPlugClap)
+  include(MPlugCli)
   include(MPlugVST3)
 
   # MPlugSurroundReverb AudioUnit - demonstrates 5.1 surround (6-channel) I/O
@@ -54,6 +55,15 @@ if(NOT EMSCRIPTEN)
     APP_NAME "MPlug Surround Reverb"
     IDENTIFIER "com.mplug.surround-reverb.app"
     VERSION "1.0.0"
+    SOURCES
+      src/surround_reverb.h
+      src/surround_reverb.cpp
+  )
+
+  # MPlugSurroundReverb CLI (headless)
+  mplug_add_cli(MPlugSurroundReverbCli
+    PLUGIN_CLASS MPlugSurroundReverb
+    PLUGIN_HEADER src/surround_reverb.h
     SOURCES
       src/surround_reverb.h
       src/surround_reverb.cpp

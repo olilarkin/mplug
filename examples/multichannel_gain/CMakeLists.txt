@@ -3,6 +3,7 @@ if(NOT EMSCRIPTEN)
   include(MPlugApp)
   include(MPlugAudioUnit)
   include(MPlugClap)
+  include(MPlugCli)
   include(MPlugVST3)
 
   # MPlugMultiChannelGain AudioUnit
@@ -54,6 +55,15 @@ if(NOT EMSCRIPTEN)
     APP_NAME "MPlug MultiChannel Gain"
     IDENTIFIER "com.mplug.multichannel-gain.app"
     VERSION "1.0.0"
+    SOURCES
+      src/multichannel_gain.h
+      src/multichannel_gain.cpp
+  )
+
+  # MPlugMultiChannelGain CLI (headless)
+  mplug_add_cli(MPlugMultiChannelGainCli
+    PLUGIN_CLASS MPlugMultiChannelGain
+    PLUGIN_HEADER src/multichannel_gain.h
     SOURCES
       src/multichannel_gain.h
       src/multichannel_gain.cpp

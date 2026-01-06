@@ -3,6 +3,7 @@ if(NOT EMSCRIPTEN)
   include(MPlugApp)
   include(MPlugAudioUnit)
   include(MPlugClap)
+  include(MPlugCli)
   include(MPlugVST3)
 
   # MPlugDrumMachine AudioUnit - demonstrates multi-bus output (main + aux)
@@ -54,6 +55,15 @@ if(NOT EMSCRIPTEN)
     APP_NAME "MPlug Drum Machine"
     IDENTIFIER "com.mplug.drum-machine.app"
     VERSION "1.0.0"
+    SOURCES
+      src/drum_machine.h
+      src/drum_machine.cpp
+  )
+
+  # MPlugDrumMachine CLI (headless)
+  mplug_add_cli(MPlugDrumMachineCli
+    PLUGIN_CLASS MPlugDrumMachine
+    PLUGIN_HEADER src/drum_machine.h
     SOURCES
       src/drum_machine.h
       src/drum_machine.cpp

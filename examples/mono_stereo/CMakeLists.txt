@@ -3,6 +3,7 @@ if(NOT EMSCRIPTEN)
   include(MPlugApp)
   include(MPlugAudioUnit)
   include(MPlugClap)
+  include(MPlugCli)
   include(MPlugVST3)
 
   # MPlugMonoToStereo AudioUnit - demonstrates N-M channel configuration
@@ -54,6 +55,15 @@ if(NOT EMSCRIPTEN)
     APP_NAME "MPlug Mono To Stereo"
     IDENTIFIER "com.mplug.mono-to-stereo.app"
     VERSION "1.0.0"
+    SOURCES
+      src/mplug_mono_stereo.h
+      src/mplug_mono_stereo.cpp
+  )
+
+  # MPlugMonoToStereo CLI (headless)
+  mplug_add_cli(MPlugMonoToStereoCli
+    PLUGIN_CLASS MPlugMonoToStereo
+    PLUGIN_HEADER src/mplug_mono_stereo.h
     SOURCES
       src/mplug_mono_stereo.h
       src/mplug_mono_stereo.cpp

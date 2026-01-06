@@ -3,6 +3,7 @@ if(NOT EMSCRIPTEN)
   include(MPlugApp)
   include(MPlugAudioUnit)
   include(MPlugClap)
+  include(MPlugCli)
   include(MPlugVST3)
 
   # MPlugSynth AudioUnit (Instrument)
@@ -54,6 +55,15 @@ if(NOT EMSCRIPTEN)
     APP_NAME "MPlug Synth"
     IDENTIFIER "com.mplug.synth.app"
     VERSION "1.0.0"
+    SOURCES
+      src/mplug_synth.h
+      src/mplug_synth.cpp
+  )
+
+  # MPlugSynth CLI (headless)
+  mplug_add_cli(MPlugSynthCli
+    PLUGIN_CLASS MPlugSynth
+    PLUGIN_HEADER src/mplug_synth.h
     SOURCES
       src/mplug_synth.h
       src/mplug_synth.cpp

@@ -3,6 +3,7 @@ if(NOT EMSCRIPTEN)
   include(MPlugApp)
   include(MPlugAudioUnit)
   include(MPlugClap)
+  include(MPlugCli)
   include(MPlugVST3)
 
   # Platform-specific editor sources and frameworks
@@ -88,6 +89,15 @@ if(NOT EMSCRIPTEN)
   if(TARGET MPlugGainApp AND MPLUG_GAIN_EDITOR_LIBS)
     target_link_libraries(MPlugGainApp PRIVATE ${MPLUG_GAIN_EDITOR_LIBS})
   endif()
+
+  # MPlugGain CLI (headless)
+  mplug_add_cli(MPlugGainCli
+    PLUGIN_CLASS MPlugGain
+    PLUGIN_HEADER src/mplug_gain.h
+    SOURCES
+      src/mplug_gain.h
+      src/mplug_gain.cpp
+  )
 endif()
 
 # MPlugGain WCLAP (WebAssembly)

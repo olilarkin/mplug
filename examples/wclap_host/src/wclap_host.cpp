@@ -100,12 +100,13 @@ void MPlugWClapHost::prepare(double sampleRate, int maxBlockSize)
 
   // Activate hosted plugin if loaded
   std::lock_guard<std::mutex> lock(mLoadMutex);
-  if (mHostedPlugin && !mHostedPluginActive)
+  const clap_plugin* plugin = mHostedPlugin.load(std::memory_order_acquire);
+  if (plugin && !mHostedPluginActive.load(std::memory_order_acquire))
   {
-    if (mHostedPlugin->activate(mHostedPlugin, sampleRate, 1, static_cast<uint32_t>(maxBlockSize)))
+    if (plugin->activate(plugin, sampleRate, 1, static_cast<uint32_t>(maxBlockSize)))
     {
-      mHostedPluginActive = true;
-      mHostedPlugin->start_processing(mHostedPlugin);
+      mHostedPluginActive.store(true, std::memory_order_release);
+      plugin->start_processing(plugin);
     }
   }
 }
@@ -113,9 +114,10 @@ void MPlugWClapHost::prepare(double sampleRate, int maxBlockSize)
 void MPlugWClapHost::reset()
 {
   std::lock_guard<std::mutex> lock(mLoadMutex);
-  if (mHostedPlugin && mHostedPluginActive)
+  const clap_plugin* plugin = mHostedPlugin.load(std::memory_order_acquire);
+  if (plugin && mHostedPluginActive.load(std::memory_order_acquire))
   {
-    mHostedPlugin->reset(mHostedPlugin);
+    plugin->reset(plugin);
   }
 }
 
@@ -130,10 +132,14 @@ void MPlugWClapHost::process(mplug::AudioInputsView inputs, mplug::AudioOutputsV
   auto outL = outputs.getChannel(0);
   auto outR = outputs.getChannel(1);
 
+  // Load atomic values into locals (safe for audio thread)
+  const clap_plugin* plugin = mHostedPlugin.load(std::memory_order_acquire);
+  bool pluginActive = mHostedPluginActive.load(std::memory_order_acquire);
+
   // Try to process through hosted plugin
   bool processed = false;
 
-  if (mHostedPlugin && mHostedPluginActive)
+  if (plugin && pluginActive)
   {
     // Copy input to temp buffers (choc sample-by-sample)
     for (uint32_t i = 0; i < numSamples; ++i)
@@ -176,7 +182,7 @@ void MPlugWClapHost::process(mplug::AudioInputsView inputs, mplug::AudioOutputsV
     };
 
     // Process through hosted plugin
-    auto status = mHostedPlugin->process(mHostedPlugin, &processCtx);
+    auto status = plugin->process(plugin, &processCtx);
     processed = (status == CLAP_PROCESS_CONTINUE || status == CLAP_PROCESS_CONTINUE_IF_NOT_QUIET ||
                  status == CLAP_PROCESS_TAIL || status == CLAP_PROCESS_SLEEP);
 
@@ -320,9 +326,9 @@ bool MPlugWClapHost::loadWclap()
   // Store plugin name for UI
   mHostedPluginName = desc->name ? desc->name : "Unknown";
 
-  // Create the plugin instance
-  mHostedPlugin = mFactory->create_plugin(mFactory, getHostInterface(), desc->id);
-  if (!mHostedPlugin)
+  // Create the plugin instance (use local variable until fully initialized)
+  const clap_plugin* plugin = mFactory->create_plugin(mFactory, getHostInterface(), desc->id);
+  if (!plugin)
   {
     wclap_close(mWclapHandle);
     mWclapHandle = nullptr;
@@ -331,10 +337,9 @@ bool MPlugWClapHost::loadWclap()
   }
 
   // Initialize the plugin
-  if (!mHostedPlugin->init(mHostedPlugin))
+  if (!plugin->init(plugin))
   {
-    mHostedPlugin->destroy(mHostedPlugin);
-    mHostedPlugin = nullptr;
+    plugin->destroy(plugin);
     wclap_close(mWclapHandle);
     mWclapHandle = nullptr;
     mFactory = nullptr;
@@ -342,30 +347,39 @@ bool MPlugWClapHost::loadWclap()
   }
 
   // Activate if we already have sample rate info
+  bool active = false;
   if (mSampleRate > 0 && mMaxBlockSize > 0)
   {
-    if (mHostedPlugin->activate(mHostedPlugin, mSampleRate, 1, static_cast<uint32_t>(mMaxBlockSize)))
+    if (plugin->activate(plugin, mSampleRate, 1, static_cast<uint32_t>(mMaxBlockSize)))
     {
-      mHostedPluginActive = true;
-      mHostedPlugin->start_processing(mHostedPlugin);
+      active = true;
+      plugin->start_processing(plugin);
     }
   }
+
+  // Store atomically so audio thread can see complete initialization
+  mHostedPlugin.store(plugin, std::memory_order_release);
+  mHostedPluginActive.store(active, std::memory_order_release);
 
   return true;
 }
 
 void MPlugWClapHost::unloadWclap()
 {
-  if (mHostedPlugin)
+  // First, mark as inactive so audio thread stops using the plugin
+  bool wasActive = mHostedPluginActive.exchange(false, std::memory_order_acq_rel);
+
+  // Load and clear the plugin pointer atomically
+  const clap_plugin* plugin = mHostedPlugin.exchange(nullptr, std::memory_order_acq_rel);
+
+  if (plugin)
   {
-    if (mHostedPluginActive)
+    if (wasActive)
     {
-      mHostedPlugin->stop_processing(mHostedPlugin);
-      mHostedPlugin->deactivate(mHostedPlugin);
-      mHostedPluginActive = false;
+      plugin->stop_processing(plugin);
+      plugin->deactivate(plugin);
     }
-    mHostedPlugin->destroy(mHostedPlugin);
-    mHostedPlugin = nullptr;
+    plugin->destroy(plugin);
   }
 
   mFactory = nullptr;

@@ -3,6 +3,7 @@ if(NOT EMSCRIPTEN)
   include(MPlugApp)
   include(MPlugAudioUnit)
   include(MPlugClap)
+  include(MPlugCli)
   include(MPlugVST3)
 
   # MPlugMidiArpeggiator AudioUnit - demonstrates MIDI-only plugin (no audio I/O)
@@ -54,6 +55,15 @@ if(NOT EMSCRIPTEN)
     APP_NAME "MPlug MIDI Arpeggiator"
     IDENTIFIER "com.mplug.midi-arpeggiator.app"
     VERSION "1.0.0"
+    SOURCES
+      src/midi_arpeggiator.h
+      src/midi_arpeggiator.cpp
+  )
+
+  # MPlugMidiArpeggiator CLI (headless)
+  mplug_add_cli(MPlugMidiArpeggiatorCli
+    PLUGIN_CLASS MPlugMidiArpeggiator
+    PLUGIN_HEADER src/midi_arpeggiator.h
     SOURCES
       src/midi_arpeggiator.h
       src/midi_arpeggiator.cpp

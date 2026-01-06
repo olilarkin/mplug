@@ -85,8 +85,8 @@ private:
   std::string mHostedPluginName;
   void* mWclapHandle = nullptr;
   const clap_plugin_factory* mFactory = nullptr;
-  const clap_plugin* mHostedPlugin = nullptr;
-  bool mHostedPluginActive = false;
+  std::atomic<const clap_plugin*> mHostedPlugin{nullptr};
+  std::atomic<bool> mHostedPluginActive{false};
 
   // Editor
   void* mEditorView = nullptr;
