@@ -23,6 +23,10 @@ include(MPlugVST3)
 #     SOURCES
 #       src/mplug_gain.h
 #       src/mplug_gain.cpp
+#     EDITOR_SOURCES
+#       src/mplug_gain_editor_mac.mm
+#     LINK_LIBRARIES
+#       ${COCOA_FRAMEWORK}
 #   )
 #
 # Parameters:
@@ -41,12 +45,14 @@ include(MPlugVST3)
 #   VST3_CATEGORY    - VST3 category string (default: "Fx")
 #   APP_NAME         - Standalone app display name (default: derived from PLUGIN_CLASS)
 #   SOURCES          - List of source files (required)
+#   EDITOR_SOURCES   - Additional sources for GUI formats (AU, CLAP, VST3, App - not CLI)
+#   LINK_LIBRARIES   - Additional libraries to link to all targets
 #
 function(mplug_add_plugin name_prefix)
   cmake_parse_arguments(PLUG
     ""
     "PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;VERSION;VENDOR;AU_SUBTYPE;AU_TYPE;AU_FACTORY;AU_MANUFACTURER;CLAP_DESCRIPTION;VST3_CATEGORY;APP_NAME"
-    "SOURCES;CLAP_FEATURES"
+    "SOURCES;CLAP_FEATURES;EDITOR_SOURCES;LINK_LIBRARIES"
     ${ARGN}
   )
 
@@ -106,6 +112,9 @@ function(mplug_add_plugin name_prefix)
     string(STRIP "${PLUG_APP_NAME}" PLUG_APP_NAME)
   endif()
 
+  # Combine sources with editor sources for GUI formats
+  set(GUI_SOURCES ${PLUG_SOURCES} ${PLUG_EDITOR_SOURCES})
+
   # AudioUnit v2
   mplug_add_audiounit(${name_prefix}AUv2
     PLUGIN_CLASS ${PLUG_PLUGIN_CLASS}
@@ -116,8 +125,11 @@ function(mplug_add_plugin name_prefix)
     SUBTYPE "${PLUG_AU_SUBTYPE}"
     TYPE "${PLUG_AU_TYPE}"
     VERSION "${PLUG_VERSION}"
-    SOURCES ${PLUG_SOURCES}
+    SOURCES ${GUI_SOURCES}
   )
+  if(PLUG_LINK_LIBRARIES)
+    target_link_libraries(${name_prefix}AUv2 PRIVATE ${PLUG_LINK_LIBRARIES})
+  endif()
 
   # CLAP
   mplug_add_clap(${name_prefix}Clap
@@ -128,8 +140,11 @@ function(mplug_add_plugin name_prefix)
     VERSION "${PLUG_VERSION}"
     DESCRIPTION "${PLUG_CLAP_DESCRIPTION}"
     FEATURES ${PLUG_CLAP_FEATURES}
-    SOURCES ${PLUG_SOURCES}
+    SOURCES ${GUI_SOURCES}
   )
+  if(PLUG_LINK_LIBRARIES)
+    target_link_libraries(${name_prefix}Clap PRIVATE ${PLUG_LINK_LIBRARIES})
+  endif()
 
   # VST3
   mplug_add_vst3(${name_prefix}VST3
@@ -139,8 +154,11 @@ function(mplug_add_plugin name_prefix)
     VENDOR "${PLUG_VENDOR}"
     VERSION "${PLUG_VERSION}"
     CATEGORY "${PLUG_VST3_CATEGORY}"
-    SOURCES ${PLUG_SOURCES}
+    SOURCES ${GUI_SOURCES}
   )
+  if(PLUG_LINK_LIBRARIES)
+    target_link_libraries(${name_prefix}VST3 PRIVATE ${PLUG_LINK_LIBRARIES})
+  endif()
 
   # Standalone App
   mplug_add_app(${name_prefix}App
@@ -149,10 +167,13 @@ function(mplug_add_plugin name_prefix)
     APP_NAME "${PLUG_APP_NAME}"
     IDENTIFIER "${PLUG_PLUGIN_ID}.app"
     VERSION "${PLUG_VERSION}"
-    SOURCES ${PLUG_SOURCES}
+    SOURCES ${GUI_SOURCES}
   )
+  if(TARGET ${name_prefix}App AND PLUG_LINK_LIBRARIES)
+    target_link_libraries(${name_prefix}App PRIVATE ${PLUG_LINK_LIBRARIES})
+  endif()
 
-  # CLI (headless)
+  # CLI (headless - no editor sources)
   mplug_add_cli(${name_prefix}Cli
     PLUGIN_CLASS ${PLUG_PLUGIN_CLASS}
     PLUGIN_HEADER ${PLUG_PLUGIN_HEADER}
