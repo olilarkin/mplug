@@ -6,6 +6,7 @@ include(MPlugAudioUnit)
 include(MPlugAUv3)
 include(MPlugClap)
 include(MPlugCli)
+include(MPlugPython)
 include(MPlugVST3)
 
 # mplug_add_plugin - Creates all plugin formats from unified parameters
@@ -45,14 +46,15 @@ include(MPlugVST3)
 #   CLAP_FEATURES    - List of CLAP features (default: "audio-effect")
 #   VST3_CATEGORY    - VST3 category string (default: "Fx")
 #   APP_NAME         - Standalone app display name (default: derived from PLUGIN_CLASS)
+#   PYTHON_MODULE    - Python module name (default: lowercase PLUGIN_CLASS)
 #   SOURCES          - List of source files (required)
-#   EDITOR_SOURCES   - Additional sources for GUI formats (AU, CLAP, VST3, App - not CLI)
+#   EDITOR_SOURCES   - Additional sources for GUI formats (AU, CLAP, VST3, App - not CLI/Python)
 #   LINK_LIBRARIES   - Additional libraries to link to all targets
 #
 function(mplug_add_plugin name_prefix)
   cmake_parse_arguments(PLUG
     ""
-    "PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;VERSION;VENDOR;AU_SUBTYPE;AU_TYPE;AU_FACTORY;AU_MANUFACTURER;CLAP_DESCRIPTION;VST3_CATEGORY;APP_NAME"
+    "PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;VERSION;VENDOR;AU_SUBTYPE;AU_TYPE;AU_FACTORY;AU_MANUFACTURER;CLAP_DESCRIPTION;VST3_CATEGORY;APP_NAME;PYTHON_MODULE"
     "SOURCES;CLAP_FEATURES;EDITOR_SOURCES;LINK_LIBRARIES"
     ${ARGN}
   )
@@ -111,6 +113,11 @@ function(mplug_add_plugin name_prefix)
     # Derive app name from plugin class (insert spaces before capitals)
     string(REGEX REPLACE "([A-Z])" " \\1" PLUG_APP_NAME "${PLUG_PLUGIN_CLASS}")
     string(STRIP "${PLUG_APP_NAME}" PLUG_APP_NAME)
+  endif()
+
+  if(NOT PLUG_PYTHON_MODULE)
+    # Default Python module name to lowercase plugin class
+    string(TOLOWER "${PLUG_PLUGIN_CLASS}" PLUG_PYTHON_MODULE)
   endif()
 
   # Combine sources with editor sources for GUI formats
@@ -204,6 +211,14 @@ function(mplug_add_plugin name_prefix)
   mplug_add_cli(${name_prefix}Cli
     PLUGIN_CLASS ${PLUG_PLUGIN_CLASS}
     PLUGIN_HEADER ${PLUG_PLUGIN_HEADER}
+    SOURCES ${PLUG_SOURCES}
+  )
+
+  # Python module (headless - no editor sources)
+  mplug_add_python(${name_prefix}Python
+    PLUGIN_CLASS ${PLUG_PLUGIN_CLASS}
+    PLUGIN_HEADER ${PLUG_PLUGIN_HEADER}
+    MODULE_NAME ${PLUG_PYTHON_MODULE}
     SOURCES ${PLUG_SOURCES}
   )
 
