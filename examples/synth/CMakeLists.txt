@@ -1,69 +1,18 @@
 # Native plugin formats (skip when building WCLAP with Emscripten)
 if(NOT EMSCRIPTEN)
-  include(MPlugApp)
-  include(MPlugAudioUnit)
-  include(MPlugClap)
-  include(MPlugCli)
-  include(MPlugVST3)
+  include(MPlugPlugin)
 
-  # MPlugSynth AudioUnit (Instrument)
-  mplug_add_audiounit(MPlugSynthAUv2
-    PLUGIN_CLASS MPlugSynth
-    PLUGIN_HEADER src/mplug_synth.h
-    FACTORY_NAME MPlugSynthAUFactory
-    IDENTIFIER "com.mplug.synth"
-    MANUFACTURER "MPlg"
-    SUBTYPE "synt"
-    TYPE "aumu"
-    VERSION "1.0.0"
-    SOURCES
-      src/mplug_synth.h
-      src/mplug_synth.cpp
-  )
-
-  # MPlugSynth CLAP (Instrument)
-  mplug_add_clap(MPlugSynthClap
+  # MPlugSynth - Simple synthesizer instrument
+  mplug_add_plugin(MPlugSynth
     PLUGIN_CLASS MPlugSynth
     PLUGIN_HEADER src/mplug_synth.h
     PLUGIN_ID "com.mplug.synth"
-    VENDOR "MPlug"
-    VERSION "1.0.0"
-    DESCRIPTION "A simple synthesizer instrument"
-    FEATURES "instrument" "synthesizer"
-    SOURCES
-      src/mplug_synth.h
-      src/mplug_synth.cpp
-  )
-
-  # MPlugSynth VST3 (Instrument)
-  mplug_add_vst3(MPlugSynthVST3
-    PLUGIN_CLASS MPlugSynth
-    PLUGIN_HEADER src/mplug_synth.h
-    PLUGIN_ID "com.mplug.synth"
-    VENDOR "MPlug"
-    VERSION "1.0.0"
-    CATEGORY "Instrument|Synth"
-    SOURCES
-      src/mplug_synth.h
-      src/mplug_synth.cpp
-  )
-
-  # MPlugSynth Standalone App
-  mplug_add_app(MPlugSynthApp
-    PLUGIN_CLASS MPlugSynth
-    PLUGIN_HEADER src/mplug_synth.h
+    AU_SUBTYPE "synt"
+    AU_TYPE "aumu"
+    CLAP_DESCRIPTION "A simple synthesizer instrument"
+    CLAP_FEATURES "instrument" "synthesizer"
+    VST3_CATEGORY "Instrument|Synth"
     APP_NAME "MPlug Synth"
-    IDENTIFIER "com.mplug.synth.app"
-    VERSION "1.0.0"
-    SOURCES
-      src/mplug_synth.h
-      src/mplug_synth.cpp
-  )
-
-  # MPlugSynth CLI (headless)
-  mplug_add_cli(MPlugSynthCli
-    PLUGIN_CLASS MPlugSynth
-    PLUGIN_HEADER src/mplug_synth.h
     SOURCES
       src/mplug_synth.h
       src/mplug_synth.cpp
