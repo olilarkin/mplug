@@ -33,6 +33,15 @@ option(MPLUG_BUILD_STATIC "Build static library" ON)
 option(MPLUG_BUILD_TESTS "Build tests" ON)
 option(MPLUG_BUILD_BENCHMARKS "Build benchmarks" OFF)
 option(MPLUG_BUILD_EXAMPLES "Build examples" ON)
+option(MPLUG_BUILD_WCLAP "Build WCLAP (WebAssembly) plugins" OFF)
+
+# WCLAP requires Emscripten
+if(MPLUG_BUILD_WCLAP)
+  if(NOT EMSCRIPTEN)
+    message(FATAL_ERROR "MPLUG_BUILD_WCLAP requires Emscripten. Use: emcmake cmake -DMPLUG_BUILD_WCLAP=ON ...")
+  endif()
+  include(MPlugWClap)
+endif()
 
 # Dependencies
 add_subdirectory(modules/clap)

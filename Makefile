@@ -79,6 +79,17 @@ web-release:
 	emcmake cmake -B build/web-release -G Ninja -DCMAKE_BUILD_TYPE=Release
 	$(CMAKE_CMD) --build build/web-release
 
+# WCLAP builds (WebAssembly CLAP - requires Emscripten)
+.PHONY: wclap-debug wclap-release
+
+wclap-debug:
+	emcmake cmake -B build/wclap-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DMPLUG_BUILD_WCLAP=ON -DMPLUG_BUILD_EXAMPLES=ON -DMPLUG_BUILD_TESTS=OFF
+	cmake --build build/wclap-debug
+
+wclap-release:
+	emcmake cmake -B build/wclap-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DMPLUG_BUILD_WCLAP=ON -DMPLUG_BUILD_EXAMPLES=ON -DMPLUG_BUILD_TESTS=OFF
+	cmake --build build/wclap-release
+
 # Test targets
 .PHONY: test test-debug test-release test-asan test-tsan test-rtsan
 
@@ -100,7 +111,7 @@ test-rtsan: rtsan
 	ctest --preset rtsan
 
 # Clean targets
-.PHONY: clean clean-debug clean-release clean-sanitizers clean-web clean-all
+.PHONY: clean clean-debug clean-release clean-sanitizers clean-web clean-wclap clean-all
 
 clean: clean-debug
 
@@ -115,6 +126,9 @@ clean-sanitizers:
 
 clean-web:
 	rm -rf build/web-debug build/web-release
+
+clean-wclap:
+	rm -rf build/wclap-debug build/wclap-release
 
 clean-all:
 	rm -rf build
@@ -144,6 +158,10 @@ help:
 	@echo "    make web-debug      - WebAssembly debug"
 	@echo "    make web-release    - WebAssembly release"
 	@echo ""
+	@echo "  WCLAP builds (requires Emscripten):"
+	@echo "    make wclap-debug    - WCLAP (WebAssembly CLAP) debug"
+	@echo "    make wclap-release  - WCLAP (WebAssembly CLAP) release"
+	@echo ""
 	@echo "  Test targets:"
 	@echo "    make test           - Run tests (debug)"
 	@echo "    make test-release   - Run tests (release)"
@@ -156,4 +174,5 @@ help:
 	@echo "    make clean-release  - Clean release builds"
 	@echo "    make clean-sanitizers - Clean sanitizer builds"
 	@echo "    make clean-web      - Clean web builds"
+	@echo "    make clean-wclap    - Clean WCLAP builds"
 	@echo "    make clean-all      - Clean everything"
