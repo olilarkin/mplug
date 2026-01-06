@@ -188,10 +188,44 @@ std::string generateAutoUI()
     valueDisplay.addContent(formatParameterValue<PluginType>(info, info.defaultValue));
   }
 
+  // Build parameter info JSON for JavaScript formatting
+  std::ostringstream paramInfoScript;
+  paramInfoScript << "const paramInfo = {\n";
+  for (std::size_t i = 0; i < PluginType::parameterCount(); ++i)
+  {
+    auto info = PluginType::parameterInfo(i);
+    if (info.isHidden())
+      continue;
+
+    const char* unitStr = "";
+    switch (info.unit)
+    {
+      case ParameterUnit::Decibels: unitStr = "dB"; break;
+      case ParameterUnit::Percent: unitStr = "%"; break;
+      case ParameterUnit::Hertz: unitStr = "Hz"; break;
+      case ParameterUnit::Milliseconds: unitStr = "ms"; break;
+      case ParameterUnit::Seconds: unitStr = "s"; break;
+      case ParameterUnit::Semitones: unitStr = "st"; break;
+      case ParameterUnit::Cents: unitStr = "ct"; break;
+      case ParameterUnit::Octaves: unitStr = "oct"; break;
+      case ParameterUnit::Pan: unitStr = "pan"; break;
+      case ParameterUnit::Ratio: unitStr = "ratio"; break;
+      default: unitStr = ""; break;
+    }
+    paramInfoScript << "  " << i << ": { unit: '" << unitStr << "' },\n";
+  }
+  paramInfoScript << "};\n";
+
   // JavaScript for parameter handling
-  body.addChild("script").addRawContent(R"(
+  body.addChild("script").addRawContent(paramInfoScript.str() + R"(
     function onParamChange(index, value) {
-      setParameter(index, parseFloat(value));
+      const numValue = parseFloat(value);
+      setParameter(index, numValue);
+      // Update local display immediately for responsiveness
+      const display = document.getElementById('value_' + index);
+      if (display) {
+        display.textContent = formatValue(index, numValue);
+      }
     }
 
     function updateDisplay(index, value, formatted) {
@@ -199,6 +233,31 @@ std::string generateAutoUI()
       const display = document.getElementById('value_' + index);
       if (slider) slider.value = value;
       if (display) display.textContent = formatted;
+    }
+
+    function formatValue(index, value) {
+      const info = paramInfo[index];
+      if (!info) return value.toFixed(2);
+
+      const unit = info.unit;
+      switch (unit) {
+        case 'dB': return value.toFixed(2) + ' dB';
+        case '%': return value.toFixed(2) + '%';
+        case 'Hz':
+          if (value >= 1000) return (value / 1000).toFixed(2) + ' kHz';
+          return value.toFixed(2) + ' Hz';
+        case 'ms': return value.toFixed(2) + ' ms';
+        case 's': return value.toFixed(2) + ' s';
+        case 'st': return value.toFixed(2) + ' st';
+        case 'ct': return value.toFixed(0) + ' ct';
+        case 'oct': return value.toFixed(2) + ' oct';
+        case 'pan':
+          if (value < 0) return (-value * 100).toFixed(2) + '% L';
+          if (value > 0) return (value * 100).toFixed(2) + '% R';
+          return 'C';
+        case 'ratio': return value.toFixed(2) + ':1';
+        default: return value.toFixed(2);
+      }
     }
   )");
 
