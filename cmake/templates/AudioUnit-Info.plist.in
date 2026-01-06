@@ -20,6 +20,8 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>@MPLUG_AU_VERSION@</string>
+	<key>CFBundleIconFile</key>
+	<string>mac.icns</string>
 	<key>AudioComponents</key>
 	<array>
 		<dict>

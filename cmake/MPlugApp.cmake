@@ -235,6 +235,18 @@ int main(int argc, const char* argv[])
       )
     endif()
 
+    # Add app icon to bundle
+    set(APP_ICON_FILE "${CMAKE_SOURCE_DIR}/cmake/templates/icons/mac.icns")
+    if(EXISTS "${APP_ICON_FILE}")
+      set_source_files_properties("${APP_ICON_FILE}" PROPERTIES
+        MACOSX_PACKAGE_LOCATION "Resources"
+      )
+      target_sources(${target_name} PRIVATE "${APP_ICON_FILE}")
+      set_target_properties(${target_name} PROPERTIES
+        MACOSX_BUNDLE_ICON_FILE "mac.icns"
+      )
+    endif()
+
     # Link macOS frameworks for audio/MIDI/GUI
     find_library(COREAUDIO_FRAMEWORK CoreAudio REQUIRED)
     find_library(COREMIDI_FRAMEWORK CoreMIDI REQUIRED)

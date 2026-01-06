@@ -20,5 +20,7 @@
     <string>@MPLUG_VST3_VERSION@</string>
     <key>CFBundleVersion</key>
     <string>@MPLUG_VST3_VERSION@</string>
+    <key>CFBundleIconFile</key>
+    <string>mac.icns</string>
 </dict>
 </plist>

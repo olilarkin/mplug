@@ -194,6 +194,15 @@ MPLUG_VST3(
       )
     endif()
 
+    # Add plugin icon to bundle
+    set(PLUGIN_ICON_FILE "${CMAKE_SOURCE_DIR}/cmake/templates/icons/mac.icns")
+    if(EXISTS "${PLUGIN_ICON_FILE}")
+      set_source_files_properties("${PLUGIN_ICON_FILE}" PROPERTIES
+        MACOSX_PACKAGE_LOCATION "Resources"
+      )
+      target_sources(${target_name} PRIVATE "${PLUGIN_ICON_FILE}")
+    endif()
+
   elseif(WIN32)
     # Windows: .vst3 bundle structure
     # Determine architecture based on generator platform or system processor

@@ -20,6 +20,8 @@
     <string>@MPLUG_APP_VERSION@</string>
     <key>CFBundleVersion</key>
     <string>@MPLUG_APP_VERSION@</string>
+    <key>CFBundleIconFile</key>
+    <string>mac.icns</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSPrincipalClass</key>
