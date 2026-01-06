@@ -47,6 +47,35 @@ This document captures key architectural decisions, implementation patterns, and
 
 **Pattern**: Direct implementation of AudioUnit C API callbacks wrapped in a C++ template class.
 
+See also: [audiounit-v2.md](audiounit-v2.md)
+
+### AudioUnit v3 Adapter (`src/formats/auv3/`)
+
+**Pattern**: App extension architecture with Objective-C++ base classes and CMake-generated Swift host app.
+
+**Key Implementation Details**:
+
+1. **Multi-Platform Support**:
+   - Single Xcode project builds for macOS, iOS, and visionOS
+   - SDK-conditional linker flags handle platform-specific frameworks
+   - `XCODE_LINK_BUILD_PHASE_MODE NONE` prevents CMake auto-linking macOS frameworks
+
+2. **In-Process Loading**:
+   - Host app imports framework directly (`import MPlugGainAU`)
+   - `AUAudioUnit.registerSubclass()` called at launch
+   - AU runs in app's process (no XPC overhead)
+
+3. **Bundle Structure**:
+   - Framework: Contains plugin DSP code
+   - Extension: App extension referencing framework
+   - App: SwiftUI host embedding both
+
+4. **Code Signing**:
+   - `MPLUG_AUV3_TEAM_ID` enables automatic signing
+   - Required for iOS/visionOS device builds
+
+See also: [audiounit-v3.md](audiounit-v3.md)
+
 **Key Implementation Details**:
 
 1. **Channel Configuration Reporting** (`kAudioUnitProperty_SupportedNumChannels`):

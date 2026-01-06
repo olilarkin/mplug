@@ -1,0 +1,358 @@
+#pragma once
+
+#include <mplug/mplug_plugin.h>
+
+#include <AudioToolbox/AudioToolbox.h>
+#include <AVFAudio/AVFAudio.h>
+#include <choc/audio/choc_SampleBuffers.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace mplug::auv3
+{
+
+// Buffered audio bus for managing AUv3 input/output
+class BufferedAudioBus
+{
+public:
+  void allocate(AVAudioFormat* format, AUAudioFrameCount maxFrames)
+  {
+    mMaxFrames = maxFrames;
+    mChannelCount = format.channelCount;
+
+    mPcmBuffer = [[AVAudioPCMBuffer alloc] initWithPCMFormat:format frameCapacity:maxFrames];
+    mOriginalBufferList = mPcmBuffer.mutableAudioBufferList;
+
+    mBus = [[AUAudioUnitBus alloc] initWithFormat:format error:nil];
+    mBus.maximumChannelCount = mChannelCount;
+  }
+
+  void deallocate()
+  {
+    mPcmBuffer = nil;
+    mOriginalBufferList = nullptr;
+  }
+
+  AUAudioUnitBus* bus() const { return mBus; }
+  AudioBufferList* mutableAudioBufferList() const { return mOriginalBufferList; }
+  AUAudioFrameCount maxFrames() const { return mMaxFrames; }
+  AVAudioChannelCount channelCount() const { return mChannelCount; }
+
+protected:
+  AUAudioUnitBus* mBus = nil;
+  AVAudioPCMBuffer* mPcmBuffer = nil;
+  AudioBufferList* mOriginalBufferList = nullptr;
+  AUAudioFrameCount mMaxFrames = 0;
+  AVAudioChannelCount mChannelCount = 0;
+};
+
+class BufferedInputBus : public BufferedAudioBus
+{
+public:
+  AUAudioUnitStatus pullInput(AudioUnitRenderActionFlags* actionFlags,
+                              const AudioTimeStamp* timestamp,
+                              AUAudioFrameCount frameCount,
+                              NSInteger inputBusNumber,
+                              AURenderPullInputBlock pullInputBlock)
+  {
+    if (!pullInputBlock)
+    {
+      return kAudioUnitErr_NoConnection;
+    }
+
+    // Prepare the buffer list
+    prepareInputBufferList(frameCount);
+
+    return pullInputBlock(actionFlags, timestamp, frameCount, inputBusNumber, mOriginalBufferList);
+  }
+
+private:
+  void prepareInputBufferList(AUAudioFrameCount frameCount)
+  {
+    const auto byteSize = static_cast<UInt32>(frameCount * sizeof(float));
+
+    for (UInt32 i = 0; i < mOriginalBufferList->mNumberBuffers; ++i)
+    {
+      mOriginalBufferList->mBuffers[i].mDataByteSize = byteSize;
+    }
+  }
+};
+
+class BufferedOutputBus : public BufferedAudioBus
+{
+public:
+  void prepareOutputBufferList(AudioBufferList* outBufferList,
+                               AUAudioFrameCount frameCount,
+                               bool zeroFill)
+  {
+    const auto byteSize = static_cast<UInt32>(frameCount * sizeof(float));
+
+    for (UInt32 i = 0; i < outBufferList->mNumberBuffers; ++i)
+    {
+      outBufferList->mBuffers[i].mDataByteSize = byteSize;
+
+      // If the host didn't provide buffers, use ours
+      if (outBufferList->mBuffers[i].mData == nullptr)
+      {
+        outBufferList->mBuffers[i].mData = mOriginalBufferList->mBuffers[i].mData;
+      }
+
+      if (zeroFill)
+      {
+        std::memset(outBufferList->mBuffers[i].mData, 0, byteSize);
+      }
+    }
+  }
+};
+
+// C++ template adapter that bridges MPlug Plugin to AUv3
+template<Plugin PluginType>
+class AUv3Adapter
+{
+public:
+  AUv3Adapter() = default;
+  ~AUv3Adapter() = default;
+
+  // Non-copyable
+  AUv3Adapter(const AUv3Adapter&) = delete;
+  AUv3Adapter& operator=(const AUv3Adapter&) = delete;
+
+  void prepare(double sampleRate, AUAudioFrameCount maxFrames)
+  {
+    mSampleRate = sampleRate;
+    mMaxFrames = maxFrames;
+
+    // Pre-allocate scratch buffers
+    const auto inputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
+    const auto outputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
+
+    mInputChannelPointers.resize(inputChannels);
+    mOutputChannelPointers.resize(outputChannels);
+
+    mPlugin.prepare(sampleRate, static_cast<int>(maxFrames));
+  }
+
+  void reset()
+  {
+    mPlugin.reset();
+  }
+
+  void processWithEvents(const AudioTimeStamp* timestamp,
+                         AUAudioFrameCount frameCount,
+                         const AURenderEvent* eventListHead,
+                         AudioBufferList* inputBufferList,
+                         AudioBufferList* outputBufferList)
+  {
+    // Process events (parameters and MIDI)
+    for (const AURenderEvent* event = eventListHead; event != nullptr; event = event->head.next)
+    {
+      handleEvent(event, timestamp);
+    }
+
+    // Set up input channel pointers
+    const auto inputChannels = inputBufferList ? inputBufferList->mNumberBuffers : 0u;
+    for (UInt32 ch = 0; ch < inputChannels && ch < mInputChannelPointers.size(); ++ch)
+    {
+      mInputChannelPointers[ch] = static_cast<const float*>(inputBufferList->mBuffers[ch].mData);
+    }
+
+    // Set up output channel pointers
+    const auto outputChannels = outputBufferList ? outputBufferList->mNumberBuffers : 0u;
+    for (UInt32 ch = 0; ch < outputChannels && ch < mOutputChannelPointers.size(); ++ch)
+    {
+      mOutputChannelPointers[ch] = static_cast<float*>(outputBufferList->mBuffers[ch].mData);
+    }
+
+    // Create buffer views and process
+    if (!mBypassed)
+    {
+      auto inputView = choc::buffer::createChannelArrayView(
+        mInputChannelPointers.data(),
+        static_cast<choc::buffer::ChannelCount>(std::min(inputChannels, static_cast<UInt32>(mInputChannelPointers.size()))),
+        static_cast<choc::buffer::FrameCount>(frameCount)
+      );
+
+      auto outputView = choc::buffer::createChannelArrayView(
+        mOutputChannelPointers.data(),
+        static_cast<choc::buffer::ChannelCount>(std::min(outputChannels, static_cast<UInt32>(mOutputChannelPointers.size()))),
+        static_cast<choc::buffer::FrameCount>(frameCount)
+      );
+
+      mPlugin.process(inputView, outputView);
+    }
+    else
+    {
+      // Bypass: copy input to output or zero
+      const auto channelsToCopy = std::min(inputChannels, outputChannels);
+      for (UInt32 ch = 0; ch < channelsToCopy; ++ch)
+      {
+        if (inputBufferList->mBuffers[ch].mData != outputBufferList->mBuffers[ch].mData)
+        {
+          std::memcpy(outputBufferList->mBuffers[ch].mData,
+                      inputBufferList->mBuffers[ch].mData,
+                      frameCount * sizeof(float));
+        }
+      }
+      for (UInt32 ch = channelsToCopy; ch < outputChannels; ++ch)
+      {
+        std::memset(outputBufferList->mBuffers[ch].mData, 0, frameCount * sizeof(float));
+      }
+    }
+  }
+
+  // Parameter access
+  AUValue getParameter(AUParameterAddress address) const
+  {
+    const auto paramIndex = static_cast<std::size_t>(address);
+    if (paramIndex >= PluginType::parameterCount())
+    {
+      return 0.0f;
+    }
+    return static_cast<AUValue>(mPlugin.getParameterValue(paramIndex));
+  }
+
+  void setParameter(AUParameterAddress address, AUValue value)
+  {
+    const auto paramIndex = static_cast<std::size_t>(address);
+    if (paramIndex < PluginType::parameterCount())
+    {
+      mPlugin.setParameterValue(paramIndex, static_cast<double>(value));
+    }
+  }
+
+  // State serialization
+  NSDictionary* serializeState() const
+  {
+    NSMutableDictionary* state = [[NSMutableDictionary alloc] init];
+
+    // Store all parameter values
+    for (std::size_t i = 0; i < PluginType::parameterCount(); ++i)
+    {
+      NSString* key = [NSString stringWithFormat:@"param%zu", i];
+      NSNumber* value = [NSNumber numberWithDouble:mPlugin.getParameterValue(i)];
+      [state setObject:value forKey:key];
+    }
+
+    return state;
+  }
+
+  void deserializeState(NSDictionary* state)
+  {
+    if (!state)
+    {
+      return;
+    }
+
+    for (std::size_t i = 0; i < PluginType::parameterCount(); ++i)
+    {
+      NSString* key = [NSString stringWithFormat:@"param%zu", i];
+      NSNumber* value = [state objectForKey:key];
+      if (value)
+      {
+        mPlugin.setParameterValue(i, [value doubleValue]);
+      }
+    }
+  }
+
+  // Bypass
+  void setBypassed(bool bypassed) { mBypassed = bypassed; }
+  bool isBypassed() const { return mBypassed; }
+
+  // Plugin access
+  PluginType& plugin() { return mPlugin; }
+  const PluginType& plugin() const { return mPlugin; }
+
+  // Static metadata
+  static constexpr std::string_view pluginName() { return PluginType::name(); }
+  static constexpr std::size_t inputBusCount() { return PluginType::inputBusCount(); }
+  static constexpr std::size_t outputBusCount() { return PluginType::outputBusCount(); }
+  static constexpr int inputChannels() { return totalInputChannels<PluginType>(); }
+  static constexpr int outputChannels() { return totalOutputChannels<PluginType>(); }
+  static constexpr std::size_t paramCount() { return PluginType::parameterCount(); }
+
+  double sampleRate() const { return mSampleRate; }
+  AUAudioFrameCount maxFrames() const { return mMaxFrames; }
+
+private:
+  void handleEvent(const AURenderEvent* event, const AudioTimeStamp* timestamp)
+  {
+    switch (event->head.eventType)
+    {
+      case AURenderEventParameter:
+      case AURenderEventParameterRamp:
+        handleParameterEvent(&event->parameter);
+        break;
+
+      case AURenderEventMIDI:
+        if constexpr (processesMidi<PluginType>())
+        {
+          handleMidiEvent(&event->MIDI, timestamp);
+        }
+        break;
+
+      case AURenderEventMIDISysEx:
+        // SysEx not currently supported
+        break;
+
+      default:
+        break;
+    }
+  }
+
+  void handleParameterEvent(const AUParameterEvent* event)
+  {
+    const auto paramIndex = static_cast<std::size_t>(event->parameterAddress);
+    if (paramIndex < PluginType::parameterCount())
+    {
+      mPlugin.setParameterValue(paramIndex, static_cast<double>(event->value));
+    }
+  }
+
+  void handleMidiEvent(const AUMIDIEvent* event, const AudioTimeStamp* timestamp)
+  {
+    if constexpr (processesMidi<PluginType>())
+    {
+      // Extract MIDI data
+      const auto status = event->data[0];
+      const auto data1 = event->length > 1 ? event->data[1] : 0;
+      const auto data2 = event->length > 2 ? event->data[2] : 0;
+
+      // Handle note on/off if the plugin has these methods
+      const auto messageType = status & 0xF0;
+      const auto channel = status & 0x0F;
+
+      if constexpr (requires(PluginType& p) { p.noteOn(0, 0, 0); })
+      {
+        if (messageType == 0x90 && data2 > 0)
+        {
+          mPlugin.noteOn(channel, data1, data2);
+        }
+      }
+
+      if constexpr (requires(PluginType& p) { p.noteOff(0, 0, 0); })
+      {
+        if (messageType == 0x80 || (messageType == 0x90 && data2 == 0))
+        {
+          mPlugin.noteOff(channel, data1, data2);
+        }
+      }
+
+      // TODO: Handle other MIDI events (CC, pitch bend, etc.) when plugin API supports it
+    }
+  }
+
+  PluginType mPlugin;
+  double mSampleRate = 44100.0;
+  AUAudioFrameCount mMaxFrames = 1024;
+  bool mBypassed = false;
+
+  std::vector<const float*> mInputChannelPointers;
+  std::vector<float*> mOutputChannelPointers;
+};
+
+} // namespace mplug::auv3

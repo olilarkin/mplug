@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>@MPLUG_AUV3_PLUGIN_CLASS@</string>
+	<key>CFBundleExecutable</key>
+	<string>@MPLUG_AUV3_EXTENSION_NAME@</string>
+	<key>CFBundleIdentifier</key>
+	<string>@MPLUG_AUV3_EXTENSION_IDENTIFIER@</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>@MPLUG_AUV3_EXTENSION_NAME@</string>
+	<key>CFBundlePackageType</key>
+	<string>XPC!</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@MPLUG_AUV3_VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@MPLUG_AUV3_VERSION@</string>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionAttributes</key>
+		<dict>
+			<key>AudioComponents</key>
+			<array>
+				<dict>
+					<key>description</key>
+					<string>@MPLUG_AUV3_DESCRIPTION@</string>
+					<key>factoryFunction</key>
+					<string>@MPLUG_AUV3_VC_CLASS@</string>
+					<key>manufacturer</key>
+					<string>@MPLUG_AUV3_MANUFACTURER@</string>
+					<key>name</key>
+					<string>MPlug: @MPLUG_AUV3_PLUGIN_CLASS@</string>
+					<key>sandboxSafe</key>
+					<true/>
+					<key>subtype</key>
+					<string>@MPLUG_AUV3_SUBTYPE@</string>
+					<key>tags</key>
+					<array>
+						<string>@MPLUG_AUV3_TAG@</string>
+					</array>
+					<key>type</key>
+					<string>@MPLUG_AUV3_TYPE@</string>
+					<key>version</key>
+					<integer>@MPLUG_AUV3_VERSION_HEX@</integer>
+				</dict>
+			</array>
+		</dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.AudioUnit-UI</string>
+		<key>NSExtensionPrincipalClass</key>
+		<string>@MPLUG_AUV3_VC_CLASS@</string>
+	</dict>
+</dict>
+</plist>

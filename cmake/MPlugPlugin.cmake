@@ -3,6 +3,7 @@
 
 include(MPlugApp)
 include(MPlugAudioUnit)
+include(MPlugAUv3)
 include(MPlugClap)
 include(MPlugCli)
 include(MPlugVST3)
@@ -129,6 +130,32 @@ function(mplug_add_plugin name_prefix)
   )
   if(PLUG_LINK_LIBRARIES)
     target_link_libraries(${name_prefix}AUv2 PRIVATE ${PLUG_LINK_LIBRARIES})
+  endif()
+
+  # AudioUnit v3 (if enabled and using Xcode generator)
+  # Note: Uses PLUG_SOURCES only (no editor) - AUv3 is headless for now
+  if(MPLUG_BUILD_AUV3)
+    # Build TEAM_ID argument if provided
+    set(_AUV3_TEAM_ID_ARG)
+    if(MPLUG_AUV3_TEAM_ID)
+      set(_AUV3_TEAM_ID_ARG TEAM_ID "${MPLUG_AUV3_TEAM_ID}")
+    endif()
+
+    mplug_add_auv3(${name_prefix}AUv3
+      PLUGIN_CLASS ${PLUG_PLUGIN_CLASS}
+      PLUGIN_HEADER ${PLUG_PLUGIN_HEADER}
+      IDENTIFIER "${PLUG_PLUGIN_ID}"
+      MANUFACTURER "${PLUG_AU_MANUFACTURER}"
+      SUBTYPE "${PLUG_AU_SUBTYPE}"
+      TYPE "${PLUG_AU_TYPE}"
+      VERSION "${PLUG_VERSION}"
+      DESCRIPTION "${PLUG_CLAP_DESCRIPTION}"
+      SOURCES ${PLUG_SOURCES}
+      ${_AUV3_TEAM_ID_ARG}
+    )
+    if(TARGET ${name_prefix}AUv3Framework AND PLUG_LINK_LIBRARIES)
+      target_link_libraries(${name_prefix}AUv3Framework PRIVATE ${PLUG_LINK_LIBRARIES})
+    endif()
   endif()
 
   # CLAP

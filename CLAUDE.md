@@ -21,6 +21,15 @@ cmake --preset asan && cmake --build --preset asan    # Address Sanitizer
 cmake --preset tsan && cmake --build --preset tsan    # Thread Sanitizer
 cmake --preset rtsan && cmake --build --preset rtsan  # Real-Time Sanitizer
 
+# AUv3 builds (requires Xcode generator)
+cmake -G Xcode -B build-xcode -DMPLUG_BUILD_AUV3=ON
+cmake -G Xcode -B build-xcode -DMPLUG_BUILD_AUV3=ON -DMPLUG_AUV3_TEAM_ID="YOUR_TEAM_ID"  # For device builds
+
+# Build AUv3 for different platforms
+xcodebuild -project build-xcode/mplug.xcodeproj -scheme MPlugGainAUv3App -destination 'generic/platform=macOS' build
+xcodebuild -project build-xcode/mplug.xcodeproj -scheme MPlugGainAUv3App -destination 'generic/platform=iOS' build
+xcodebuild -project build-xcode/mplug.xcodeproj -scheme MPlugGainAUv3App -destination 'generic/platform=iOS Simulator' build
+
 # Format code
 clang-format -i <files>
 ```
@@ -59,8 +68,8 @@ examples/
 ## Target Platforms
 
 - **macOS 15+** - Primary development platform
-- **iOS 26+** - Shares implementation with macOS
-- **visionOS 26+** - Shares implementation with macOS/iOS
+- **iOS 18+** - Shares implementation with macOS (AUv3 format)
+- **visionOS 2+** - Shares implementation with macOS/iOS (AUv3 format)
 - **Windows** - MSVC toolchain
 - **Linux** - ALSA audio backend
 - **WebAssembly** - Via Emscripten for WCLAP format
