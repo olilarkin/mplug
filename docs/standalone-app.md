@@ -65,6 +65,8 @@ The dialog allows selection of:
 - Input device
 - Sample rate
 - Buffer size
+- MIDI input device (or "All Devices")
+- MIDI output device (or "All Devices")
 
 Settings are automatically saved and restored between sessions.
 

@@ -94,7 +94,9 @@ inline void saveAudioSettings(const char* appName, const AudioSettings& settings
       "outputDeviceID", settings.outputDeviceID,
       "inputDeviceID", settings.inputDeviceID,
       "sampleRate", static_cast<int64_t>(settings.sampleRate),
-      "blockSize", static_cast<int64_t>(settings.blockSize));
+      "blockSize", static_cast<int64_t>(settings.blockSize),
+      "midiInputDevice", settings.midiInputDevice,
+      "midiOutputDevice", settings.midiOutputDevice);
 
   std::ofstream file(path);
   if (file)
@@ -130,6 +132,10 @@ inline AudioSettings loadAudioSettings(const char* appName)
       settings.sampleRate = static_cast<uint32_t>(json["sampleRate"].getInt64());
     if (json.hasObjectMember("blockSize"))
       settings.blockSize = static_cast<uint32_t>(json["blockSize"].getInt64());
+    if (json.hasObjectMember("midiInputDevice"))
+      settings.midiInputDevice = std::string(json["midiInputDevice"].getString());
+    if (json.hasObjectMember("midiOutputDevice"))
+      settings.midiOutputDevice = std::string(json["midiOutputDevice"].getString());
   }
   catch (...)
   {

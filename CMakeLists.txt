@@ -42,6 +42,11 @@ add_subdirectory(modules/clap-helpers)
 add_library(choc INTERFACE)
 target_include_directories(choc INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/modules/choc)
 
+# libremidi (MIDI 2.0 support)
+set(LIBREMIDI_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(LIBREMIDI_TESTS OFF CACHE BOOL "" FORCE)
+add_subdirectory(modules/libremidi)
+
 if(MPLUG_BUILD_TESTS)
   add_subdirectory(modules/catch2)
 endif()

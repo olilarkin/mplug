@@ -1,5 +1,7 @@
 #pragma once
 
+#include "mplug_app_midi.h"
+
 #include <choc/audio/io/choc_AudioMIDIPlayer.h>
 
 #include <sstream>
@@ -9,6 +11,15 @@
 namespace mplug::app
 {
 
+// Strip manufacturer prefix (e.g., "Apple Inc.: MacBook Pro Speakers" -> "MacBook Pro Speakers")
+inline std::string stripManufacturerPrefix(const std::string& name)
+{
+  auto colonPos = name.find(": ");
+  if (colonPos != std::string::npos)
+    return name.substr(colonPos + 2);
+  return name;
+}
+
 // Current audio settings for display in preferences
 struct AudioSettings
 {
@@ -16,12 +27,18 @@ struct AudioSettings
   std::string outputDeviceID;
   uint32_t sampleRate = 0;
   uint32_t blockSize = 256;
+  std::string midiInputDevice;   // Empty = all devices
+  std::string midiOutputDevice;  // Empty = all devices
 };
 
 // Generate the HTML for the audio preferences dialog
 inline std::string generatePreferencesUI(
     choc::audio::io::AudioMIDIPlayer& player,
-    const AudioSettings& currentSettings)
+    MidiManager& midiManager,
+    const AudioSettings& currentSettings,
+    bool audioInputEnabled = true,
+    bool midiInputEnabled = true,
+    bool midiOutputEnabled = true)
 {
   std::ostringstream html;
 
@@ -106,6 +123,7 @@ button.primary {
   color: #fff;
 }
 button.primary:hover { background: #0070e0; }
+.section.disabled, .form-row.disabled { opacity: 0.4; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -125,12 +143,17 @@ button.primary:hover { background: #0070e0; }
   {
     bool selected = !outputIsDefault && (device.deviceID == currentSettings.outputDeviceID);
     html << "      <option value=\"" << device.deviceID << "\"" << (selected ? " selected" : "") << ">"
-         << device.name << "</option>\n";
+         << stripManufacturerPrefix(device.name) << "</option>\n";
   }
 
   html << R"(    </select>
   </div>
-  <div class="form-row">
+  <div class="form-row)";
+
+  if (!audioInputEnabled)
+    html << " disabled";
+
+  html << R"(">
     <label>Input</label>
     <select id="inputDevice">
 )";
@@ -143,7 +166,7 @@ button.primary:hover { background: #0070e0; }
   {
     bool selected = !inputIsDefault && (device.deviceID == currentSettings.inputDeviceID);
     html << "      <option value=\"" << device.deviceID << "\"" << (selected ? " selected" : "") << ">"
-         << device.name << "</option>\n";
+         << stripManufacturerPrefix(device.name) << "</option>\n";
   }
 
   html << R"(    </select>
@@ -196,9 +219,65 @@ button.primary:hover { background: #0070e0; }
   </div>
 </div>
 
+<div class="section)HTML";
+
+  if (!midiInputEnabled && !midiOutputEnabled)
+    html << " disabled";
+
+  html << R"HTML(">
+  <div class="section-title">MIDI Devices</div>
+  <div class="form-row)HTML";
+
+  if (!midiInputEnabled)
+    html << " disabled";
+
+  html << R"HTML(">
+    <label>Input</label>
+    <select id="midiInput">
+)HTML";
+
+  // MIDI input devices (using libremidi via MidiManager)
+  auto midiInputDevices = midiManager.getInputDevices();
+  bool midiInputIsAll = currentSettings.midiInputDevice.empty();
+  html << "      <option value=\"\"" << (midiInputIsAll ? " selected" : "") << ">All Devices</option>\n";
+  for (const auto& device : midiInputDevices)
+  {
+    bool selected = !midiInputIsAll && (device.name == currentSettings.midiInputDevice);
+    html << "      <option value=\"" << device.name << "\"" << (selected ? " selected" : "") << ">"
+         << device.displayName << "</option>\n";
+  }
+
+  html << R"HTML(    </select>
+  </div>
+  <div class="form-row)HTML";
+
+  if (!midiOutputEnabled)
+    html << " disabled";
+
+  html << R"HTML(">
+    <label>Output</label>
+    <select id="midiOutput">
+)HTML";
+
+  // MIDI output devices (using libremidi via MidiManager)
+  auto midiOutputDevices = midiManager.getOutputDevices();
+  bool midiOutputIsAll = currentSettings.midiOutputDevice.empty();
+  html << "      <option value=\"\"" << (midiOutputIsAll ? " selected" : "") << ">All Devices</option>\n";
+  for (const auto& device : midiOutputDevices)
+  {
+    bool selected = !midiOutputIsAll && (device.name == currentSettings.midiOutputDevice);
+    html << "      <option value=\"" << device.name << "\"" << (selected ? " selected" : "") << ">"
+         << device.displayName << "</option>\n";
+  }
+
+  html << R"HTML(    </select>
+  </div>
+</div>
+
 <div class="spacer"></div>
 
 <div class="button-row">
+  <button onclick="openAudioMidiSetup()" style="margin-right: auto;">Audio/MIDI Setup…</button>
   <button onclick="closePreferencesWindow()">Cancel</button>
   <button class="primary" onclick="applySettings()">Apply</button>
 </div>
@@ -209,7 +288,9 @@ function applySettings() {
     outputDeviceID: document.getElementById('outputDevice').value,
     inputDeviceID: document.getElementById('inputDevice').value,
     sampleRate: parseInt(document.getElementById('sampleRate').value),
-    blockSize: parseInt(document.getElementById('blockSize').value)
+    blockSize: parseInt(document.getElementById('blockSize').value),
+    midiInputDevice: document.getElementById('midiInput').value,
+    midiOutputDevice: document.getElementById('midiOutput').value
   };
   applyAudioSettings(JSON.stringify(settings));
 }

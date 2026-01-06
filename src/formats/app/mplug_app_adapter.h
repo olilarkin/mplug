@@ -2,6 +2,7 @@
 
 #include <mplug/mplug_plugin.h>
 
+#include "mplug_app_midi.h"
 #include "mplug_app_preferences_ui.h"
 #include "mplug_app_webview_ui.h"
 
@@ -193,8 +194,15 @@ public:
     std::vector<std::pair<std::size_t, double>> initialParameters;
   };
 
-  explicit AppAdapter(const Options& options)
+  struct MidiSettings
+  {
+    std::string inputDevice;   // Empty = all devices
+    std::string outputDevice;  // Empty = all devices
+  };
+
+  explicit AppAdapter(const Options& options, const MidiSettings& midiSettings = {})
     : mOptions(options)
+    , mMidiSettings(midiSettings)
   {
     // Apply initial parameter values
     for (const auto& [index, value] : options.initialParameters)
@@ -235,6 +243,19 @@ public:
     mCurrentSettings.outputDeviceID = audioPlayer.options.outputDeviceID;
     mCurrentSettings.sampleRate = audioPlayer.options.sampleRate;
     mCurrentSettings.blockSize = audioPlayer.options.blockSize;
+    mCurrentSettings.midiInputDevice = mMidiSettings.inputDevice;
+    mCurrentSettings.midiOutputDevice = mMidiSettings.outputDevice;
+
+    // Open MIDI devices via libremidi
+    if constexpr (processesMidi<PluginType>())
+    {
+      mMidiManager.openInput(mMidiSettings.inputDevice);
+    }
+
+    if constexpr (generatesMidi<PluginType>())
+    {
+      mMidiManager.openOutput(mMidiSettings.outputDevice);
+    }
 
     // Register preferences callback
     getPreferencesCallback() = [this]()
@@ -305,6 +326,18 @@ public:
 
   void startBlock() override
   {
+    // Collect MIDI events from libremidi for this block
+    mMidiEventsForBlock.clear();
+
+    if constexpr (processesMidi<PluginType>())
+    {
+      MidiEvent event;
+
+      while (mMidiManager.popMidiEvent(event))
+      {
+        mMidiEventsForBlock.push_back(event);
+      }
+    }
   }
 
   void processSubBlock(const choc::audio::AudioMIDIBlockDispatcher::Block& block, bool replaceOutput) override
@@ -318,11 +351,62 @@ public:
       mPlugin.setParameterValue(change.index, change.value);
     }
 
-    // Handle MIDI input (for MIDI-capable plugins)
+    // Handle MIDI input from libremidi (for MIDI-capable plugins)
     if constexpr (processesMidi<PluginType>())
     {
-      // TODO: Convert MIDI messages to plugin's format
-      (void)block.midiMessages;
+      for (const auto& event : mMidiEventsForBlock)
+      {
+        const auto& ump = event.message;
+        auto type = ump.get_type();
+
+        // Handle MIDI 1.0 channel voice messages (converted to UMP by libremidi)
+        if (type == libremidi::midi2::message_type::MIDI_1_CHANNEL)
+        {
+          uint8_t status = ump.get_status_code();
+          uint8_t note = (ump.data[0] >> 8) & 0x7F;
+          uint8_t velocity = ump.data[0] & 0x7F;
+
+          uint8_t channel = ump.get_channel_0_15();
+
+          // Note On (0x90) with velocity > 0
+          if (status == 0x90 && velocity > 0)
+          {
+            mLastNoteOn = note;
+            mLastVelocity = velocity;
+
+            // If plugin has handleNoteOn method, use it
+            if constexpr (requires { mPlugin.handleNoteOn(0, 0, 0.0f); })
+            {
+              mPlugin.handleNoteOn(channel, note, velocity / 127.0f);
+            }
+            // Otherwise, for synth plugins with Frequency and Gate parameters:
+            // Set frequency based on MIDI note (A4 = 69 = 440Hz)
+            else if constexpr (PluginType::parameterCount() >= 3)
+            {
+              double freq = 440.0 * std::pow(2.0, (note - 69) / 12.0);
+              mPlugin.setParameterValue(0, freq);  // Frequency
+              mPlugin.setParameterValue(2, 1.0);   // Gate on
+            }
+          }
+          // Note Off (0x80) or Note On with velocity 0
+          else if (status == 0x80 || (status == 0x90 && velocity == 0))
+          {
+            // If plugin has handleNoteOff method, use it
+            if constexpr (requires { mPlugin.handleNoteOff(0, 0); })
+            {
+              mPlugin.handleNoteOff(channel, note);
+            }
+            // Otherwise, only turn off if this is the last note played
+            else if (note == mLastNoteOn)
+            {
+              if constexpr (PluginType::parameterCount() >= 3)
+              {
+                mPlugin.setParameterValue(2, 0.0);  // Gate off
+              }
+            }
+          }
+        }
+      }
     }
 
     // Build input channel pointers
@@ -375,6 +459,25 @@ public:
 
     // Process audio
     mPlugin.process(inputView, outputView);
+
+    // Handle MIDI output from plugins that generate MIDI
+    if constexpr (generatesMidi<PluginType>())
+    {
+      // Check if plugin has getGeneratedMidi() method
+      if constexpr (requires { mPlugin.getGeneratedMidi(); mPlugin.clearGeneratedMidi(); })
+      {
+        const auto& outputEvents = mPlugin.getGeneratedMidi();
+
+        for (const auto& event : outputEvents)
+        {
+          // Convert plugin MIDI event to MIDI 1.0 bytes and send
+          uint8_t midiData[3] = {event.status, event.data1, event.data2};
+          mMidiManager.sendMessage(midiData, 3);
+        }
+
+        mPlugin.clearGeneratedMidi();
+      }
+    }
   }
 
   void endBlock() override
@@ -456,9 +559,11 @@ private:
   void createWebViewWindow(int width, int height)
   {
     // Calculate height based on parameter count
+    // Header: body padding (24) + h1 (~24 + margin 24) + bottom padding (24) = ~96
+    // Each param: padding (28) + name (~26) + slider row (~18) + gap (12) = ~84
     const auto paramCount = PluginType::parameterCount();
-    const int paramHeight = 60;
-    const int headerHeight = 80;
+    const int paramHeight = 84;
+    const int headerHeight = 96;
     const int calculatedHeight = headerHeight + static_cast<int>(paramCount) * paramHeight;
     height = std::max(height, std::min(calculatedHeight, 800));
 
@@ -538,10 +643,10 @@ private:
     }
 
     const int width = 340;
-    const int height = 220;
+    const int height = 370;
 
     mPreferencesWindow = std::make_unique<choc::ui::DesktopWindow>(choc::ui::Bounds{100, 100, width, height});
-    mPreferencesWindow->setWindowTitle("Audio Preferences");
+    mPreferencesWindow->setWindowTitle("Audio/MIDI Settings");
     mPreferencesWindow->setResizable(false);
     mPreferencesWindow->centreWithSize(width, height);
 
@@ -570,6 +675,8 @@ private:
         newSettings.inputDeviceID = std::string(settings["inputDeviceID"].getString());
         newSettings.sampleRate = static_cast<uint32_t>(settings["sampleRate"].getInt64());
         newSettings.blockSize = static_cast<uint32_t>(settings["blockSize"].getInt64());
+        newSettings.midiInputDevice = std::string(settings["midiInputDevice"].getString());
+        newSettings.midiOutputDevice = std::string(settings["midiOutputDevice"].getString());
 
         // Update current settings and request restart
         mCurrentSettings = newSettings;
@@ -597,8 +704,23 @@ private:
       return {};
     });
 
+    mPreferencesWebView->bind("openAudioMidiSetup", [](const choc::value::ValueView&) -> choc::value::Value
+    {
+#if defined(__APPLE__)
+      // Path changed in macOS 12 (Monterey)
+      if (@available(macOS 12.0, *))
+        system("open \"/System/Applications/Utilities/Audio MIDI Setup.app\"");
+      else
+        system("open \"/Applications/Utilities/Audio MIDI Setup.app\"");
+#elif defined(_WIN32)
+      system("control mmsys.cpl");
+#endif
+      return {};
+    });
+
     // Generate and set HTML content
-    auto html = generatePreferencesUI(*mAudioPlayer, mCurrentSettings);
+    auto html = generatePreferencesUI(*mAudioPlayer, mMidiManager, mCurrentSettings,
+        totalInputChannels<PluginType>() > 0, processesMidi<PluginType>(), generatesMidi<PluginType>());
     mPreferencesWebView->setHTML(html);
 
     // Embed WebView in window
@@ -625,6 +747,13 @@ private:
   AudioSettings mCurrentSettings;
   AudioSettingsCallback mSettingsCallback;
   bool mRestartRequested = false;
+
+  // MIDI manager (libremidi)
+  MidiManager mMidiManager;
+  MidiSettings mMidiSettings;
+  std::vector<MidiEvent> mMidiEventsForBlock;
+  uint8_t mLastNoteOn = 0;
+  uint8_t mLastVelocity = 0;
 
   // Audio processing buffers
   std::vector<const float*> mInputChannelPointers;

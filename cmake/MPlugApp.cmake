@@ -138,17 +138,26 @@ int main(int argc, const char* argv[])
     return 1;
   }
 
+  // Disable CHOC's MIDI handling - we use libremidi via MidiManager instead
+  audioOptions.shouldOpenMIDIInput = [](const std::string&) { return false; };
+  audioOptions.shouldOpenMIDIOutput = [](const std::string&) { return false; };
+
+  // MIDI device settings (passed to AppAdapter)
+  mplug::app::AppAdapter<PluginType>::MidiSettings midiSettings;
+  midiSettings.inputDevice = savedSettings.midiInputDevice;
+  midiSettings.outputDevice = savedSettings.midiOutputDevice;
+
   // Main loop - restarts when audio settings change
   for (;;)
   {
-    // Create audio player with current options
+    // Create audio player with current options (audio-only, MIDI disabled)
     choc::audio::io::RtAudioMIDIPlayer audioPlayer(audioOptions, [](const std::string& message)
     {
       std::cout << \"[Audio] \" << message << \"\\n\";
     });
 
-    // Create and run app
-    mplug::app::AppAdapter<PluginType> app(parsed.options);
+    // Create and run app with MIDI settings
+    mplug::app::AppAdapter<PluginType> app(parsed.options, midiSettings);
     int result = app.run(audioPlayer);
 
     // Check if restart was requested with new audio settings
@@ -159,6 +168,8 @@ int main(int argc, const char* argv[])
       audioOptions.outputDeviceID = newSettings.outputDeviceID;
       audioOptions.sampleRate = newSettings.sampleRate;
       audioOptions.blockSize = newSettings.blockSize;
+      midiSettings.inputDevice = newSettings.midiInputDevice;
+      midiSettings.outputDevice = newSettings.midiOutputDevice;
 
       // Save settings for next session
       mplug::app::saveAudioSettings(kAppName, newSettings);
@@ -187,10 +198,11 @@ int main(int argc, const char* argv[])
       ${CMAKE_SOURCE_DIR}/src/formats/app
   )
 
-  # Link CHOC
+  # Link CHOC and libremidi
   target_link_libraries(${target_name}
     PRIVATE
       choc
+      libremidi
   )
 
   # Platform-specific configuration
