@@ -1,9 +1,26 @@
 # MPlug Makefile - Convenience wrapper for CMake presets
 
+# Detect OS for platform-specific commands
+ifeq ($(OS),Windows_NT)
+    OPEN_CMD = start ""
+    APP_EXT = .exe
+    APP_PATH = build/$(1)/out/MPlug Gain$(APP_EXT)
+else
+    UNAME_S := $(shell uname -s)
+    ifeq ($(UNAME_S),Darwin)
+        OPEN_CMD = open
+        APP_PATH = build/$(1)/out/MPlug Gain.app
+    else
+        OPEN_CMD = xdg-open
+        APP_EXT =
+        APP_PATH = build/$(1)/out/MPlug Gain$(APP_EXT)
+    endif
+endif
+
 # Run option (use RUN=1 to launch MPlug Gain after build)
 ifdef RUN
 define run_app
-	open "build/$(1)/out/MPlug Gain.app"
+	$(OPEN_CMD) "$(APP_PATH)"
 endef
 else
 define run_app
