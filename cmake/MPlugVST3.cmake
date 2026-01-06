@@ -193,8 +193,19 @@ MPLUG_VST3(
 
   elseif(WIN32)
     # Windows: .vst3 bundle structure
-    # Determine architecture
-    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+    # Determine architecture based on generator platform or system processor
+    # ARM64EC uses x86_64-win folder since it's loaded by x64 hosts
+    if(CMAKE_GENERATOR_PLATFORM STREQUAL "ARM64")
+      set(VST3_ARCH "arm64-win")
+    elseif(CMAKE_GENERATOR_PLATFORM STREQUAL "ARM64EC")
+      set(VST3_ARCH "x86_64-win")
+    elseif(CMAKE_GENERATOR_PLATFORM STREQUAL "Win32")
+      set(VST3_ARCH "x86-win")
+    elseif(CMAKE_GENERATOR_PLATFORM STREQUAL "x64")
+      set(VST3_ARCH "x86_64-win")
+    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "ARM64|aarch64")
+      set(VST3_ARCH "arm64-win")
+    elseif(CMAKE_SIZEOF_VOID_P EQUAL 8)
       set(VST3_ARCH "x86_64-win")
     else()
       set(VST3_ARCH "x86-win")

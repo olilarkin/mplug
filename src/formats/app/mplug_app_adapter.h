@@ -23,10 +23,14 @@
 #import <Cocoa/Cocoa.h>
 #endif
 
-// Forward declaration for preferences callback (defined in namespace below)
+// Preferences callback for menu integration (cross-platform)
 namespace mplug::app
 {
-inline std::function<void()>& getPreferencesCallback();
+inline std::function<void()>& getPreferencesCallback()
+{
+  static std::function<void()> callback;
+  return callback;
+}
 }
 
 // Objective-C classes must be at global scope
@@ -77,13 +81,6 @@ inline void* getContentViewFromWindow(void* windowHandle)
   // Fallback for non-ObjC compilation units - should not be reached
   return windowHandle;
 #endif
-}
-
-// Static callback for preferences menu action (set by AppAdapter)
-inline std::function<void()>& getPreferencesCallback()
-{
-  static std::function<void()> callback;
-  return callback;
 }
 
 // Set up standard macOS application menu with Cmd+Q support

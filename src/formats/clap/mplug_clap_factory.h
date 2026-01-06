@@ -121,7 +121,7 @@ struct PluginFeatures
   }                                                                                                                    \
   }  /* end anonymous namespace */                                                                                     \
   /* Export the CLAP entry point */                                                                                    \
-  CLAP_EXPORT extern "C" const clap_plugin_entry_t clap_entry = {                                                      \
+  extern "C" CLAP_EXPORT const clap_plugin_entry_t clap_entry = {                                                      \
     .clap_version = CLAP_VERSION,                                                                                      \
     .init = entryInit,                                                                                                 \
     .deinit = entryDeinit,                                                                                             \

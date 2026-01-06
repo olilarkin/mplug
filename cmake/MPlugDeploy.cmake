@@ -187,10 +187,10 @@ function(mplug_deploy_plugin target)
 
   # Determine if this is a bundle (directory) or single file
   # On macOS, all formats are bundles
-  # On Windows/Linux, VST3 and CLAP are bundles
+  # On Windows/Linux, VST3 is a bundle, CLAP is a single file
   if(APPLE)
     set(is_bundle TRUE)
-  elseif(DEPLOY_FORMAT STREQUAL "VST3" OR DEPLOY_FORMAT STREQUAL "CLAP")
+  elseif(DEPLOY_FORMAT STREQUAL "VST3")
     set(is_bundle TRUE)
   else()
     set(is_bundle FALSE)

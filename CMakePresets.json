@@ -87,6 +87,99 @@
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=realtime",
         "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=realtime"
       }
+    },
+    {
+      "name": "windows-base",
+      "hidden": true,
+      "generator": "Visual Studio 17 2022",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "windows-x64",
+      "displayName": "Windows x64",
+      "description": "Build for x64 (Intel/AMD 64-bit) - works on all Windows 64-bit systems",
+      "inherits": "windows-base",
+      "architecture": {
+        "value": "x64",
+        "strategy": "set"
+      },
+      "cacheVariables": {
+        "MPLUG_BUILD_VALIDATORS": "ON"
+      }
+    },
+    {
+      "name": "windows-x64-release",
+      "displayName": "Windows x64 Release",
+      "description": "Release build for x64",
+      "inherits": "windows-x64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "windows-arm64",
+      "displayName": "Windows ARM64",
+      "description": "Build native ARM64 - best performance on ARM64 Windows, requires ARM64 host",
+      "inherits": "windows-base",
+      "architecture": {
+        "value": "ARM64",
+        "strategy": "set"
+      },
+      "cacheVariables": {
+        "MPLUG_BUILD_VALIDATORS": "ON"
+      }
+    },
+    {
+      "name": "windows-arm64-release",
+      "displayName": "Windows ARM64 Release",
+      "description": "Release build for native ARM64",
+      "inherits": "windows-arm64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "windows-arm64ec",
+      "displayName": "Windows ARM64EC",
+      "description": "Build ARM64EC - runs in x64 DAW hosts on ARM64 Windows with better performance than x64 emulation",
+      "inherits": "windows-base",
+      "architecture": {
+        "value": "ARM64EC",
+        "strategy": "set"
+      },
+      "cacheVariables": {
+        "MPLUG_BUILD_VALIDATORS": "ON"
+      }
+    },
+    {
+      "name": "windows-arm64ec-release",
+      "displayName": "Windows ARM64EC Release",
+      "description": "Release build for ARM64EC",
+      "inherits": "windows-arm64ec",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "windows-x86",
+      "displayName": "Windows x86 (32-bit)",
+      "description": "Build for x86 (32-bit) - for legacy 32-bit DAW hosts",
+      "inherits": "windows-base",
+      "architecture": {
+        "value": "Win32",
+        "strategy": "set"
+      },
+      "cacheVariables": {
+        "MPLUG_BUILD_VALIDATORS": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -117,6 +210,41 @@
     {
       "name": "rtsan",
       "configurePreset": "rtsan"
+    },
+    {
+      "name": "windows-x64",
+      "configurePreset": "windows-x64",
+      "configuration": "Debug"
+    },
+    {
+      "name": "windows-x64-release",
+      "configurePreset": "windows-x64-release",
+      "configuration": "Release"
+    },
+    {
+      "name": "windows-arm64",
+      "configurePreset": "windows-arm64",
+      "configuration": "Debug"
+    },
+    {
+      "name": "windows-arm64-release",
+      "configurePreset": "windows-arm64-release",
+      "configuration": "Release"
+    },
+    {
+      "name": "windows-arm64ec",
+      "configurePreset": "windows-arm64ec",
+      "configuration": "Debug"
+    },
+    {
+      "name": "windows-arm64ec-release",
+      "configurePreset": "windows-arm64ec-release",
+      "configuration": "Release"
+    },
+    {
+      "name": "windows-x86",
+      "configurePreset": "windows-x86",
+      "configuration": "Debug"
     }
   ],
   "testPresets": [
@@ -158,6 +286,30 @@
     {
       "name": "rtsan",
       "configurePreset": "rtsan",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows-x64",
+      "configurePreset": "windows-x64",
+      "configuration": "Debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows-arm64",
+      "configurePreset": "windows-arm64",
+      "configuration": "Debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows-arm64ec",
+      "configurePreset": "windows-arm64ec",
+      "configuration": "Debug",
       "output": {
         "outputOnFailure": true
       }

@@ -135,3 +135,6 @@ endif()
 if(MPLUG_BUILD_EXAMPLES)
   add_subdirectory(examples)
 endif()
+
+# Validators (for testing plugins)
+include(MPlugValidators)
