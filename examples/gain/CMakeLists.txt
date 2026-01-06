@@ -83,6 +83,6 @@ mplug_add_app(MPlugGainApp
     src/mplug_gain.cpp
     ${MPLUG_GAIN_EDITOR_SOURCES}
 )
-if(MPLUG_GAIN_EDITOR_LIBS)
+if(TARGET MPlugGainApp AND MPLUG_GAIN_EDITOR_LIBS)
   target_link_libraries(MPlugGainApp PRIVATE ${MPLUG_GAIN_EDITOR_LIBS})
 endif()

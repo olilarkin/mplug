@@ -1,7 +1,46 @@
 # MPlugApp.cmake
 # CMake module for creating standalone application targets
 
+# Check Linux dependencies once at include time
+if(NOT APPLE AND NOT WIN32)
+  if(NOT DEFINED MPLUG_APP_LINUX_DEPS_CHECKED)
+    set(MPLUG_APP_LINUX_DEPS_CHECKED TRUE CACHE INTERNAL "")
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+      pkg_check_modules(_MPLUG_GTK3 QUIET gtk+-3.0)
+      pkg_check_modules(_MPLUG_WEBKIT2 QUIET webkit2gtk-4.1)
+      if(NOT _MPLUG_WEBKIT2_FOUND)
+        pkg_check_modules(_MPLUG_WEBKIT2 QUIET webkit2gtk-4.0)
+      endif()
+      if(_MPLUG_GTK3_FOUND AND _MPLUG_WEBKIT2_FOUND)
+        set(MPLUG_APP_AVAILABLE TRUE CACHE INTERNAL "")
+      else()
+        set(MPLUG_APP_AVAILABLE FALSE CACHE INTERNAL "")
+        if(NOT _MPLUG_GTK3_FOUND)
+          message(STATUS "Standalone app targets disabled: gtk+-3.0 not found")
+        endif()
+        if(NOT _MPLUG_WEBKIT2_FOUND)
+          message(STATUS "Standalone app targets disabled: webkit2gtk not found")
+        endif()
+      endif()
+    else()
+      set(MPLUG_APP_AVAILABLE FALSE CACHE INTERNAL "")
+      message(STATUS "Standalone app targets disabled: pkg-config not found")
+    endif()
+  endif()
+else()
+  if(NOT DEFINED MPLUG_APP_AVAILABLE)
+    set(MPLUG_APP_AVAILABLE TRUE CACHE INTERNAL "")
+  endif()
+endif()
+
 function(mplug_add_app target_name)
+  # Skip if dependencies not available (Linux without GTK/WebKit)
+  if(NOT MPLUG_APP_AVAILABLE)
+    message(STATUS "Skipping ${target_name} (app dependencies not available)")
+    return()
+  endif()
+
   cmake_parse_arguments(APP
     ""
     "PLUGIN_CLASS;PLUGIN_HEADER;APP_NAME;VERSION;IDENTIFIER"

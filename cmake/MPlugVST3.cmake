@@ -52,6 +52,9 @@ if(NOT TARGET mplug_vst3_sdk)
   target_compile_definitions(mplug_vst3_sdk PUBLIC RELEASE=1)
   target_compile_features(mplug_vst3_sdk PUBLIC cxx_std_20)
 
+  # Position Independent Code required on Linux (static lib linked into shared .so)
+  set_target_properties(mplug_vst3_sdk PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
   if(APPLE)
     target_link_libraries(mplug_vst3_sdk PUBLIC "-framework Cocoa")
   endif()
