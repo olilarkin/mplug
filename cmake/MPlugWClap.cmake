@@ -72,6 +72,7 @@ MPLUG_WCLAP(${WCLAP_PLUGIN_CLASS})
     -msimd128           # Enable SIMD
     --no-entry          # No main function
     -fno-exceptions     # No C++ exceptions (smaller code)
+    $<$<CONFIG:Debug>:-g>                       # DWARF debug info for debug builds
   )
 
   # Emscripten link options for WCLAP
@@ -85,6 +86,7 @@ MPLUG_WCLAP(${WCLAP_PLUGIN_CLASS})
     -sALLOW_TABLE_GROWTH=1                      # Allow function table to grow
     -sPURE_WASI                                 # Target WASI interface
     --export-table                              # Export function table
+    $<$<CONFIG:Debug>:-g>                       # DWARF debug info for debug builds
   )
 
   # Output as .wclap/module.wasm
