@@ -42,7 +42,15 @@ mplug_add_clap(MPlugWClapHost
   SOURCES
     src/wclap_host.h
     src/wclap_host.cpp
+    $<$<PLATFORM_ID:Darwin>:src/wclap_host_editor_mac.mm>
 )
 
 target_link_libraries(MPlugWClapHost PRIVATE wclap-bridge)
 target_include_directories(MPlugWClapHost PRIVATE ${wclap-bridge_SOURCE_DIR}/include)
+
+# WebView editor requires WebKit on macOS
+if(APPLE)
+  find_library(WEBKIT_FRAMEWORK WebKit REQUIRED)
+  find_library(COCOA_FRAMEWORK Cocoa REQUIRED)
+  target_link_libraries(MPlugWClapHost PRIVATE ${WEBKIT_FRAMEWORK} ${COCOA_FRAMEWORK})
+endif()

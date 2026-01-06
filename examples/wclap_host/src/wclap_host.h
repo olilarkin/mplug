@@ -39,8 +39,15 @@ public:
     return sParameters[index];
   }
 
-  // No editor for this example
-  static constexpr bool hasEditor() { return false; }
+  // Editor support
+  static constexpr bool hasEditor() { return true; }
+  static constexpr mplug::EditorSize defaultEditorSize() { return {500, 300}; }
+
+  void* createEditor(void* parentView, mplug::WindowType windowType);
+  void destroyEditor();
+
+  // Get hosted plugin name for UI
+  const std::string& getHostedPluginName() const { return mHostedPluginName; }
 
   // Constructor/destructor
   MPlugWClapHost();
@@ -75,10 +82,14 @@ private:
 
   // WCLAP hosting
   std::string mWclapPath;
+  std::string mHostedPluginName;
   void* mWclapHandle = nullptr;
   const clap_plugin_factory* mFactory = nullptr;
   const clap_plugin* mHostedPlugin = nullptr;
   bool mHostedPluginActive = false;
+
+  // Editor
+  void* mEditorView = nullptr;
 
   // Audio processing state
   double mSampleRate = 44100.0;

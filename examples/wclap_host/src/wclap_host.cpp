@@ -317,6 +317,9 @@ bool MPlugWClapHost::loadWclap()
     return false;
   }
 
+  // Store plugin name for UI
+  mHostedPluginName = desc->name ? desc->name : "Unknown";
+
   // Create the plugin instance
   mHostedPlugin = mFactory->create_plugin(mFactory, getHostInterface(), desc->id);
   if (!mHostedPlugin)
@@ -366,6 +369,7 @@ void MPlugWClapHost::unloadWclap()
   }
 
   mFactory = nullptr;
+  mHostedPluginName.clear();
 
   if (mWclapHandle)
   {
