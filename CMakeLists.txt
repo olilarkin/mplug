@@ -34,6 +34,7 @@ option(MPLUG_BUILD_TESTS "Build tests" ON)
 option(MPLUG_BUILD_BENCHMARKS "Build benchmarks" OFF)
 option(MPLUG_BUILD_EXAMPLES "Build examples" ON)
 option(MPLUG_BUILD_WCLAP "Build WCLAP (WebAssembly) plugins" OFF)
+option(MPLUG_BUILD_WCLAP_HOST "Build WCLAP host example (requires Wasmtime)" OFF)
 
 # WCLAP requires Emscripten
 if(MPLUG_BUILD_WCLAP)
