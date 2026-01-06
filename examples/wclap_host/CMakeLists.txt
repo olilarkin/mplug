@@ -28,10 +28,55 @@ if(NOT wclap-bridge_POPULATED)
   add_subdirectory(${wclap-bridge_SOURCE_DIR} ${wclap-bridge_BINARY_DIR})
 endif()
 
-# Build as CLAP plugin
+# Include format helpers
+include(MPlugApp)
+include(MPlugAudioUnit)
 include(MPlugClap)
+include(MPlugVST3)
 
-mplug_add_clap(MPlugWClapHost
+# Common sources
+set(WCLAP_HOST_SOURCES
+  src/wclap_host.h
+  src/wclap_host.cpp
+)
+
+# Platform-specific editor sources and frameworks
+if(APPLE)
+  set(WCLAP_HOST_EDITOR_SOURCES src/wclap_host_editor_mac.mm)
+  find_library(WEBKIT_FRAMEWORK WebKit REQUIRED)
+  find_library(COCOA_FRAMEWORK Cocoa REQUIRED)
+  set(WCLAP_HOST_LIBS wclap-bridge ${WEBKIT_FRAMEWORK} ${COCOA_FRAMEWORK})
+else()
+  set(WCLAP_HOST_EDITOR_SOURCES)
+  set(WCLAP_HOST_LIBS wclap-bridge)
+endif()
+
+# Helper function to configure WCLAP host targets
+function(configure_wclap_host_target TARGET_NAME)
+  target_link_libraries(${TARGET_NAME} PRIVATE ${WCLAP_HOST_LIBS})
+  target_include_directories(${TARGET_NAME} PRIVATE ${wclap-bridge_SOURCE_DIR}/include)
+endfunction()
+
+# AudioUnit v2
+if(APPLE)
+  mplug_add_audiounit(MPlugWClapHostAUv2
+    PLUGIN_CLASS MPlugWClapHost
+    PLUGIN_HEADER src/wclap_host.h
+    FACTORY_NAME MPlugWClapHostAUFactory
+    IDENTIFIER "com.mplug.wclap-host"
+    MANUFACTURER "MPlg"
+    SUBTYPE "wchst"
+    TYPE "aufx"
+    VERSION "1.0.0"
+    SOURCES
+      ${WCLAP_HOST_SOURCES}
+      ${WCLAP_HOST_EDITOR_SOURCES}
+  )
+  configure_wclap_host_target(MPlugWClapHostAUv2)
+endif()
+
+# CLAP
+mplug_add_clap(MPlugWClapHostClap
   PLUGIN_CLASS MPlugWClapHost
   PLUGIN_HEADER src/wclap_host.h
   PLUGIN_ID "com.mplug.wclap-host"
@@ -40,17 +85,36 @@ mplug_add_clap(MPlugWClapHost
   DESCRIPTION "WCLAP host - loads WebAssembly CLAP plugins"
   FEATURES "audio-effect" "utility"
   SOURCES
-    src/wclap_host.h
-    src/wclap_host.cpp
-    $<$<PLATFORM_ID:Darwin>:src/wclap_host_editor_mac.mm>
+    ${WCLAP_HOST_SOURCES}
+    ${WCLAP_HOST_EDITOR_SOURCES}
 )
+configure_wclap_host_target(MPlugWClapHostClap)
 
-target_link_libraries(MPlugWClapHost PRIVATE wclap-bridge)
-target_include_directories(MPlugWClapHost PRIVATE ${wclap-bridge_SOURCE_DIR}/include)
+# VST3
+mplug_add_vst3(MPlugWClapHostVST3
+  PLUGIN_CLASS MPlugWClapHost
+  PLUGIN_HEADER src/wclap_host.h
+  PLUGIN_ID "com.mplug.wclap-host"
+  VENDOR "MPlug"
+  VERSION "1.0.0"
+  CATEGORY "Fx"
+  SOURCES
+    ${WCLAP_HOST_SOURCES}
+    ${WCLAP_HOST_EDITOR_SOURCES}
+)
+configure_wclap_host_target(MPlugWClapHostVST3)
 
-# WebView editor requires WebKit on macOS
-if(APPLE)
-  find_library(WEBKIT_FRAMEWORK WebKit REQUIRED)
-  find_library(COCOA_FRAMEWORK Cocoa REQUIRED)
-  target_link_libraries(MPlugWClapHost PRIVATE ${WEBKIT_FRAMEWORK} ${COCOA_FRAMEWORK})
+# Standalone App
+mplug_add_app(MPlugWClapHostApp
+  PLUGIN_CLASS MPlugWClapHost
+  PLUGIN_HEADER src/wclap_host.h
+  APP_NAME "WCLAP Host"
+  IDENTIFIER "com.mplug.wclap-host.app"
+  VERSION "1.0.0"
+  SOURCES
+    ${WCLAP_HOST_SOURCES}
+    ${WCLAP_HOST_EDITOR_SOURCES}
+)
+if(TARGET MPlugWClapHostApp)
+  configure_wclap_host_target(MPlugWClapHostApp)
 endif()
