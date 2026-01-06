@@ -3,12 +3,35 @@ include(Catch)
 
 add_executable(mplug_tests
   mplug_plugin_test.cpp
+  mplug_types_test.cpp
+  mplug_plugin_helpers_test.cpp
+  mplug_dsp_test.cpp
+  mplug_parameter_format_test.cpp
+  mplug_examples_test.cpp
+  mplug_arpeggiator_test.cpp
+
+  # Example plugin implementations for testing
+  ${CMAKE_SOURCE_DIR}/examples/gain/src/mplug_gain.cpp
+  ${CMAKE_SOURCE_DIR}/examples/synth/src/mplug_synth.cpp
+  ${CMAKE_SOURCE_DIR}/examples/mono_stereo/src/mplug_mono_stereo.cpp
+  ${CMAKE_SOURCE_DIR}/examples/sidechain/src/sidechain_compressor.cpp
+  ${CMAKE_SOURCE_DIR}/examples/midi_arp/src/midi_arpeggiator.cpp
 )
 
 target_link_libraries(mplug_tests
   PRIVATE
     mplug::mplug
     Catch2::Catch2WithMain
+)
+
+# Include example directories for testing
+target_include_directories(mplug_tests
+  PRIVATE
+    ${CMAKE_SOURCE_DIR}/examples/gain/src
+    ${CMAKE_SOURCE_DIR}/examples/synth/src
+    ${CMAKE_SOURCE_DIR}/examples/mono_stereo/src
+    ${CMAKE_SOURCE_DIR}/examples/sidechain/src
+    ${CMAKE_SOURCE_DIR}/examples/midi_arp/src
 )
 
 catch_discover_tests(mplug_tests)
