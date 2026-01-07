@@ -51,3 +51,21 @@ if(MPLUG_BUILD_WCLAP)
       src/mplug_gain.cpp
   )
 endif()
+
+# MPlugGain WAM (Web Audio Modules)
+if(MPLUG_BUILD_WAM)
+  include(MPlugWam)
+
+  mplug_add_wam(MPlugGainWam
+    PLUGIN_CLASS MPlugGain
+    PLUGIN_HEADER src/mplug_gain.h
+    PLUGIN_ID "com.mplug.gain"
+    VENDOR "MPlug"
+    VERSION "1.0.0"
+    DESCRIPTION "A simple stereo gain plugin"
+    KEYWORDS "audio-effect" "utility" "stereo"
+    SOURCES
+      src/mplug_gain.h
+      src/mplug_gain.cpp
+  )
+endif()
