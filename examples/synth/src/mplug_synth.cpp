@@ -24,13 +24,13 @@ void MPlugSynth::process(mplug::AudioInputsView /*inputs*/, mplug::AudioOutputsV
   const double phaseIncrement = (kTwoPi * frequency) / mSampleRate;
 
   // Generate sine wave
-  for (choc::buffer::FrameCount frame = 0; frame < numFrames; ++frame)
+  for (auto frame = 0u; frame < numFrames; ++frame)
   {
     // Generate sample with gate control
     const auto sample = static_cast<float>(std::sin(mPhase) * amplitude * gate);
 
     // Write to all output channels
-    for (choc::buffer::ChannelCount ch = 0; ch < numChannels; ++ch)
+    for (auto ch = 0u; ch < numChannels; ++ch)
     {
       outputs.getSample(ch, frame) = sample;
     }
