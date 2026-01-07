@@ -63,10 +63,10 @@ void MPlugSurroundReverb::process(mplug::AudioInputsView inputs, mplug::AudioOut
 
   for (std::size_t ch = 0; ch < actualChannels; ++ch)
   {
-    auto inChannel = inputs.getChannel(static_cast<choc::buffer::ChannelCount>(ch));
-    auto outChannel = outputs.getChannel(static_cast<choc::buffer::ChannelCount>(ch));
+    auto inChannel = inputs.getChannel(static_cast<uint32_t>(ch));
+    auto outChannel = outputs.getChannel(static_cast<uint32_t>(ch));
 
-    for (choc::buffer::FrameCount frame = 0; frame < numFrames; ++frame)
+    for (auto frame = 0u; frame < numFrames; ++frame)
     {
       const auto dry = inChannel.getSample(0, frame);
       float wet = 0.0f;
@@ -100,8 +100,8 @@ void MPlugSurroundReverb::process(mplug::AudioInputsView inputs, mplug::AudioOut
   // Zero any remaining output channels
   for (auto ch = actualChannels; ch < static_cast<std::size_t>(outputs.getNumChannels()); ++ch)
   {
-    auto outChannel = outputs.getChannel(static_cast<choc::buffer::ChannelCount>(ch));
-    for (choc::buffer::FrameCount frame = 0; frame < numFrames; ++frame)
+    auto outChannel = outputs.getChannel(static_cast<uint32_t>(ch));
+    for (auto frame = 0u; frame < numFrames; ++frame)
     {
       outChannel.getSample(0, frame) = 0.0f;
     }

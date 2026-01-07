@@ -44,7 +44,7 @@ void MPlugSidechainCompressor::process(mplug::AudioInputsView inputs, mplug::Aud
 
   auto envelope = static_cast<float>(mEnvelope);
 
-  for (choc::buffer::FrameCount frame = 0; frame < numFrames; ++frame)
+  for (auto frame = 0u; frame < numFrames; ++frame)
   {
     // Get sidechain level (use max of both channels)
     const auto scL = std::abs(scLeft.getSample(0, frame));

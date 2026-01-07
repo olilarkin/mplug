@@ -20,12 +20,12 @@ void MPlugMultiChannelGain::process(mplug::AudioInputsView inputs, mplug::AudioO
   const auto numChannels = std::min(inputs.getNumChannels(), outputs.getNumChannels());
   const auto numFrames = inputs.getNumFrames();
 
-  for (choc::buffer::ChannelCount ch = 0; ch < numChannels; ++ch)
+  for (auto ch = 0u; ch < numChannels; ++ch)
   {
     auto inputChannel = inputs.getChannel(ch);
     auto outputChannel = outputs.getChannel(ch);
 
-    for (choc::buffer::FrameCount frame = 0; frame < numFrames; ++frame)
+    for (auto frame = 0u; frame < numFrames; ++frame)
     {
       outputChannel.getSample(0, frame) = inputChannel.getSample(0, frame) * gain;
     }

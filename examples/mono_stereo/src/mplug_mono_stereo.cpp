@@ -30,7 +30,7 @@ void MPlugMonoToStereo::process(mplug::AudioInputsView inputs, mplug::AudioOutpu
   auto leftOutput = outputs.getChannel(0);
   auto rightOutput = outputs.getChannel(1);
 
-  for (choc::buffer::FrameCount frame = 0; frame < numFrames; ++frame)
+  for (auto frame = 0u; frame < numFrames; ++frame)
   {
     const auto sample = inputChannel.getSample(0, frame);
     leftOutput.getSample(0, frame) = sample * leftGain;

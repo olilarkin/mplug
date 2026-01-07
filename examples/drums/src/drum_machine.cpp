@@ -116,10 +116,10 @@ void MPlugDrumMachine::process(mplug::AudioInputsView, mplug::AudioOutputsView o
   const auto numChannels = outputs.getNumChannels();
 
   // Clear all output channels
-  for (choc::buffer::ChannelCount ch = 0; ch < numChannels; ++ch)
+  for (auto ch = 0u; ch < numChannels; ++ch)
   {
     auto channel = outputs.getChannel(ch);
-    for (choc::buffer::FrameCount frame = 0; frame < numFrames; ++frame)
+    for (auto frame = 0u; frame < numFrames; ++frame)
     {
       channel.getSample(0, frame) = 0.0f;
     }
@@ -132,12 +132,12 @@ void MPlugDrumMachine::process(mplug::AudioInputsView, mplug::AudioOutputsView o
 
     // Calculate which output channels this voice should use
     // Bus 0 = channels 0-1, Bus 1 = channels 2-3, etc.
-    const auto leftCh = static_cast<choc::buffer::ChannelCount>(voice.busIndex * 2);
+    const auto leftCh = static_cast<uint32_t>(voice.busIndex * 2);
     const auto rightCh = leftCh + 1;
 
     // Also output to main bus (bus 0)
-    const choc::buffer::ChannelCount mainLeft = 0;
-    const choc::buffer::ChannelCount mainRight = 1;
+    const uint32_t mainLeft = 0;
+    const uint32_t mainRight = 1;
 
     // Ensure channels exist
     if (leftCh >= numChannels) continue;
@@ -151,7 +151,7 @@ void MPlugDrumMachine::process(mplug::AudioInputsView, mplug::AudioOutputsView o
 
     const float twoPi = 6.283185307f;
 
-    for (choc::buffer::FrameCount frame = 0; frame < numFrames; ++frame)
+    for (auto frame = 0u; frame < numFrames; ++frame)
     {
       float sample = 0.0f;
 
