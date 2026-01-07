@@ -30,6 +30,9 @@ void printUsage()
   std::cout << "  --param <name>=<value>     Set parameter by name\n";
   std::cout << "  --param-idx <idx>=<value>  Set parameter by index\n";
   std::cout << "  --headless                 Run without GUI\n";
+  std::cout << "  --screenshot <path>        Capture screenshot to file and exit\n";
+  std::cout << "  --screenshot-delay <ms>    Delay before capture (default: 500)\n";
+  std::cout << "  --no-io                    Skip audio/MIDI initialization\n";
   std::cout << "  --help                     Show this help message\n";
 }
 
@@ -176,6 +179,9 @@ struct ParseResult
   bool shouldShowHelp = false;
   bool hasError = false;
   std::string errorMessage;
+  std::string screenshotPath;  // --screenshot /path
+  int screenshotDelayMs = 500; // --screenshot-delay
+  bool noIO = false;           // --no-io
 };
 
 template<Plugin PluginType>
@@ -227,6 +233,21 @@ ParseResult<PluginType> parseArguments(int argc, const char* argv[])
   }
 
   result.options.headless = args.removeIfFound("--headless");
+
+  // --screenshot /path/to/file.png
+  if (auto path = args.removeValueFor("--screenshot"))
+  {
+    result.screenshotPath = *path;
+  }
+
+  // --screenshot-delay <ms>
+  if (auto delay = args.removeValueFor("--screenshot-delay"))
+  {
+    result.screenshotDelayMs = std::stoi(*delay);
+  }
+
+  // --no-io (skip audio/MIDI initialization)
+  result.noIO = args.removeIfFound("--no-io");
 
   // Parse --param name=value (by name lookup)
   while (auto paramArg = args.removeValueFor("--param"))

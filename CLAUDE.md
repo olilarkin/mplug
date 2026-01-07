@@ -115,3 +115,23 @@ examples/
 - **AudioUnit subtype IDs**: Before choosing an AU_SUBTYPE for a new plugin, scan the system with `auval -a` to avoid conflicts with existing plugins (e.g., "dist" conflicts with Apple's built-in AUDistortion). Use unique 4-character codes.
 
 - **AUv2 vs AUv3 testing on macOS**: During development, consider using different AU_SUBTYPE values for AUv2 and AUv3 builds so both can be registered and tested independently on macOS. The system uses the subtype as part of the unique identifier, so identical subtypes will conflict.
+
+## UI Screenshots
+
+**IMPORTANT**: When iterating on UI concerns, NEVER use the operating system screenshot functionality. Always use the built-in app screenshot capability via the `/screenshot` skill.
+
+The app screenshot feature:
+- Captures only the content view (no window chrome)
+- Produces small JPEG files optimized for fast upload/analysis
+- Scales to 50% for efficiency
+
+Example usage:
+```bash
+# Capture a screenshot of MPlug Gain
+"/Users/oli/Dev/MyPlug/build/debug/out/MPlug Gain.app/Contents/MacOS/MPlug Gain" --screenshot=/tmp/screenshot.jpg
+
+# For WebView UIs, use longer delay
+"/Users/oli/Dev/MyPlug/build/debug/out/MPlug Synth.app/Contents/MacOS/MPlug Synth" --screenshot=/tmp/screenshot.jpg --screenshot-delay=1000
+```
+
+See `.claude/skills/screenshot.md` for full documentation.

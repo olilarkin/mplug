@@ -2,6 +2,7 @@
 
 #include <mplug/mplug_plugin.h>
 
+#include "mplug_app_capture.h"
 #include "mplug_app_midi.h"
 #include "mplug_app_preferences_ui.h"
 #include "mplug_app_webview_ui.h"
@@ -24,10 +25,16 @@
 #import <Cocoa/Cocoa.h>
 #endif
 
-// Preferences callback for menu integration (cross-platform)
+// Callbacks for menu integration (cross-platform)
 namespace mplug::app
 {
 inline std::function<void()>& getPreferencesCallback()
+{
+  static std::function<void()> callback;
+  return callback;
+}
+
+inline std::function<void()>& getScreenshotCallback()
 {
   static std::function<void()> callback;
   return callback;
@@ -58,6 +65,36 @@ inline std::function<void()>& getPreferencesCallback()
 {
   (void)sender;
   auto& callback = mplug::app::getPreferencesCallback();
+  if (callback)
+  {
+    callback();
+  }
+}
+
+@end
+
+// Helper class to handle Screenshot menu action
+@interface MPlugScreenshotHandler : NSObject
++ (instancetype)sharedHandler;
+- (void)takeScreenshot:(id)sender;
+@end
+
+@implementation MPlugScreenshotHandler
+
++ (instancetype)sharedHandler
+{
+  static MPlugScreenshotHandler* instance = nil;
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    instance = [[MPlugScreenshotHandler alloc] init];
+  });
+  return instance;
+}
+
+- (void)takeScreenshot:(id)sender
+{
+  (void)sender;
+  auto& callback = mplug::app::getScreenshotCallback();
   if (callback)
   {
     callback();
@@ -162,6 +199,20 @@ inline void setupMacOSApplicationMenu(const char* appName)
     // Set as Windows menu for automatic window list management
     [app setWindowsMenu:windowMenu];
 
+    // Create Debug menu
+    NSMenuItem* debugMenuItem = [[NSMenuItem alloc] init];
+    [menuBar addItem:debugMenuItem];
+
+    NSMenu* debugMenu = [[NSMenu alloc] initWithTitle:@"Debug"];
+    [debugMenuItem setSubmenu:debugMenu];
+
+    // Add "Take Screenshot" item (Ctrl+Shift+S)
+    NSMenuItem* screenshotItem = [debugMenu addItemWithTitle:@"Take Screenshot"
+                                                      action:@selector(takeScreenshot:)
+                                               keyEquivalent:@"s"];
+    [screenshotItem setKeyEquivalentModifierMask:NSEventModifierFlagControl | NSEventModifierFlagShift];
+    [screenshotItem setTarget:[MPlugScreenshotHandler sharedHandler]];
+
     // Activate the app
     [app activateIgnoringOtherApps:YES];
   }
@@ -192,6 +243,8 @@ public:
     std::string outputDevice;
     bool headless = false;
     std::vector<std::pair<std::size_t, double>> initialParameters;
+    std::string screenshotPath;  // Path for CLI screenshot mode
+    int screenshotDelayMs = 500; // Delay before capture to allow UI to render
   };
 
   struct MidiSettings
@@ -263,6 +316,12 @@ public:
       showPreferences();
     };
 
+    // Register screenshot callback
+    getScreenshotCallback() = [this]()
+    {
+      captureScreenshot();
+    };
+
     // Allocate scratch buffers
     const auto maxFrameCount = mOptions.blockSize > 0 ? mOptions.blockSize : 512;
     mSilenceBuffer.resize(maxFrameCount, 0.0f);
@@ -298,6 +357,7 @@ public:
 
     // Cleanup
     getPreferencesCallback() = nullptr;
+    getScreenshotCallback() = nullptr;
     audioPlayer.removeCallback(*this);
     mPlugin.reset();
 
@@ -311,6 +371,33 @@ public:
 
   bool restartRequested() const { return mRestartRequested; }
   const AudioSettings& getNewSettings() const { return mCurrentSettings; }
+
+  // Run without audio I/O (for screenshot mode)
+  int runNoIO()
+  {
+    // Register screenshot callback
+    getScreenshotCallback() = [this]()
+    {
+      captureScreenshot();
+    };
+
+    // Prepare plugin with default settings (no actual audio processing)
+    mPlugin.prepare(48000.0, 512);
+
+    // Initialize parameter change queue
+    mParameterChangeQueue.reset(1024);
+
+    mRunning.store(true);
+
+    // Create and show window
+    createWindow();
+
+    // Cleanup
+    getScreenshotCallback() = nullptr;
+    mPlugin.reset();
+
+    return 0;
+  }
 
   void stop()
   {
@@ -501,6 +588,17 @@ private:
     else
     {
       createWebViewWindow(defaultWidth, defaultHeight);
+    }
+
+    // If CLI screenshot mode, capture after delay and exit
+    if (!mOptions.screenshotPath.empty())
+    {
+      choc::messageloop::setTimeout(
+          static_cast<uint32_t>(mOptions.screenshotDelayMs),
+          [this]()
+          {
+            captureScreenshot();
+          });
     }
 
     choc::messageloop::run();
@@ -728,6 +826,69 @@ private:
 
     mPreferencesWindow->setVisible(true);
     mPreferencesWindow->toFront();
+  }
+
+  void captureScreenshot()
+  {
+    if (!mWindow)
+      return;
+
+    // Determine output path and format
+    CaptureFormat format = CaptureFormat::JPEG;
+    std::string path = mOptions.screenshotPath;
+
+    if (path.empty())
+    {
+      path = generateScreenshotPath(std::string(PluginType::name()).c_str(), format);
+    }
+    else
+    {
+      // Detect format from extension
+      if (path.size() > 4 && path.substr(path.size() - 4) == ".png")
+      {
+        format = CaptureFormat::PNG;
+      }
+    }
+
+    // Capture options: JPEG at 50% scale for fast upload/analysis
+    CaptureOptions options;
+    options.format = format;
+    options.scale = 0.5f;
+    options.jpegQuality = 0.8f;
+
+    auto result = captureWindow(mWindow->getWindowHandle(), path, options);
+
+    if (result.success)
+    {
+      if (mOptions.screenshotPath.empty())
+      {
+        // Interactive mode - show message
+        std::cout << "Screenshot saved: " << result.outputPath << "\n";
+
+        // Open the file in the default viewer
+#if defined(__APPLE__)
+        std::string cmd = "open \"" + result.outputPath + "\"";
+        system(cmd.c_str());
+#elif defined(_WIN32)
+        std::string cmd = "start \"\" \"" + result.outputPath + "\"";
+        system(cmd.c_str());
+#endif
+      }
+      else
+      {
+        // CLI mode - print path and exit
+        std::cout << result.outputPath << "\n";
+        stop();
+      }
+    }
+    else
+    {
+      std::cerr << "Screenshot failed: " << result.errorMessage << "\n";
+      if (!mOptions.screenshotPath.empty())
+      {
+        stop();  // Exit on CLI screenshot failure
+      }
+    }
   }
 
   PluginType mPlugin;

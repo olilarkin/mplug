@@ -138,6 +138,15 @@ int main(int argc, const char* argv[])
     return 1;
   }
 
+  // Handle --screenshot and --no-io modes (run without audio I/O)
+  if (!parsed.screenshotPath.empty() || parsed.noIO)
+  {
+    parsed.options.screenshotPath = parsed.screenshotPath;
+    parsed.options.screenshotDelayMs = parsed.screenshotDelayMs;
+    mplug::app::AppAdapter<PluginType> app(parsed.options);
+    return app.runNoIO();
+  }
+
   // Disable CHOC's MIDI handling - we use libremidi via MidiManager instead
   audioOptions.shouldOpenMIDIInput = [](const std::string&) { return false; };
   audioOptions.shouldOpenMIDIOutput = [](const std::string&) { return false; };
@@ -247,13 +256,19 @@ int main(int argc, const char* argv[])
       )
     endif()
 
-    # Link macOS frameworks for audio/MIDI/GUI
+    # Add screenshot capture support
+    target_sources(${target_name} PRIVATE
+      ${CMAKE_SOURCE_DIR}/src/formats/app/mplug_app_capture_mac.mm
+    )
+
+    # Link macOS frameworks for audio/MIDI/GUI/capture
     find_library(COREAUDIO_FRAMEWORK CoreAudio REQUIRED)
     find_library(COREMIDI_FRAMEWORK CoreMIDI REQUIRED)
     find_library(AUDIOTOOLBOX_FRAMEWORK AudioToolbox REQUIRED)
     find_library(APPKIT_FRAMEWORK AppKit REQUIRED)
     find_library(WEBKIT_FRAMEWORK WebKit REQUIRED)
     find_library(COREFOUNDATION_FRAMEWORK CoreFoundation REQUIRED)
+    find_library(COREGRAPHICS_FRAMEWORK CoreGraphics REQUIRED)
 
     target_link_libraries(${target_name} PRIVATE
       ${COREAUDIO_FRAMEWORK}
@@ -262,6 +277,7 @@ int main(int argc, const char* argv[])
       ${APPKIT_FRAMEWORK}
       ${WEBKIT_FRAMEWORK}
       ${COREFOUNDATION_FRAMEWORK}
+      ${COREGRAPHICS_FRAMEWORK}
     )
 
   elseif(WIN32)
