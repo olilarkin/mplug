@@ -44,8 +44,8 @@ MPLUG_CLI(${CLI_PLUGIN_CLASS})
   target_include_directories(${target_name}
     PRIVATE
       ${CMAKE_CURRENT_SOURCE_DIR}
-      ${CMAKE_SOURCE_DIR}/include
-      ${CMAKE_SOURCE_DIR}/src/formats/cli
+      ${MPLUG_SOURCE_DIR}/include
+      ${MPLUG_SOURCE_DIR}/src/formats/cli
   )
 
   target_link_libraries(${target_name}

@@ -24,8 +24,20 @@ if(APPLE)
   set(CMAKE_XCODE_ATTRIBUTE_XROS_DEPLOYMENT_TARGET "26.0" CACHE STRING "Minimum visionOS version")
 endif()
 
-# CMake modules
+# CMake modules - add to module path for both local and parent scope
+# (Parent scope propagation needed when used via FetchContent/add_subdirectory)
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
+if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  # Being used as a subdirectory - propagate module path to parent
+  set(CMAKE_MODULE_PATH "${CMAKE_MODULE_PATH}" PARENT_SCOPE)
+endif()
+
+# MPlug source directory - used by CMake modules for path resolution
+# This allows MPlug to work both in-tree and via FetchContent
+set(MPLUG_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}" CACHE INTERNAL "MPlug source directory")
+
+# Install directories (needed early for generator expressions)
+include(GNUInstallDirs)
 
 # Options
 option(MPLUG_BUILD_SHARED "Build shared library" ON)
@@ -45,13 +57,22 @@ if(MPLUG_BUILD_WCLAP)
   include(MPlugWClap)
 endif()
 
-# Dependencies
-add_subdirectory(modules/clap)
-add_subdirectory(modules/clap-helpers)
+# Dependencies (skip if already provided by consumer via FetchContent)
+if(NOT TARGET clap)
+  add_subdirectory(modules/clap)
+endif()
+if(NOT TARGET clap-helpers)
+  add_subdirectory(modules/clap-helpers)
+endif()
 
-# CHOC (header-only)
-add_library(choc INTERFACE)
-target_include_directories(choc INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/modules/choc)
+# CHOC (header-only) - skip if already provided
+if(NOT TARGET choc)
+  add_library(choc INTERFACE)
+  target_include_directories(choc INTERFACE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/modules/choc>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_DATADIR}/mplug/choc>
+  )
+endif()
 
 # libremidi (MIDI 2.0 support) - only needed for native builds (standalone apps)
 if(NOT EMSCRIPTEN)
@@ -156,3 +177,71 @@ endif()
 
 # Validators (for testing plugins)
 include(MPlugValidators)
+
+# Installation and export configuration
+include(CMakePackageConfigHelpers)
+
+# Install public headers
+install(DIRECTORY include/mplug
+        DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+
+# Install CMake modules
+install(DIRECTORY cmake/
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/mplug
+        FILES_MATCHING
+        PATTERN "*.cmake"
+        PATTERN "*.in"
+        PATTERN "templates/*")
+
+# Install format adapter sources (needed for entry point generation)
+install(DIRECTORY src/formats/
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/mplug/formats)
+
+# Install templates (Plist, AUv3 host)
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/templates)
+  install(DIRECTORY templates/
+          DESTINATION ${CMAKE_INSTALL_DATADIR}/mplug/templates)
+endif()
+
+# Install CHOC (bundled dependency)
+install(DIRECTORY modules/choc/
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/mplug/choc)
+
+# Export targets (including choc since mplug targets link to it)
+set(_MPLUG_EXPORT_TARGETS choc)
+if(MPLUG_BUILD_STATIC)
+  list(APPEND _MPLUG_EXPORT_TARGETS mplug_static)
+endif()
+if(MPLUG_BUILD_SHARED)
+  list(APPEND _MPLUG_EXPORT_TARGETS mplug_shared)
+endif()
+
+if(_MPLUG_EXPORT_TARGETS)
+  install(TARGETS ${_MPLUG_EXPORT_TARGETS}
+          EXPORT mplugTargets
+          INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+
+  install(EXPORT mplugTargets
+          FILE mplugTargets.cmake
+          NAMESPACE mplug::
+          DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/mplug)
+endif()
+
+# Generate and install config files
+configure_package_config_file(
+    ${CMAKE_CURRENT_SOURCE_DIR}/cmake/mplugConfig.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/mplugConfig.cmake
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/mplug
+    PATH_VARS CMAKE_INSTALL_INCLUDEDIR CMAKE_INSTALL_DATADIR
+)
+
+write_basic_package_version_file(
+    ${CMAKE_CURRENT_BINARY_DIR}/mplugConfigVersion.cmake
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMajorVersion
+)
+
+install(FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/mplugConfig.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/mplugConfigVersion.cmake
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/mplug)

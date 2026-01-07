@@ -147,11 +147,11 @@ function(mplug_add_auv3 target_name)
   set(MPLUG_AUV3_VC_CLASS ${VC_CLASS_NAME})
 
   # Configure Info.plist files
-  set(FRAMEWORK_PLIST_IN "${CMAKE_SOURCE_DIR}/cmake/templates/AUv3-Framework-Info.plist.in")
+  set(FRAMEWORK_PLIST_IN "${MPLUG_SOURCE_DIR}/cmake/templates/AUv3-Framework-Info.plist.in")
   set(FRAMEWORK_PLIST_OUT "${CMAKE_CURRENT_BINARY_DIR}/${target_name}Framework-Info.plist")
   configure_file("${FRAMEWORK_PLIST_IN}" "${FRAMEWORK_PLIST_OUT}" @ONLY)
 
-  set(EXTENSION_PLIST_IN "${CMAKE_SOURCE_DIR}/cmake/templates/AUv3-Extension-Info.plist.in")
+  set(EXTENSION_PLIST_IN "${MPLUG_SOURCE_DIR}/cmake/templates/AUv3-Extension-Info.plist.in")
   set(EXTENSION_PLIST_OUT "${CMAKE_CURRENT_BINARY_DIR}/${target_name}Extension-Info.plist")
   configure_file("${EXTENSION_PLIST_IN}" "${EXTENSION_PLIST_OUT}" @ONLY)
 
@@ -217,8 +217,8 @@ MPLUG_AUV3(${AUV3_PLUGIN_CLASS}, ${AU_CLASS_NAME}, ${VC_CLASS_NAME})
   add_library(${FRAMEWORK_TARGET} SHARED
     ${AUV3_SOURCES}
     ${FRAMEWORK_ENTRY_FILE}
-    "${CMAKE_SOURCE_DIR}/src/formats/auv3/MPlugAUAudioUnit.mm"
-    "${CMAKE_SOURCE_DIR}/src/formats/auv3/MPlugAUViewController.mm"
+    "${MPLUG_SOURCE_DIR}/src/formats/auv3/MPlugAUAudioUnit.mm"
+    "${MPLUG_SOURCE_DIR}/src/formats/auv3/MPlugAUViewController.mm"
     ${UMBRELLA_HEADER}
   )
 
@@ -228,7 +228,7 @@ MPLUG_AUV3(${AUV3_PLUGIN_CLASS}, ${AU_CLASS_NAME}, ${VC_CLASS_NAME})
     OUTPUT_NAME "${FRAMEWORK_NAME}"
     MACOSX_FRAMEWORK_IDENTIFIER "${FRAMEWORK_IDENTIFIER}"
     MACOSX_FRAMEWORK_INFO_PLIST "${FRAMEWORK_PLIST_OUT}"
-    PUBLIC_HEADER "${UMBRELLA_HEADER};${CMAKE_SOURCE_DIR}/src/formats/auv3/MPlugAUAudioUnit.h;${CMAKE_SOURCE_DIR}/src/formats/auv3/MPlugAUViewController.h"
+    PUBLIC_HEADER "${UMBRELLA_HEADER};${MPLUG_SOURCE_DIR}/src/formats/auv3/MPlugAUAudioUnit.h;${MPLUG_SOURCE_DIR}/src/formats/auv3/MPlugAUViewController.h"
     XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "${FRAMEWORK_IDENTIFIER}"
     XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC "YES"
     XCODE_ATTRIBUTE_DEFINES_MODULE "YES"
@@ -276,9 +276,9 @@ MPLUG_AUV3(${AUV3_PLUGIN_CLASS}, ${AU_CLASS_NAME}, ${VC_CLASS_NAME})
   target_include_directories(${FRAMEWORK_TARGET}
     PRIVATE
       ${CMAKE_CURRENT_SOURCE_DIR}
-      ${CMAKE_SOURCE_DIR}/include
-      ${CMAKE_SOURCE_DIR}/src/formats/auv3
-      ${CMAKE_SOURCE_DIR}/modules/choc
+      ${MPLUG_SOURCE_DIR}/include
+      ${MPLUG_SOURCE_DIR}/src/formats/auv3
+      ${MPLUG_SOURCE_DIR}/modules/choc
   )
 
   target_compile_definitions(${FRAMEWORK_TARGET}
@@ -289,15 +289,15 @@ MPLUG_AUV3(${AUV3_PLUGIN_CLASS}, ${AU_CLASS_NAME}, ${VC_CLASS_NAME})
   # Add public headers as sources with MACOSX_PACKAGE_LOCATION to copy them to Headers/
   # This is the correct way to add headers to frameworks with Xcode generator
   set_source_files_properties(
-    "${CMAKE_SOURCE_DIR}/src/formats/auv3/MPlugAUAudioUnit.h"
-    "${CMAKE_SOURCE_DIR}/src/formats/auv3/MPlugAUViewController.h"
+    "${MPLUG_SOURCE_DIR}/src/formats/auv3/MPlugAUAudioUnit.h"
+    "${MPLUG_SOURCE_DIR}/src/formats/auv3/MPlugAUViewController.h"
     "${GENERATED_CLASSES_HEADER}"
     PROPERTIES
     MACOSX_PACKAGE_LOCATION Headers
   )
   target_sources(${FRAMEWORK_TARGET} PRIVATE
-    "${CMAKE_SOURCE_DIR}/src/formats/auv3/MPlugAUAudioUnit.h"
-    "${CMAKE_SOURCE_DIR}/src/formats/auv3/MPlugAUViewController.h"
+    "${MPLUG_SOURCE_DIR}/src/formats/auv3/MPlugAUAudioUnit.h"
+    "${MPLUG_SOURCE_DIR}/src/formats/auv3/MPlugAUViewController.h"
     "${GENERATED_CLASSES_HEADER}"
   )
 
@@ -381,7 +381,7 @@ MPLUG_AUV3(${AUV3_PLUGIN_CLASS}, ${AU_CLASS_NAME}, ${VC_CLASS_NAME})
   # Generate the configured Swift entry point
   set(APP_ENTRY_FILE "${CMAKE_CURRENT_BINARY_DIR}/${target_name}_AUv3HostApp.swift")
   configure_file(
-    "${CMAKE_SOURCE_DIR}/templates/auv3-host/AUv3Host/AUv3HostApp.swift.in"
+    "${MPLUG_SOURCE_DIR}/templates/auv3-host/AUv3Host/AUv3HostApp.swift.in"
     "${APP_ENTRY_FILE}"
     @ONLY
   )
@@ -389,19 +389,19 @@ MPLUG_AUV3(${AUV3_PLUGIN_CLASS}, ${AU_CLASS_NAME}, ${VC_CLASS_NAME})
   # Generate the configured SimplePlayEngine with AU class registration
   set(APP_PLAY_ENGINE_FILE "${CMAKE_CURRENT_BINARY_DIR}/${target_name}_SimplePlayEngine.swift")
   configure_file(
-    "${CMAKE_SOURCE_DIR}/templates/auv3-host/AUv3Host/Common/Audio/SimplePlayEngine.swift.in"
+    "${MPLUG_SOURCE_DIR}/templates/auv3-host/AUv3Host/Common/Audio/SimplePlayEngine.swift.in"
     "${APP_PLAY_ENGINE_FILE}"
     @ONLY
   )
 
   # Collect Swift source files from template (excluding .in templates and static SimplePlayEngine)
   file(GLOB APP_SWIFT_SOURCES
-    "${CMAKE_SOURCE_DIR}/templates/auv3-host/AUv3Host/*.swift"
-    "${CMAKE_SOURCE_DIR}/templates/auv3-host/AUv3Host/Model/*.swift"
-    "${CMAKE_SOURCE_DIR}/templates/auv3-host/AUv3Host/Common/*.swift"
-    "${CMAKE_SOURCE_DIR}/templates/auv3-host/AUv3Host/Common/MIDI/*.swift"
-    "${CMAKE_SOURCE_DIR}/templates/auv3-host/AUv3Host/Common/String/*.swift"
-    "${CMAKE_SOURCE_DIR}/templates/auv3-host/AUv3Host/Common/UI/*.swift"
+    "${MPLUG_SOURCE_DIR}/templates/auv3-host/AUv3Host/*.swift"
+    "${MPLUG_SOURCE_DIR}/templates/auv3-host/AUv3Host/Model/*.swift"
+    "${MPLUG_SOURCE_DIR}/templates/auv3-host/AUv3Host/Common/*.swift"
+    "${MPLUG_SOURCE_DIR}/templates/auv3-host/AUv3Host/Common/MIDI/*.swift"
+    "${MPLUG_SOURCE_DIR}/templates/auv3-host/AUv3Host/Common/String/*.swift"
+    "${MPLUG_SOURCE_DIR}/templates/auv3-host/AUv3Host/Common/UI/*.swift"
   )
   # Note: Common/Audio/*.swift is excluded - we use the generated SimplePlayEngine instead
 

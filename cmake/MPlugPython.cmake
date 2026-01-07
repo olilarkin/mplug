@@ -13,8 +13,8 @@ if(Python_FOUND AND Python_Development_FOUND)
   message(STATUS "Python include: ${Python_INCLUDE_DIRS}")
 
   # Check if nanobind is already available as a submodule
-  if(EXISTS "${CMAKE_SOURCE_DIR}/modules/nanobind/CMakeLists.txt")
-    add_subdirectory(${CMAKE_SOURCE_DIR}/modules/nanobind EXCLUDE_FROM_ALL)
+  if(EXISTS "${MPLUG_SOURCE_DIR}/modules/nanobind/CMakeLists.txt")
+    add_subdirectory(${MPLUG_SOURCE_DIR}/modules/nanobind EXCLUDE_FROM_ALL)
     set(NANOBIND_FOUND TRUE)
   else()
     # Fetch nanobind from GitHub
@@ -113,8 +113,8 @@ MPLUG_PYTHON_MODULE(${PYTHON_MODULE_NAME}, ${PYTHON_PLUGIN_CLASS})
   target_include_directories(${target_name}
     PRIVATE
       ${CMAKE_CURRENT_SOURCE_DIR}
-      ${CMAKE_SOURCE_DIR}/include
-      ${CMAKE_SOURCE_DIR}/src/formats/python
+      ${MPLUG_SOURCE_DIR}/include
+      ${MPLUG_SOURCE_DIR}/src/formats/python
   )
 
   # Link dependencies
@@ -208,8 +208,8 @@ MPLUG_PYTHON_MODULE_NAMED(${PYTHON_MODULE_NAME}, ${PYTHON_PLUGIN_CLASS}, ${PYTHO
   target_include_directories(${target_name}
     PRIVATE
       ${CMAKE_CURRENT_SOURCE_DIR}
-      ${CMAKE_SOURCE_DIR}/include
-      ${CMAKE_SOURCE_DIR}/src/formats/python
+      ${MPLUG_SOURCE_DIR}/include
+      ${MPLUG_SOURCE_DIR}/src/formats/python
   )
 
   # Link dependencies

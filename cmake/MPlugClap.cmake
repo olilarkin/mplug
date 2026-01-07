@@ -82,7 +82,7 @@ MPLUG_CLAP(${CLAP_PLUGIN_CLASS})
 
     set(INFO_PLIST_IN "${CMAKE_CURRENT_SOURCE_DIR}/resources/Clap-Info.plist.in")
     if(NOT EXISTS "${INFO_PLIST_IN}")
-      set(INFO_PLIST_IN "${CMAKE_SOURCE_DIR}/cmake/templates/Clap-Info.plist.in")
+      set(INFO_PLIST_IN "${MPLUG_SOURCE_DIR}/cmake/templates/Clap-Info.plist.in")
     endif()
 
     if(EXISTS "${INFO_PLIST_IN}")
@@ -107,7 +107,7 @@ MPLUG_CLAP(${CLAP_PLUGIN_CLASS})
     endif()
 
     # Add plugin icon to bundle
-    set(PLUGIN_ICON_FILE "${CMAKE_SOURCE_DIR}/cmake/templates/icons/mac.icns")
+    set(PLUGIN_ICON_FILE "${MPLUG_SOURCE_DIR}/cmake/templates/icons/mac.icns")
     if(EXISTS "${PLUGIN_ICON_FILE}")
       set_source_files_properties("${PLUGIN_ICON_FILE}" PROPERTIES
         MACOSX_PACKAGE_LOCATION "Resources"
@@ -133,10 +133,10 @@ MPLUG_CLAP(${CLAP_PLUGIN_CLASS})
   target_include_directories(${target_name}
     PRIVATE
       ${CMAKE_CURRENT_SOURCE_DIR}
-      ${CMAKE_SOURCE_DIR}/include
-      ${CMAKE_SOURCE_DIR}/src/formats/clap
-      ${CMAKE_SOURCE_DIR}/modules/clap/include
-      ${CMAKE_SOURCE_DIR}/modules/clap-helpers/include
+      ${MPLUG_SOURCE_DIR}/include
+      ${MPLUG_SOURCE_DIR}/src/formats/clap
+      ${MPLUG_SOURCE_DIR}/modules/clap/include
+      ${MPLUG_SOURCE_DIR}/modules/clap-helpers/include
   )
 
   # Define metadata as preprocessor macros

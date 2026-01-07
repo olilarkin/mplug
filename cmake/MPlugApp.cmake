@@ -203,8 +203,8 @@ int main(int argc, const char* argv[])
   target_include_directories(${target_name}
     PRIVATE
       ${CMAKE_CURRENT_SOURCE_DIR}
-      ${CMAKE_SOURCE_DIR}/include
-      ${CMAKE_SOURCE_DIR}/src/formats/app
+      ${MPLUG_SOURCE_DIR}/include
+      ${MPLUG_SOURCE_DIR}/src/formats/app
   )
 
   # Link CHOC and libremidi
@@ -233,7 +233,7 @@ int main(int argc, const char* argv[])
 
     set(INFO_PLIST_IN "${CMAKE_CURRENT_SOURCE_DIR}/resources/App-Info.plist.in")
     if(NOT EXISTS "${INFO_PLIST_IN}")
-      set(INFO_PLIST_IN "${CMAKE_SOURCE_DIR}/cmake/templates/App-Info.plist.in")
+      set(INFO_PLIST_IN "${MPLUG_SOURCE_DIR}/cmake/templates/App-Info.plist.in")
     endif()
 
     if(EXISTS "${INFO_PLIST_IN}")
@@ -245,7 +245,7 @@ int main(int argc, const char* argv[])
     endif()
 
     # Add app icon to bundle
-    set(APP_ICON_FILE "${CMAKE_SOURCE_DIR}/cmake/templates/icons/mac.icns")
+    set(APP_ICON_FILE "${MPLUG_SOURCE_DIR}/cmake/templates/icons/mac.icns")
     if(EXISTS "${APP_ICON_FILE}")
       set_source_files_properties("${APP_ICON_FILE}" PROPERTIES
         MACOSX_PACKAGE_LOCATION "Resources"
@@ -258,7 +258,7 @@ int main(int argc, const char* argv[])
 
     # Add screenshot capture support
     target_sources(${target_name} PRIVATE
-      ${CMAKE_SOURCE_DIR}/src/formats/app/mplug_app_capture_mac.mm
+      ${MPLUG_SOURCE_DIR}/src/formats/app/mplug_app_capture_mac.mm
     )
 
     # Link macOS frameworks for audio/MIDI/GUI/capture

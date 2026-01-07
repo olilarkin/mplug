@@ -21,7 +21,7 @@ endif()
 #------------------------------------------------------------------------------
 # VST3 Validator (always built)
 #------------------------------------------------------------------------------
-set(VST3_SDK_DIR "${CMAKE_SOURCE_DIR}/modules/vst3sdk")
+set(VST3_SDK_DIR "${MPLUG_SOURCE_DIR}/modules/vst3sdk")
 
 if(NOT EXISTS "${VST3_SDK_DIR}/pluginterfaces")
   message(WARNING "[MPlug] VST3 SDK not found. Run 'git submodule update --init --recursive'")
@@ -171,7 +171,7 @@ endif()
 #------------------------------------------------------------------------------
 # CLAP Validator (requires Rust toolchain)
 #------------------------------------------------------------------------------
-set(CLAP_VALIDATOR_DIR "${CMAKE_SOURCE_DIR}/modules/clap-validator")
+set(CLAP_VALIDATOR_DIR "${MPLUG_SOURCE_DIR}/modules/clap-validator")
 
 if(NOT EXISTS "${CLAP_VALIDATOR_DIR}/Cargo.toml")
   message(STATUS "[MPlug] CLAP validator: skipped (submodule not found)")

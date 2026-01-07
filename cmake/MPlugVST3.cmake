@@ -4,7 +4,7 @@
 include(MPlugDeploy)
 
 # Define VST3 SDK paths
-set(VST3_SDK_DIR "${CMAKE_SOURCE_DIR}/modules/vst3sdk")
+set(VST3_SDK_DIR "${MPLUG_SOURCE_DIR}/modules/vst3sdk")
 
 # Check if VST3 SDK exists
 if(NOT EXISTS "${VST3_SDK_DIR}/pluginterfaces")
@@ -170,7 +170,7 @@ MPLUG_VST3(
 
     set(INFO_PLIST_IN "${CMAKE_CURRENT_SOURCE_DIR}/resources/VST3-Info.plist.in")
     if(NOT EXISTS "${INFO_PLIST_IN}")
-      set(INFO_PLIST_IN "${CMAKE_SOURCE_DIR}/cmake/templates/VST3-Info.plist.in")
+      set(INFO_PLIST_IN "${MPLUG_SOURCE_DIR}/cmake/templates/VST3-Info.plist.in")
     endif()
 
     if(EXISTS "${INFO_PLIST_IN}")
@@ -195,7 +195,7 @@ MPLUG_VST3(
     endif()
 
     # Add plugin icon to bundle
-    set(PLUGIN_ICON_FILE "${CMAKE_SOURCE_DIR}/cmake/templates/icons/mac.icns")
+    set(PLUGIN_ICON_FILE "${MPLUG_SOURCE_DIR}/cmake/templates/icons/mac.icns")
     if(EXISTS "${PLUGIN_ICON_FILE}")
       set_source_files_properties("${PLUGIN_ICON_FILE}" PROPERTIES
         MACOSX_PACKAGE_LOCATION "Resources"
@@ -282,8 +282,8 @@ MPLUG_VST3(
   target_include_directories(${target_name}
     PRIVATE
       ${CMAKE_CURRENT_SOURCE_DIR}
-      ${CMAKE_SOURCE_DIR}/include
-      ${CMAKE_SOURCE_DIR}/src/formats/vst3
+      ${MPLUG_SOURCE_DIR}/include
+      ${MPLUG_SOURCE_DIR}/src/formats/vst3
   )
 
   target_compile_definitions(${target_name} PRIVATE MPLUG_BUILDING_VST3=1)

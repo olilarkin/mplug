@@ -70,7 +70,7 @@ function(mplug_add_audiounit target_name)
 
   set(INFO_PLIST_IN "${CMAKE_CURRENT_SOURCE_DIR}/resources/AudioUnit-Info.plist.in")
   if(NOT EXISTS "${INFO_PLIST_IN}")
-    set(INFO_PLIST_IN "${CMAKE_SOURCE_DIR}/cmake/templates/AudioUnit-Info.plist.in")
+    set(INFO_PLIST_IN "${MPLUG_SOURCE_DIR}/cmake/templates/AudioUnit-Info.plist.in")
   endif()
 
   set(INFO_PLIST_OUT "${CMAKE_CURRENT_BINARY_DIR}/${target_name}-Info.plist")
@@ -113,8 +113,8 @@ MPLUG_AUDIOUNIT(${AU_PLUGIN_CLASS}, ${AU_FACTORY_NAME})
   target_include_directories(${target_name}
     PRIVATE
       ${CMAKE_CURRENT_SOURCE_DIR}
-      ${CMAKE_SOURCE_DIR}/include
-      ${CMAKE_SOURCE_DIR}/src/formats/audiounit
+      ${MPLUG_SOURCE_DIR}/include
+      ${MPLUG_SOURCE_DIR}/src/formats/audiounit
   )
 
   target_compile_definitions(${target_name}
@@ -136,7 +136,7 @@ MPLUG_AUDIOUNIT(${AU_PLUGIN_CLASS}, ${AU_FACTORY_NAME})
   endif()
 
   # Add plugin icon to bundle
-  set(PLUGIN_ICON_FILE "${CMAKE_SOURCE_DIR}/cmake/templates/icons/mac.icns")
+  set(PLUGIN_ICON_FILE "${MPLUG_SOURCE_DIR}/cmake/templates/icons/mac.icns")
   if(EXISTS "${PLUGIN_ICON_FILE}")
     set_source_files_properties("${PLUGIN_ICON_FILE}" PROPERTIES
       MACOSX_PACKAGE_LOCATION "Resources"
