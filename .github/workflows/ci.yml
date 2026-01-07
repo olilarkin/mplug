@@ -1,20 +1,98 @@
 name: CI
 
-# Disabled - manual trigger only
+# Manual trigger only - uncomment push/pull_request to enable automatic CI
 on:
   workflow_dispatch:
-  # Uncomment to enable automatic CI:
-  # push:
-  #   branches: [main]
-  # pull_request:
-  #   branches: [main]
+    inputs:
+      # Platform selection
+      build_macos:
+        description: 'Build macOS'
+        type: boolean
+        default: true
+      build_macos_xcode:
+        description: 'Build macOS with Xcode generator'
+        type: boolean
+        default: true
+      build_ios:
+        description: 'Build iOS'
+        type: boolean
+        default: true
+      build_visionos:
+        description: 'Build visionOS'
+        type: boolean
+        default: true
+      build_windows:
+        description: 'Build Windows'
+        type: boolean
+        default: true
+      build_windows_vs:
+        description: 'Build Windows with Visual Studio generator'
+        type: boolean
+        default: true
+      build_linux:
+        description: 'Build Linux'
+        type: boolean
+        default: true
+      build_wasm:
+        description: 'Build WebAssembly'
+        type: boolean
+        default: true
+
+      # Build configuration
+      build_type:
+        description: 'Build type'
+        type: choice
+        default: 'release'
+        options:
+          - debug
+          - release
+          - all
+
+      # Sanitizer builds (macOS/Linux only)
+      build_sanitizers:
+        description: 'Build with sanitizers (asan, tsan, rtsan)'
+        type: boolean
+        default: false
+
+      # Examples selection
+      examples:
+        description: 'Examples to build (comma-separated or "all")'
+        type: string
+        default: 'all'
+
+      # Testing and validation
+      run_tests:
+        description: 'Run tests'
+        type: boolean
+        default: true
+      build_validators:
+        description: 'Build and run validators'
+        type: boolean
+        default: false
+
+env:
+  # Default build type for push/PR builds
+  DEFAULT_BUILD_TYPE: release
+  # List of all available examples
+  ALL_EXAMPLES: 'gain,synth,mono_stereo,sidechain,surround,drums,midi_arp,multichannel_gain'
 
 jobs:
-  macos:
-    name: macOS
-    runs-on: macos-latest
+  # =============================================================================
+  # macOS with Ninja
+  # =============================================================================
+  macos-ninja:
+    name: macOS (Ninja)
+    runs-on: macos-15
+    if: github.event_name != 'workflow_dispatch' || inputs.build_macos
+
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: ${{ github.event_name == 'workflow_dispatch' && (inputs.build_type == 'all' && fromJSON('["debug", "release"]') || fromJSON(format('["{0}"]', inputs.build_type))) || fromJSON('["release"]') }}
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
         with:
           submodules: recursive
 
@@ -24,22 +102,85 @@ jobs:
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@v1
         with:
-          key: macos
+          key: macos-ninja-${{ matrix.build_type }}
+          max-size: 500M
 
       - name: Configure
-        run: cmake --preset release
+        run: cmake --preset ${{ matrix.build_type }}
 
       - name: Build
-        run: cmake --build --preset release
+        run: cmake --build --preset ${{ matrix.build_type }}
 
       - name: Test
-        run: ctest --preset release
+        if: (github.event_name != 'workflow_dispatch' || inputs.run_tests)
+        run: ctest --preset ${{ matrix.build_type }}
 
-  ios:
-    name: iOS
-    runs-on: macos-latest
+  # =============================================================================
+  # macOS with Xcode (for AUv3)
+  # =============================================================================
+  macos-xcode:
+    name: macOS (Xcode)
+    runs-on: macos-15
+    if: github.event_name != 'workflow_dispatch' || inputs.build_macos_xcode
+
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: ${{ github.event_name == 'workflow_dispatch' && (inputs.build_type == 'all' && fromJSON('["Debug", "Release"]') || fromJSON(format('["{0}"]', inputs.build_type == 'debug' && 'Debug' || 'Release'))) || fromJSON('["Release"]') }}
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: macos-xcode-${{ matrix.build_type }}
+          max-size: 500M
+
+      - name: Configure with Xcode generator
+        run: |
+          cmake -G Xcode -B build-xcode \
+            -DMPLUG_BUILD_AUV3=ON \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build for macOS
+        run: |
+          xcodebuild -project build-xcode/mplug.xcodeproj \
+            -scheme ALL_BUILD \
+            -configuration ${{ matrix.build_type }} \
+            -destination 'generic/platform=macOS' \
+            build
+
+      - name: Test
+        if: (github.event_name != 'workflow_dispatch' || inputs.run_tests) && matrix.build_type == 'Debug'
+        run: |
+          xcodebuild -project build-xcode/mplug.xcodeproj \
+            -scheme mplug_tests \
+            -configuration ${{ matrix.build_type }} \
+            test
+
+  # =============================================================================
+  # macOS Sanitizers
+  # =============================================================================
+  macos-sanitizers:
+    name: macOS Sanitizers (${{ matrix.sanitizer }})
+    runs-on: macos-15
+    if: github.event_name == 'workflow_dispatch' && inputs.build_sanitizers
+
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [asan, tsan]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
         with:
           submodules: recursive
 
@@ -49,26 +190,158 @@ jobs:
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@v1
         with:
-          key: ios
+          key: macos-${{ matrix.sanitizer }}
+          max-size: 500M
 
       - name: Configure
+        run: cmake --preset ${{ matrix.sanitizer }}
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.sanitizer }}
+
+      - name: Test
+        run: ctest --preset ${{ matrix.sanitizer }}
+
+  # =============================================================================
+  # macOS Real-Time Sanitizer (requires Clang 20+)
+  # =============================================================================
+  macos-rtsan:
+    name: macOS Real-Time Sanitizer
+    runs-on: macos-15
+    if: github.event_name == 'workflow_dispatch' && inputs.build_sanitizers
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          brew install ninja ccache llvm@20
+          echo "$(brew --prefix llvm@20)/bin" >> $GITHUB_PATH
+
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: macos-rtsan
+          max-size: 500M
+
+      - name: Configure
+        run: |
+          export CC=$(brew --prefix llvm@20)/bin/clang
+          export CXX=$(brew --prefix llvm@20)/bin/clang++
+          cmake --preset rtsan
+
+      - name: Build
+        run: cmake --build --preset rtsan
+
+      - name: Test
+        run: ctest --preset rtsan
+
+  # =============================================================================
+  # iOS
+  # =============================================================================
+  ios:
+    name: iOS
+    runs-on: macos-15
+    if: github.event_name != 'workflow_dispatch' || inputs.build_ios
+
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: ${{ github.event_name == 'workflow_dispatch' && (inputs.build_type == 'all' && fromJSON('["Debug", "Release"]') || fromJSON(format('["{0}"]', inputs.build_type == 'debug' && 'Debug' || 'Release'))) || fromJSON('["Release"]') }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: brew install ninja ccache
+
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: ios-${{ matrix.build_type }}
+          max-size: 500M
+
+      - name: Configure for iOS (Ninja)
         run: |
           cmake -B build/ios -G Ninja \
             -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
             -DMPLUG_BUILD_TESTS=OFF \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
 
       - name: Build
         run: cmake --build build/ios
 
+  # =============================================================================
+  # iOS with Xcode (for AUv3)
+  # =============================================================================
+  ios-xcode:
+    name: iOS (Xcode + AUv3)
+    runs-on: macos-15
+    if: github.event_name == 'workflow_dispatch' && inputs.build_ios && inputs.build_macos_xcode
+
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: ${{ inputs.build_type == 'all' && fromJSON('["Debug", "Release"]') || fromJSON(format('["{0}"]', inputs.build_type == 'debug' && 'Debug' || 'Release')) }}
+        destination: ['generic/platform=iOS', 'generic/platform=iOS Simulator']
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: ios-xcode-${{ matrix.build_type }}-${{ contains(matrix.destination, 'Simulator') && 'sim' || 'device' }}
+          max-size: 500M
+
+      - name: Configure with Xcode generator
+        run: |
+          cmake -G Xcode -B build-xcode-ios \
+            -DMPLUG_BUILD_AUV3=ON \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build AUv3 targets
+        run: |
+          xcodebuild -project build-xcode-ios/mplug.xcodeproj \
+            -scheme ALL_BUILD \
+            -configuration ${{ matrix.build_type }} \
+            -destination '${{ matrix.destination }}' \
+            build
+
+  # =============================================================================
+  # visionOS
+  # =============================================================================
   visionos:
     name: visionOS
-    runs-on: macos-latest
+    runs-on: macos-15
+    if: github.event_name != 'workflow_dispatch' || inputs.build_visionos
+
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: ${{ github.event_name == 'workflow_dispatch' && (inputs.build_type == 'all' && fromJSON('["Debug", "Release"]') || fromJSON(format('["{0}"]', inputs.build_type == 'debug' && 'Debug' || 'Release'))) || fromJSON('["Release"]') }}
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
         with:
           submodules: recursive
 
@@ -78,26 +351,40 @@ jobs:
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@v1
         with:
-          key: visionos
+          key: visionos-${{ matrix.build_type }}
+          max-size: 500M
 
-      - name: Configure
+      - name: Configure for visionOS
         run: |
           cmake -B build/visionos -G Ninja \
             -DCMAKE_SYSTEM_NAME=visionOS \
             -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
             -DMPLUG_BUILD_TESTS=OFF \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
 
       - name: Build
         run: cmake --build build/visionos
 
-  windows:
-    name: Windows
+  # =============================================================================
+  # Windows with Ninja
+  # =============================================================================
+  windows-ninja:
+    name: Windows (Ninja)
     runs-on: windows-latest
+    if: github.event_name != 'workflow_dispatch' || inputs.build_windows
+
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: ${{ github.event_name == 'workflow_dispatch' && (inputs.build_type == 'all' && fromJSON('["Debug", "Release"]') || fromJSON(format('["{0}"]', inputs.build_type == 'debug' && 'Debug' || 'Release'))) || fromJSON('["Release"]') }}
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
         with:
           submodules: recursive
 
@@ -107,30 +394,82 @@ jobs:
       - name: Install Ninja
         run: choco install ninja
 
-      - name: Setup ccache
+      - name: Setup sccache
         uses: hendrikmuhs/ccache-action@v1
         with:
-          key: windows
+          key: windows-ninja-${{ matrix.build_type }}
+          max-size: 500M
           variant: sccache
 
       - name: Configure
         run: |
-          cmake -B build/release -G Ninja `
-            -DCMAKE_BUILD_TYPE=Release `
+          cmake -B build/ninja -G Ninja `
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} `
             -DCMAKE_C_COMPILER_LAUNCHER=sccache `
             -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
 
       - name: Build
-        run: cmake --build build/release
+        run: cmake --build build/ninja
 
       - name: Test
-        run: ctest --test-dir build/release --output-on-failure
+        if: (github.event_name != 'workflow_dispatch' || inputs.run_tests)
+        run: ctest --test-dir build/ninja --output-on-failure
 
-  linux:
-    name: Linux
-    runs-on: ubuntu-latest
+  # =============================================================================
+  # Windows with Visual Studio generator
+  # =============================================================================
+  windows-vs:
+    name: Windows (VS 2022 - ${{ matrix.arch }})
+    runs-on: windows-latest
+    if: github.event_name != 'workflow_dispatch' || inputs.build_windows_vs
+
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, Win32]
+        build_type: ${{ github.event_name == 'workflow_dispatch' && (inputs.build_type == 'all' && fromJSON('["Debug", "Release"]') || fromJSON(format('["{0}"]', inputs.build_type == 'debug' && 'Debug' || 'Release'))) || fromJSON('["Release"]') }}
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup sccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: windows-vs-${{ matrix.arch }}-${{ matrix.build_type }}
+          max-size: 500M
+          variant: sccache
+
+      - name: Configure
+        run: |
+          cmake -B build/vs -G "Visual Studio 17 2022" -A ${{ matrix.arch }} `
+            -DMPLUG_BUILD_VALIDATORS=ON
+
+      - name: Build
+        run: cmake --build build/vs --config ${{ matrix.build_type }}
+
+      - name: Test
+        if: (github.event_name != 'workflow_dispatch' || inputs.run_tests) && matrix.arch == 'x64'
+        run: ctest --test-dir build/vs --build-config ${{ matrix.build_type }} --output-on-failure
+
+  # =============================================================================
+  # Linux
+  # =============================================================================
+  linux:
+    name: Linux (Ninja)
+    runs-on: ubuntu-24.04
+    if: github.event_name != 'workflow_dispatch' || inputs.build_linux
+
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: ${{ github.event_name == 'workflow_dispatch' && (inputs.build_type == 'all' && fromJSON('["debug", "release"]') || fromJSON(format('["{0}"]', inputs.build_type))) || fromJSON('["release"]') }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
         with:
           submodules: recursive
 
@@ -142,22 +481,118 @@ jobs:
       - name: Setup ccache
         uses: hendrikmuhs/ccache-action@v1
         with:
-          key: linux
+          key: linux-${{ matrix.build_type }}
+          max-size: 500M
 
       - name: Configure
-        run: cmake --preset release
+        run: cmake --preset ${{ matrix.build_type }}
 
       - name: Build
-        run: cmake --build --preset release
+        run: cmake --build --preset ${{ matrix.build_type }}
 
       - name: Test
-        run: ctest --preset release
+        if: (github.event_name != 'workflow_dispatch' || inputs.run_tests)
+        run: ctest --preset ${{ matrix.build_type }}
 
-  wasm:
-    name: WebAssembly
-    runs-on: ubuntu-latest
+  # =============================================================================
+  # Linux Sanitizers
+  # =============================================================================
+  linux-sanitizers:
+    name: Linux Sanitizers (${{ matrix.sanitizer }})
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'workflow_dispatch' && inputs.build_sanitizers
+
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [asan, tsan]
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache libasound2-dev
+
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: linux-${{ matrix.sanitizer }}
+          max-size: 500M
+
+      - name: Configure
+        run: cmake --preset ${{ matrix.sanitizer }}
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.sanitizer }}
+
+      - name: Test
+        run: ctest --preset ${{ matrix.sanitizer }}
+
+  # =============================================================================
+  # Linux with Make generator
+  # =============================================================================
+  linux-make:
+    name: Linux (Unix Makefiles)
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'workflow_dispatch' && inputs.build_linux
+
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: ${{ inputs.build_type == 'all' && fromJSON('["Debug", "Release"]') || fromJSON(format('["{0}"]', inputs.build_type == 'debug' && 'Debug' || 'Release')) }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ccache libasound2-dev
+
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: linux-make-${{ matrix.build_type }}
+          max-size: 500M
+
+      - name: Configure
+        run: |
+          cmake -B build/make -G "Unix Makefiles" \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build
+        run: cmake --build build/make -- -j$(nproc)
+
+      - name: Test
+        if: inputs.run_tests
+        run: ctest --test-dir build/make --output-on-failure
+
+  # =============================================================================
+  # WebAssembly
+  # =============================================================================
+  wasm:
+    name: WebAssembly (WCLAP)
+    runs-on: ubuntu-24.04
+    if: github.event_name != 'workflow_dispatch' || inputs.build_wasm
+
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: ${{ github.event_name == 'workflow_dispatch' && (inputs.build_type == 'all' && fromJSON('["Debug", "Release"]') || fromJSON(format('["{0}"]', inputs.build_type == 'debug' && 'Debug' || 'Release'))) || fromJSON('["Release"]') }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
         with:
           submodules: recursive
 
@@ -165,6 +600,7 @@ jobs:
         uses: mymindstorm/setup-emsdk@v14
         with:
           version: latest
+          actions-cache-folder: 'emsdk-cache'
 
       - name: Install Ninja
         run: sudo apt-get install -y ninja-build
@@ -172,8 +608,140 @@ jobs:
       - name: Configure
         run: |
           emcmake cmake -B build/wasm -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+            -DMPLUG_BUILD_WCLAP=ON \
             -DMPLUG_BUILD_TESTS=OFF
 
       - name: Build
         run: cmake --build build/wasm
+
+  # =============================================================================
+  # Plugin Validators
+  # =============================================================================
+  validators:
+    name: Plugin Validators
+    runs-on: ${{ matrix.os }}
+    if: github.event_name == 'workflow_dispatch' && inputs.build_validators
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04, windows-latest]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja ccache
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache libasound2-dev
+
+      - name: Setup MSVC (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install Ninja (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ninja
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('modules/clap-validator/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+
+      - name: Setup ccache/sccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: validators-${{ runner.os }}
+          max-size: 500M
+          variant: ${{ runner.os == 'Windows' && 'sccache' || 'ccache' }}
+
+      - name: Configure (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          cmake -B build/release -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DMPLUG_BUILD_VALIDATORS=ON \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          cmake -B build/release -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DMPLUG_BUILD_VALIDATORS=ON `
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache `
+            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+
+      - name: Build
+        run: cmake --build build/release
+
+      - name: Run VST3 Validator on MPlugGain
+        if: runner.os != 'Linux'  # VST3 validator needs GUI on Linux
+        run: |
+          if [ "$RUNNER_OS" == "macOS" ]; then
+            ./build/release/tools/vstvalidator ./build/release/examples/gain/VST3/MPlugGain.vst3
+          elif [ "$RUNNER_OS" == "Windows" ]; then
+            ./build/release/tools/vstvalidator.exe ./build/release/examples/gain/VST3/MPlugGain.vst3
+          fi
+        shell: bash
+
+      - name: Run CLAP Validator on MPlugGain
+        run: |
+          if [ "$RUNNER_OS" == "macOS" ]; then
+            ./build/release/tools/clap-validator validate ./build/release/examples/gain/CLAP/MPlugGain.clap
+          elif [ "$RUNNER_OS" == "Linux" ]; then
+            ./build/release/tools/clap-validator validate ./build/release/examples/gain/CLAP/MPlugGain.clap
+          elif [ "$RUNNER_OS" == "Windows" ]; then
+            ./build/release/tools/clap-validator.exe validate ./build/release/examples/gain/CLAP/MPlugGain.clap
+          fi
+        shell: bash
+
+  # =============================================================================
+  # Summary job for required checks
+  # =============================================================================
+  ci-success:
+    name: CI Success
+    needs:
+      - macos-ninja
+      - macos-xcode
+      - ios
+      - visionos
+      - windows-ninja
+      - windows-vs
+      - linux
+      - wasm
+    runs-on: ubuntu-latest
+    if: always()
+
+    steps:
+      - name: Check all jobs passed
+        run: |
+          results='${{ toJSON(needs.*.result) }}'
+          echo "Job results: $results"
+
+          # Check if any job failed (skip those that were skipped due to conditions)
+          if echo "$results" | jq -e 'map(select(. != "skipped")) | any(. == "failure")' > /dev/null; then
+            echo "One or more jobs failed!"
+            exit 1
+          fi
+
+          echo "All jobs passed or were skipped!"
