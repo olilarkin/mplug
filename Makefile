@@ -1,5 +1,8 @@
 # MPlug Makefile - Convenience wrapper for CMake presets
 
+# Load .env file if it exists (for TEAM_ID etc)
+-include .env
+
 # Detect OS for platform-specific commands
 ifeq ($(OS),Windows_NT)
     OPEN_CMD = start ""
@@ -90,6 +93,44 @@ wclap-release:
 	emcmake cmake -B build/wclap-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DMPLUG_BUILD_WCLAP=ON -DMPLUG_BUILD_EXAMPLES=ON -DMPLUG_BUILD_TESTS=OFF
 	cmake --build build/wclap-release
 
+# AUv3 builds (requires Xcode generator, macOS only)
+.PHONY: auv3 auv3-ios auv3-deploy auv3-configure
+
+AUV3_SCHEMES = MPlugGainAUv3App MPlugSynthAUv3App MPlugMonoToStereoAUv3App \
+               MPlugSidechainCompressorAUv3App MPlugSurroundReverbAUv3App \
+               MPlugDrumMachineAUv3App MPlugMidiArpeggiatorAUv3App MPlugMultiChannelGainAUv3App
+
+auv3-configure:
+	cmake -G Xcode -B build-xcode -DMPLUG_BUILD_AUV3=ON $(if $(TEAM_ID),-DMPLUG_AUV3_TEAM_ID=$(TEAM_ID),)
+
+auv3: auv3-configure
+	@if [ -z "$(TEAM_ID)" ]; then echo "Error: TEAM_ID required for AUv3 builds. Use: make auv3 TEAM_ID=YOUR_TEAM_ID"; exit 1; fi
+	@for scheme in $(AUV3_SCHEMES); do \
+		echo "=== Building $$scheme for macOS ==="; \
+		xcodebuild -project build-xcode/mplug.xcodeproj -scheme $$scheme \
+			-destination 'generic/platform=macOS' -configuration Debug build || exit 1; \
+	done
+
+auv3-ios: auv3-configure
+	@if [ -z "$(TEAM_ID)" ]; then echo "Error: TEAM_ID required for AUv3 builds. Use: make auv3-ios TEAM_ID=YOUR_TEAM_ID"; exit 1; fi
+	@for scheme in $(AUV3_SCHEMES); do \
+		echo "=== Building $$scheme for iOS ==="; \
+		xcodebuild -project build-xcode/mplug.xcodeproj -scheme $$scheme \
+			-destination 'generic/platform=iOS' -configuration Debug build || exit 1; \
+	done
+
+# Deploy to iOS device (requires ios-deploy: brew install ios-deploy)
+# Usage: make auv3-deploy APP=MPlugGain
+auv3-deploy: auv3-configure
+	@if [ -z "$(TEAM_ID)" ]; then echo "Error: TEAM_ID required. Set in .env or use: make auv3-deploy APP=MPlugGain TEAM_ID=XXX"; exit 1; fi
+	@if [ -z "$(APP)" ]; then echo "Error: APP required. Use: make auv3-deploy APP=MPlugGain"; exit 1; fi
+	@if ! command -v ios-deploy >/dev/null 2>&1; then echo "Error: ios-deploy not found. Install with: brew install ios-deploy"; exit 1; fi
+	@echo "=== Building $(APP)AUv3App for iOS ==="
+	@xcodebuild -project build-xcode/mplug.xcodeproj -scheme $(APP)AUv3App \
+		-destination 'generic/platform=iOS' -configuration Debug build || exit 1
+	@echo "=== Deploying $(APP) AUv3.app to device ==="
+	@ios-deploy --bundle "build-xcode/out/Debug-iphoneos/$(APP) AUv3.app" --debug
+
 # Test targets
 .PHONY: test test-debug test-release test-asan test-tsan test-rtsan
 
@@ -111,7 +152,7 @@ test-rtsan: rtsan
 	ctest --preset rtsan
 
 # Clean targets
-.PHONY: clean clean-debug clean-release clean-sanitizers clean-web clean-wclap clean-all
+.PHONY: clean clean-debug clean-release clean-sanitizers clean-web clean-wclap clean-auv3 clean-all
 
 clean: clean-debug
 
@@ -130,8 +171,11 @@ clean-web:
 clean-wclap:
 	rm -rf build/wclap-debug build/wclap-release
 
+clean-auv3:
+	rm -rf build-xcode
+
 clean-all:
-	rm -rf build
+	rm -rf build build-xcode
 
 # Help
 .PHONY: help
@@ -162,6 +206,12 @@ help:
 	@echo "    make wclap-debug    - WCLAP (WebAssembly CLAP) debug"
 	@echo "    make wclap-release  - WCLAP (WebAssembly CLAP) release"
 	@echo ""
+	@echo "  AUv3 builds (macOS only, requires Xcode):"
+	@echo "    make auv3              - Build all AUv3 examples for macOS"
+	@echo "    make auv3-ios          - Build all AUv3 examples for iOS"
+	@echo "    make auv3-deploy APP=X - Build and deploy to iOS device"
+	@echo "    TEAM_ID=XXX            - Set via .env file or command line"
+	@echo ""
 	@echo "  Test targets:"
 	@echo "    make test           - Run tests (debug)"
 	@echo "    make test-release   - Run tests (release)"
@@ -175,4 +225,5 @@ help:
 	@echo "    make clean-sanitizers - Clean sanitizer builds"
 	@echo "    make clean-web      - Clean web builds"
 	@echo "    make clean-wclap    - Clean WCLAP builds"
+	@echo "    make clean-auv3     - Clean AUv3 builds"
 	@echo "    make clean-all      - Clean everything"
