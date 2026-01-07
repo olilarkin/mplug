@@ -251,22 +251,6 @@ public:
     mPlugin.process(inputView, outputView);
   }
 
-  // Convenience method to create output array with correct shape
-  static nb::ndarray<nb::numpy, float> createOutputBuffer(std::size_t frames)
-  {
-    const auto channels = static_cast<std::size_t>(mplug::totalOutputChannels<PluginType>());
-    std::size_t shape[2] = {channels, frames};
-    return nb::ndarray<nb::numpy, float>(shape, 2);
-  }
-
-  // Convenience method to create input array with correct shape
-  static nb::ndarray<nb::numpy, float> createInputBuffer(std::size_t frames)
-  {
-    const auto channels = static_cast<std::size_t>(mplug::totalInputChannels<PluginType>());
-    std::size_t shape[2] = {channels, frames};
-    return nb::ndarray<nb::numpy, float>(shape, 2);
-  }
-
   // Property accessors
   bool isPrepared() const { return mPrepared; }
 
