@@ -73,10 +73,13 @@ mplug_add_plugin(MPlugGain
   PLUGIN_HEADER src/mplug_gain.h
   PLUGIN_ID "com.mplug.gain"
   AU_SUBTYPE "gain"
+  AUV3_SUBTYPE "gai3"  # Optional: different subtype for AUv3 (defaults to AU_SUBTYPE)
   # ... other options
 )
 # Creates: MPlugGainAUv3Framework, MPlugGainAUv3Extension, MPlugGainAUv3App
 ```
+
+> **Tip**: Use a different `AUV3_SUBTYPE` during development to test AUv2 and AUv3 independently on macOS. The system uses the subtype as part of the unique identifier, so identical subtypes will conflict.
 
 ### Direct mplug_add_auv3()
 
@@ -229,6 +232,10 @@ This occurs when CMake adds macOS-only frameworks. Ensure the project was genera
 2. Wait a few seconds for registration
 3. Check `auval -a` to verify registration
 4. Try killing `AudioComponentRegistrar`: `killall -9 AudioComponentRegistrar`
+
+### Subtype conflicts
+
+Before choosing an `AU_SUBTYPE`, scan the system with `auval -a` to avoid conflicts with existing plugins (e.g., "dist" conflicts with Apple's built-in AUDistortion). Use unique 4-character codes.
 
 ### Code signing errors on device
 

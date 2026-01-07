@@ -39,6 +39,8 @@ include(MPlugVST3)
 #   VERSION          - Plugin version (default: "1.0.0")
 #   VENDOR           - Vendor name (default: "MPlug")
 #   AU_SUBTYPE       - AudioUnit 4-char subtype code (required for AU)
+#   AUV3_SUBTYPE     - AudioUnit v3 4-char subtype code (default: same as AU_SUBTYPE)
+#                      Use a different value to test AUv2 and AUv3 independently on macOS
 #   AU_TYPE          - AudioUnit type: "aufx" (effect), "aumu" (instrument), "aumi" (MIDI) (default: "aufx")
 #   AU_FACTORY       - AudioUnit factory name (default: ${PLUGIN_CLASS}AUFactory)
 #   AU_MANUFACTURER  - AudioUnit manufacturer code (default: "MPlg")
@@ -54,7 +56,7 @@ include(MPlugVST3)
 function(mplug_add_plugin name_prefix)
   cmake_parse_arguments(PLUG
     ""
-    "PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;VERSION;VENDOR;AU_SUBTYPE;AU_TYPE;AU_FACTORY;AU_MANUFACTURER;CLAP_DESCRIPTION;VST3_CATEGORY;APP_NAME;PYTHON_MODULE"
+    "PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;VERSION;VENDOR;AU_SUBTYPE;AUV3_SUBTYPE;AU_TYPE;AU_FACTORY;AU_MANUFACTURER;CLAP_DESCRIPTION;VST3_CATEGORY;APP_NAME;PYTHON_MODULE"
     "SOURCES;CLAP_FEATURES;EDITOR_SOURCES;LINK_LIBRARIES"
     ${ARGN}
   )
@@ -91,6 +93,10 @@ function(mplug_add_plugin name_prefix)
 
   if(NOT PLUG_AU_TYPE)
     set(PLUG_AU_TYPE "aufx")
+  endif()
+
+  if(NOT PLUG_AUV3_SUBTYPE)
+    set(PLUG_AUV3_SUBTYPE "${PLUG_AU_SUBTYPE}")
   endif()
 
   if(NOT PLUG_AU_FACTORY)
@@ -153,7 +159,7 @@ function(mplug_add_plugin name_prefix)
       PLUGIN_HEADER ${PLUG_PLUGIN_HEADER}
       IDENTIFIER "${PLUG_PLUGIN_ID}"
       MANUFACTURER "${PLUG_AU_MANUFACTURER}"
-      SUBTYPE "${PLUG_AU_SUBTYPE}"
+      SUBTYPE "${PLUG_AUV3_SUBTYPE}"
       TYPE "${PLUG_AU_TYPE}"
       VERSION "${PLUG_VERSION}"
       DESCRIPTION "${PLUG_CLAP_DESCRIPTION}"

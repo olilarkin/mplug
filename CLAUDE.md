@@ -111,3 +111,7 @@ examples/
 ## Significant Learnings
 
 - **Greenfield project**: No backward compatibility required. Don't add compatibility layers, detection traits, or fallback code. Just implement the clean API and update all existing code to use it.
+
+- **AudioUnit subtype IDs**: Before choosing an AU_SUBTYPE for a new plugin, scan the system with `auval -a` to avoid conflicts with existing plugins (e.g., "dist" conflicts with Apple's built-in AUDistortion). Use unique 4-character codes.
+
+- **AUv2 vs AUv3 testing on macOS**: During development, consider using different AU_SUBTYPE values for AUv2 and AUv3 builds so both can be registered and tested independently on macOS. The system uses the subtype as part of the unique identifier, so identical subtypes will conflict.
