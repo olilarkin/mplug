@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>@MPLUG_WAM_NAME@ - WAM Demo</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+      max-width: 800px;
+      margin: 0 auto;
+      padding: 20px;
+      background: #1a1a2e;
+      color: #eee;
+    }
+    h1 {
+      color: #fff;
+      margin-bottom: 0.5em;
+    }
+    .subtitle {
+      color: #888;
+      margin-bottom: 2em;
+    }
+    .card {
+      background: #16213e;
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+    button {
+      background: #0f4c75;
+      color: white;
+      border: none;
+      padding: 12px 24px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 16px;
+      margin-right: 10px;
+      margin-bottom: 10px;
+    }
+    button:hover {
+      background: #3282b8;
+    }
+    button:disabled {
+      background: #444;
+      cursor: not-allowed;
+    }
+    button.active {
+      background: #3282b8;
+    }
+    .parameter {
+      margin-bottom: 15px;
+    }
+    .parameter label {
+      display: block;
+      margin-bottom: 5px;
+      color: #bbb;
+    }
+    .parameter input[type="range"] {
+      width: 100%;
+      height: 8px;
+      border-radius: 4px;
+      background: #0f4c75;
+      appearance: none;
+      outline: none;
+    }
+    .parameter input[type="range"]::-webkit-slider-thumb {
+      appearance: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #3282b8;
+      cursor: pointer;
+    }
+    .parameter .value {
+      color: #888;
+      font-size: 14px;
+      margin-top: 5px;
+    }
+    #status {
+      padding: 10px;
+      border-radius: 6px;
+      margin-bottom: 20px;
+    }
+    #status.loading {
+      background: #333;
+      color: #888;
+    }
+    #status.ready {
+      background: #1b4332;
+      color: #95d5b2;
+    }
+    #status.error {
+      background: #4a1010;
+      color: #ff6b6b;
+    }
+    .file-input {
+      margin-bottom: 15px;
+    }
+    .file-input input {
+      display: none;
+    }
+    .file-input label {
+      display: inline-block;
+      background: #0f4c75;
+      color: white;
+      padding: 12px 24px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .file-input label:hover {
+      background: #3282b8;
+    }
+  </style>
+</head>
+<body>
+  <h1>@MPLUG_WAM_NAME@</h1>
+  <p class="subtitle">Web Audio Module Demo</p>
+
+  <div id="status" class="loading">Loading...</div>
+
+  <div class="card">
+    <h3>Audio Source</h3>
+    <div class="file-input">
+      <input type="file" id="audioFile" accept="audio/*">
+      <label for="audioFile">Choose Audio File</label>
+      <span id="fileName"></span>
+    </div>
+    <button id="playBtn" disabled>Play</button>
+    <button id="stopBtn" disabled>Stop</button>
+    <button id="bypassBtn" disabled>Bypass: Off</button>
+  </div>
+
+  <div class="card">
+    <h3>Parameters</h3>
+    <div id="parameters"></div>
+  </div>
+
+  <script type="module">
+    import @MPLUG_WAM_CLASS_NAME@, { descriptor, parameterInfo } from './index.js';
+
+    let audioContext = null;
+    let wam = null;
+    let sourceNode = null;
+    let audioBuffer = null;
+    let isPlaying = false;
+    let isBypassed = false;
+    let gainNode = null;
+
+    const statusEl = document.getElementById('status');
+    const playBtn = document.getElementById('playBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const bypassBtn = document.getElementById('bypassBtn');
+    const parametersEl = document.getElementById('parameters');
+    const fileNameEl = document.getElementById('fileName');
+
+    async function init() {
+      try {
+        statusEl.textContent = 'Initializing audio context...';
+        audioContext = new AudioContext();
+
+        statusEl.textContent = 'Loading WAM plugin...';
+        wam = new @MPLUG_WAM_CLASS_NAME@(audioContext);
+        await wam.initialize();
+
+        // Create gain node for bypass
+        gainNode = audioContext.createGain();
+
+        // Build parameter UI
+        buildParameterUI();
+
+        statusEl.className = 'ready';
+        statusEl.textContent = `${descriptor.name} v${descriptor.version} ready`;
+
+        playBtn.disabled = false;
+        bypassBtn.disabled = false;
+      } catch (error) {
+        statusEl.className = 'error';
+        statusEl.textContent = `Error: ${error.message}`;
+        console.error(error);
+      }
+    }
+
+    function buildParameterUI() {
+      parametersEl.innerHTML = '';
+
+      for (let i = 0; i < parameterInfo.length; i++) {
+        const param = parameterInfo[i];
+        const div = document.createElement('div');
+        div.className = 'parameter';
+
+        const label = document.createElement('label');
+        label.textContent = param.name;
+        div.appendChild(label);
+
+        const input = document.createElement('input');
+        input.type = 'range';
+        input.min = param.minValue;
+        input.max = param.maxValue;
+        input.step = (param.maxValue - param.minValue) / 1000;
+        input.value = param.defaultValue;
+        input.dataset.index = i;
+
+        const valueEl = document.createElement('div');
+        valueEl.className = 'value';
+        valueEl.textContent = formatValue(param.defaultValue, param);
+
+        input.addEventListener('input', (e) => {
+          const value = parseFloat(e.target.value);
+          wam.setParameterValue(i, value);
+          valueEl.textContent = formatValue(value, param);
+        });
+
+        div.appendChild(input);
+        div.appendChild(valueEl);
+        parametersEl.appendChild(div);
+      }
+    }
+
+    function formatValue(value, param) {
+      // Simple formatting based on value range
+      if (param.name.toLowerCase().includes('gain') || param.name.toLowerCase().includes('db')) {
+        return `${value.toFixed(1)} dB`;
+      }
+      if (param.name.toLowerCase().includes('freq') || param.name.toLowerCase().includes('hz')) {
+        return value >= 1000 ? `${(value / 1000).toFixed(2)} kHz` : `${value.toFixed(1)} Hz`;
+      }
+      if (param.name.toLowerCase().includes('time') || param.name.toLowerCase().includes('ms')) {
+        return `${value.toFixed(1)} ms`;
+      }
+      return value.toFixed(2);
+    }
+
+    document.getElementById('audioFile').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      fileNameEl.textContent = file.name;
+
+      try {
+        const arrayBuffer = await file.arrayBuffer();
+        audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
+        statusEl.textContent = `Loaded: ${file.name}`;
+      } catch (error) {
+        statusEl.className = 'error';
+        statusEl.textContent = `Error loading audio: ${error.message}`;
+      }
+    });
+
+    playBtn.addEventListener('click', async () => {
+      if (!audioContext || !wam) return;
+
+      // Resume audio context if suspended
+      if (audioContext.state === 'suspended') {
+        await audioContext.resume();
+      }
+
+      // Stop any existing playback
+      if (sourceNode) {
+        sourceNode.stop();
+        sourceNode.disconnect();
+      }
+
+      if (audioBuffer) {
+        // Play loaded file
+        sourceNode = audioContext.createBufferSource();
+        sourceNode.buffer = audioBuffer;
+        sourceNode.loop = true;
+      } else {
+        // Create oscillator as default source
+        sourceNode = audioContext.createOscillator();
+        sourceNode.frequency.value = 440;
+        sourceNode.type = 'sawtooth';
+      }
+
+      // Connect: source -> WAM -> destination
+      if (isBypassed) {
+        sourceNode.connect(audioContext.destination);
+      } else {
+        sourceNode.connect(wam.audioNode);
+        wam.connect(audioContext.destination);
+      }
+
+      sourceNode.start();
+      isPlaying = true;
+      playBtn.classList.add('active');
+      stopBtn.disabled = false;
+    });
+
+    stopBtn.addEventListener('click', () => {
+      if (sourceNode) {
+        sourceNode.stop();
+        sourceNode.disconnect();
+        sourceNode = null;
+      }
+      isPlaying = false;
+      playBtn.classList.remove('active');
+      stopBtn.disabled = true;
+    });
+
+    bypassBtn.addEventListener('click', () => {
+      isBypassed = !isBypassed;
+      bypassBtn.textContent = `Bypass: ${isBypassed ? 'On' : 'Off'}`;
+      bypassBtn.classList.toggle('active', isBypassed);
+
+      // Reconnect audio chain
+      if (isPlaying && sourceNode) {
+        sourceNode.disconnect();
+        wam.disconnect();
+
+        if (isBypassed) {
+          sourceNode.connect(audioContext.destination);
+        } else {
+          sourceNode.connect(wam.audioNode);
+          wam.connect(audioContext.destination);
+        }
+      }
+    });
+
+    // Initialize on page load
+    init();
+  </script>
+</body>
+</html>

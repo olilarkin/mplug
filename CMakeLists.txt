@@ -47,6 +47,7 @@ option(MPLUG_BUILD_BENCHMARKS "Build benchmarks" OFF)
 option(MPLUG_BUILD_EXAMPLES "Build examples" ON)
 option(MPLUG_BUILD_WCLAP "Build WCLAP (WebAssembly) plugins" OFF)
 option(MPLUG_BUILD_WCLAP_HOST "Build WCLAP host example (requires Wasmtime)" OFF)
+option(MPLUG_BUILD_WAM "Build WAM (Web Audio Modules) plugins" OFF)
 option(MPLUG_BUILD_AUV3 "Build AudioUnit v3 app extensions (requires Xcode generator)" OFF)
 
 # WCLAP requires Emscripten
@@ -55,6 +56,14 @@ if(MPLUG_BUILD_WCLAP)
     message(FATAL_ERROR "MPLUG_BUILD_WCLAP requires Emscripten. Use: emcmake cmake -DMPLUG_BUILD_WCLAP=ON ...")
   endif()
   include(MPlugWClap)
+endif()
+
+# WAM requires Emscripten
+if(MPLUG_BUILD_WAM)
+  if(NOT EMSCRIPTEN)
+    message(FATAL_ERROR "MPLUG_BUILD_WAM requires Emscripten. Use: emcmake cmake -DMPLUG_BUILD_WAM=ON ...")
+  endif()
+  include(MPlugWam)
 endif()
 
 # Dependencies (skip if already provided by consumer via FetchContent)

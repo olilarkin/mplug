@@ -18,3 +18,21 @@ if(NOT EMSCRIPTEN)
       src/mplug_synth.cpp
   )
 endif()
+
+# MPlugSynth WAM (Web Audio Modules)
+if(MPLUG_BUILD_WAM)
+  include(MPlugWam)
+
+  mplug_add_wam(MPlugSynthWam
+    PLUGIN_CLASS MPlugSynth
+    PLUGIN_HEADER src/mplug_synth.h
+    PLUGIN_ID "com.mplug.synth"
+    VENDOR "MPlug"
+    VERSION "1.0.0"
+    DESCRIPTION "A simple synthesizer instrument"
+    KEYWORDS "instrument" "synthesizer"
+    SOURCES
+      src/mplug_synth.h
+      src/mplug_synth.cpp
+  )
+endif()
