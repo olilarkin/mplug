@@ -89,6 +89,9 @@ std::string generateAutoUI()
       margin: 0;
       padding: 24px;
       min-height: 100vh;
+      -webkit-user-select: none;
+      user-select: none;
+      cursor: default;
     }
     h1 {
       font-size: 20px;
