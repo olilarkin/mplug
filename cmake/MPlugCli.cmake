@@ -1,7 +1,37 @@
 # MPlugCli.cmake
 # CMake module for creating CLI tool targets
 
+# Check Linux dependencies once at include time (CLI uses CHOC message loop which requires GTK)
+if(NOT APPLE AND NOT WIN32)
+  if(NOT DEFINED MPLUG_CLI_LINUX_DEPS_CHECKED)
+    set(MPLUG_CLI_LINUX_DEPS_CHECKED TRUE CACHE INTERNAL "")
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+      pkg_check_modules(_MPLUG_CLI_GTK3 QUIET gtk+-3.0)
+      if(_MPLUG_CLI_GTK3_FOUND)
+        set(MPLUG_CLI_AVAILABLE TRUE CACHE INTERNAL "")
+      else()
+        set(MPLUG_CLI_AVAILABLE FALSE CACHE INTERNAL "")
+        message(STATUS "CLI targets disabled: gtk+-3.0 not found (required for CHOC message loop)")
+      endif()
+    else()
+      set(MPLUG_CLI_AVAILABLE FALSE CACHE INTERNAL "")
+      message(STATUS "CLI targets disabled: pkg-config not found")
+    endif()
+  endif()
+else()
+  if(NOT DEFINED MPLUG_CLI_AVAILABLE)
+    set(MPLUG_CLI_AVAILABLE TRUE CACHE INTERNAL "")
+  endif()
+endif()
+
 function(mplug_add_cli target_name)
+  # Skip if dependencies not available (Linux without GTK)
+  if(NOT MPLUG_CLI_AVAILABLE)
+    message(STATUS "Skipping ${target_name} (CLI dependencies not available)")
+    return()
+  endif()
+
   cmake_parse_arguments(CLI
     ""
     "PLUGIN_CLASS;PLUGIN_HEADER"
@@ -90,8 +120,16 @@ MPLUG_CLI(${CLI_PLUGIN_CLASS})
     )
 
   else()
-    # Linux - ALSA for audio
+    # Linux - ALSA for audio, GTK for CHOC message loop
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(GTK3 REQUIRED gtk+-3.0)
+
+    target_include_directories(${target_name} PRIVATE
+      ${GTK3_INCLUDE_DIRS}
+    )
+
     target_link_libraries(${target_name} PRIVATE
+      ${GTK3_LIBRARIES}
       pthread
       asound
     )
