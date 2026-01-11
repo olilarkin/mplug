@@ -7,9 +7,10 @@ add_subdirectory(drums)
 add_subdirectory(midi_arp)
 add_subdirectory(multichannel_gain)
 
-# Faust DSP example (requires Faust, opt-in)
+# Faust DSP examples (requires Faust, opt-in)
 if(MPLUG_ENABLE_FAUST)
   add_subdirectory(faust_effect)
+  add_subdirectory(faust_synth)
 endif()
 
 # WCLAP host example (requires Wasmtime, opt-in)

@@ -213,17 +213,20 @@ endfunction()
 #   MODE           - DEVELOPMENT (interpreter) or PRODUCTION (compiled) (default: DEVELOPMENT)
 #   MAX_PARAMETERS - Maximum parameter count (default: 64)
 #   LIBRARY_PATHS  - Additional Faust library paths
+#   AU_TYPE        - AudioUnit type: "aufx" (effect), "aumu" (instrument), "aumi" (MIDI) (default: "aufx")
 #   CLAP_DESCRIPTION - Plugin description for CLAP
 #   CLAP_FEATURES  - List of CLAP features
 #   VST3_CATEGORY  - VST3 category string
 #   APP_NAME       - Standalone app name
 #   VENDOR         - Vendor name
 #   VERSION        - Plugin version
+#   INPUT_CHANNELS - Number of input channels (default: 2, use 0 for instruments)
+#   OUTPUT_CHANNELS - Number of output channels (default: 2)
 #
 function(mplug_add_faust_plugin target_name)
   cmake_parse_arguments(FAUST
     ""
-    "DSP_FILE;PLUGIN_ID;AU_SUBTYPE;AUV3_SUBTYPE;MODE;MAX_PARAMETERS;CLAP_DESCRIPTION;VST3_CATEGORY;APP_NAME;VENDOR;VERSION"
+    "DSP_FILE;PLUGIN_ID;AU_SUBTYPE;AUV3_SUBTYPE;AU_TYPE;MODE;MAX_PARAMETERS;CLAP_DESCRIPTION;VST3_CATEGORY;APP_NAME;VENDOR;VERSION;INPUT_CHANNELS;OUTPUT_CHANNELS"
     "LIBRARY_PATHS;CLAP_FEATURES"
     ${ARGN}
   )
@@ -274,6 +277,19 @@ function(mplug_add_faust_plugin target_name)
     set(FAUST_AUV3_SUBTYPE "${FAUST_AU_SUBTYPE}")
   endif()
 
+  if(NOT FAUST_AU_TYPE)
+    set(FAUST_AU_TYPE "aufx")
+  endif()
+
+  # Use DEFINED to handle 0 correctly (0 is valid but falsy in CMake)
+  if(NOT DEFINED FAUST_INPUT_CHANNELS OR "${FAUST_INPUT_CHANNELS}" STREQUAL "")
+    set(FAUST_INPUT_CHANNELS 2)
+  endif()
+
+  if(NOT DEFINED FAUST_OUTPUT_CHANNELS OR "${FAUST_OUTPUT_CHANNELS}" STREQUAL "")
+    set(FAUST_OUTPUT_CHANNELS 2)
+  endif()
+
   # Add default Faust library path
   if(FAUST_LIBRARY_PATH)
     list(APPEND FAUST_LIBRARY_PATHS "${FAUST_LIBRARY_PATH}")
@@ -296,6 +312,7 @@ function(mplug_add_faust_plugin target_name)
       PLUGIN_ID "${FAUST_PLUGIN_ID}"
       AU_SUBTYPE "${FAUST_AU_SUBTYPE}"
       AUV3_SUBTYPE "${FAUST_AUV3_SUBTYPE}"
+      AU_TYPE "${FAUST_AU_TYPE}"
       VERSION "${FAUST_VERSION}"
       VENDOR "${FAUST_VENDOR}"
       CLAP_DESCRIPTION "${FAUST_CLAP_DESCRIPTION}"
@@ -303,6 +320,8 @@ function(mplug_add_faust_plugin target_name)
       VST3_CATEGORY "${FAUST_VST3_CATEGORY}"
       APP_NAME "${FAUST_APP_NAME}"
       LIBRARY_PATHS ${FAUST_LIBRARY_PATHS}
+      INPUT_CHANNELS ${FAUST_INPUT_CHANNELS}
+      OUTPUT_CHANNELS ${FAUST_OUTPUT_CHANNELS}
     )
   else()
     _mplug_faust_development_mode(${target_name}
@@ -310,6 +329,7 @@ function(mplug_add_faust_plugin target_name)
       PLUGIN_ID "${FAUST_PLUGIN_ID}"
       AU_SUBTYPE "${FAUST_AU_SUBTYPE}"
       AUV3_SUBTYPE "${FAUST_AUV3_SUBTYPE}"
+      AU_TYPE "${FAUST_AU_TYPE}"
       MAX_PARAMETERS ${FAUST_MAX_PARAMETERS}
       VERSION "${FAUST_VERSION}"
       VENDOR "${FAUST_VENDOR}"
@@ -318,6 +338,8 @@ function(mplug_add_faust_plugin target_name)
       VST3_CATEGORY "${FAUST_VST3_CATEGORY}"
       APP_NAME "${FAUST_APP_NAME}"
       LIBRARY_PATHS ${FAUST_LIBRARY_PATHS}
+      INPUT_CHANNELS ${FAUST_INPUT_CHANNELS}
+      OUTPUT_CHANNELS ${FAUST_OUTPUT_CHANNELS}
     )
   endif()
 endfunction()
@@ -326,7 +348,7 @@ endfunction()
 function(_mplug_faust_development_mode target_name)
   cmake_parse_arguments(DEV
     ""
-    "DSP_FILE;PLUGIN_ID;AU_SUBTYPE;AUV3_SUBTYPE;MAX_PARAMETERS;VERSION;VENDOR;CLAP_DESCRIPTION;VST3_CATEGORY;APP_NAME"
+    "DSP_FILE;PLUGIN_ID;AU_SUBTYPE;AUV3_SUBTYPE;AU_TYPE;MAX_PARAMETERS;VERSION;VENDOR;CLAP_DESCRIPTION;VST3_CATEGORY;APP_NAME;INPUT_CHANNELS;OUTPUT_CHANNELS"
     "CLAP_FEATURES;LIBRARY_PATHS"
     ${ARGN}
   )
@@ -347,6 +369,25 @@ function(_mplug_faust_development_mode target_name)
     string(APPEND LIBRARY_PATHS_CPP "\"${lib_path}\", ")
   endforeach()
 
+  # Determine if this is an instrument (needs MIDI, no audio input)
+  set(IS_INSTRUMENT FALSE)
+  if(DEV_AU_TYPE STREQUAL "aumu")
+    set(IS_INSTRUMENT TRUE)
+  endif()
+
+  # Generate the instrument-specific members
+  if(IS_INSTRUMENT)
+    set(INSTRUMENT_MEMBERS "\
+  static constexpr bool processesMidi() { return true; }
+  static constexpr std::size_t inputBusCount() { return 0; }
+  static constexpr std::size_t outputBusCount() { return 1; }
+  static constexpr mplug::BusInfo inputBusInfo(std::size_t) { return {}; }
+  static constexpr mplug::BusInfo outputBusInfo(std::size_t) { return {\"Output\", ${DEV_OUTPUT_CHANNELS}}; }
+")
+  else()
+    set(INSTRUMENT_MEMBERS "")
+  endif()
+
   file(WRITE "${WRAPPER_HEADER}" "\
 #pragma once
 
@@ -354,7 +395,7 @@ function(_mplug_faust_development_mode target_name)
 #include <mplug/mplug_plugin.h>
 #include \"mplug_faust_plugin_impl.h\"
 
-class ${target_name} : public mplug::faust::FaustPlugin<${DEV_MAX_PARAMETERS}>
+class ${target_name} : public mplug::faust::FaustPlugin<${DEV_MAX_PARAMETERS}, ${DEV_INPUT_CHANNELS}, ${DEV_OUTPUT_CHANNELS}>
 {
 public:
   ${target_name}()
@@ -363,7 +404,7 @@ public:
   }
 
   static constexpr std::string_view name() { return \"${DEV_APP_NAME}\"; }
-};
+${INSTRUMENT_MEMBERS}};
 
 static_assert(mplug::Plugin<${target_name}>, \"${target_name} must satisfy the Plugin concept\");
 ")
@@ -375,6 +416,7 @@ static_assert(mplug::Plugin<${target_name}>, \"${target_name} must satisfy the P
     PLUGIN_ID "${DEV_PLUGIN_ID}"
     AU_SUBTYPE "${DEV_AU_SUBTYPE}"
     AUV3_SUBTYPE "${DEV_AUV3_SUBTYPE}"
+    AU_TYPE "${DEV_AU_TYPE}"
     VERSION "${DEV_VERSION}"
     VENDOR "${DEV_VENDOR}"
     CLAP_DESCRIPTION "${DEV_CLAP_DESCRIPTION}"
@@ -403,7 +445,7 @@ endfunction()
 function(_mplug_faust_production_mode target_name)
   cmake_parse_arguments(PROD
     ""
-    "DSP_FILE;PLUGIN_ID;AU_SUBTYPE;AUV3_SUBTYPE;VERSION;VENDOR;CLAP_DESCRIPTION;VST3_CATEGORY;APP_NAME"
+    "DSP_FILE;PLUGIN_ID;AU_SUBTYPE;AUV3_SUBTYPE;AU_TYPE;VERSION;VENDOR;CLAP_DESCRIPTION;VST3_CATEGORY;APP_NAME;INPUT_CHANNELS;OUTPUT_CHANNELS"
     "CLAP_FEATURES;LIBRARY_PATHS"
     ${ARGN}
   )
@@ -448,6 +490,7 @@ function(_mplug_faust_production_mode target_name)
     PLUGIN_ID "${PROD_PLUGIN_ID}"
     AU_SUBTYPE "${PROD_AU_SUBTYPE}"
     AUV3_SUBTYPE "${PROD_AUV3_SUBTYPE}"
+    AU_TYPE "${PROD_AU_TYPE}"
     VERSION "${PROD_VERSION}"
     VENDOR "${PROD_VENDOR}"
     CLAP_DESCRIPTION "${PROD_CLAP_DESCRIPTION}"
