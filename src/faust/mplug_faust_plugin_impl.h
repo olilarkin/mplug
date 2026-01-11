@@ -476,7 +476,7 @@ const std::string& FaustPlugin<MaxParameters, InputChannels, OutputChannels>::ge
 template<std::size_t MaxParameters, std::size_t InputChannels, std::size_t OutputChannels>
 std::string FaustPlugin<MaxParameters, InputChannels, OutputChannels>::generateWebViewHTML() const
 {
-  return generateFaustWebViewHTML(sParameterMappings.data(), mImpl->activeParameterCount, mImpl->dspName);
+  return generateFaustWebViewHTML(sParameterMappings.data(), mImpl->activeParameterCount, mImpl->dspName, mImpl->lastError);
 }
 
 template<std::size_t MaxParameters, std::size_t InputChannels, std::size_t OutputChannels>

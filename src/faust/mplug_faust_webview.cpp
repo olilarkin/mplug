@@ -12,7 +12,8 @@
 namespace mplug::faust
 {
 
-std::string generateFaustWebViewHTML(const ParameterMapping* mappings, std::size_t count, std::string_view pluginName)
+std::string generateFaustWebViewHTML(const ParameterMapping* mappings, std::size_t count, std::string_view pluginName,
+                                      std::string_view errorMessage)
 {
   std::ostringstream html;
 
@@ -165,11 +166,58 @@ std::string generateFaustWebViewHTML(const ParameterMapping* mappings, std::size
     .button-param.active {
       background-color: var(--accent-color);
     }
+
+    .error-container {
+      background-color: #3a2020;
+      border: 1px solid #8b4040;
+      border-radius: 8px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+
+    .error-title {
+      color: #ff6b6b;
+      font-weight: 600;
+      margin-bottom: 8px;
+      font-size: 14px;
+    }
+
+    .error-message {
+      font-family: monospace;
+      font-size: 12px;
+      color: #e0a0a0;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .no-params {
+      color: var(--text-secondary);
+      text-align: center;
+      padding: 40px;
+    }
   </style>
 </head>
 <body>
   <h1>)" << pluginName << R"(</h1>
 )";
+
+  // Show error message if DSP failed to compile
+  if (!errorMessage.empty())
+  {
+    html << R"(  <div class="error-container">
+    <div class="error-title">DSP Compilation Error</div>
+    <div class="error-message">)" << errorMessage << R"(</div>
+  </div>
+)";
+  }
+  else if (count == 0)
+  {
+    html << R"(  <div class="no-params">
+    <p>No parameters available.</p>
+    <p style="font-size: 12px; margin-top: 8px;">The DSP file may not have loaded correctly.</p>
+  </div>
+)";
+  }
 
   // Generate parameter controls grouped by section
   for (const auto& [group, indices] : groupedParams)

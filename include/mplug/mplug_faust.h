@@ -188,6 +188,7 @@ private:
 };
 
 // Utility to generate WebView HTML from parameter mappings
-std::string generateFaustWebViewHTML(const ParameterMapping* mappings, std::size_t count, std::string_view pluginName);
+std::string generateFaustWebViewHTML(const ParameterMapping* mappings, std::size_t count, std::string_view pluginName,
+                                      std::string_view errorMessage = {});
 
 } // namespace mplug::faust
