@@ -3,8 +3,12 @@
 #include "mplug_faust_interpreter.h"
 
 #include <faust/dsp/interpreter-dsp.h>
+#include <faust/gui/GUI.h>
 
 #include <algorithm>
+
+// Provide definition for GUI::fGuiList static member required by poly-dsp.h
+std::list<GUI*> GUI::fGuiList;
 
 namespace mplug::faust
 {

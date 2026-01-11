@@ -174,8 +174,15 @@ protected:
       static_cast<choc::buffer::ChannelCount>(actualOutputChannels),
       static_cast<choc::buffer::FrameCount>(frameCount));
 
-    // Process audio
-    mPlugin.process(inputView, outputView);
+    // Process audio with MIDI events if plugin supports them
+    if constexpr (hasMidiProcess<PluginType>())
+    {
+      mPlugin.process(inputView, outputView, MidiEventsView{mMidiEvents});
+    }
+    else
+    {
+      mPlugin.process(inputView, outputView);
+    }
 
     return CLAP_PROCESS_CONTINUE;
   }
@@ -759,6 +766,8 @@ protected:
 private:
   void processInputEvents(const clap_input_events* events)
   {
+    mMidiEvents.clear();
+
     if (!events)
     {
       return;
@@ -789,7 +798,70 @@ private:
           }
           break;
         }
-        // Note events would be processed here for instruments/MIDI plugins
+        case CLAP_EVENT_NOTE_ON:
+        {
+          if constexpr (processesMidi<PluginType>())
+          {
+            const auto* event = reinterpret_cast<const clap_event_note*>(header);
+            // CLAP velocity is 0.0 to 1.0
+            mMidiEvents.push_back(MidiEvent::noteOn(
+                static_cast<uint8_t>(event->channel),
+                static_cast<uint8_t>(event->key),
+                static_cast<float>(event->velocity),
+                static_cast<int32_t>(header->time)));
+          }
+          break;
+        }
+        case CLAP_EVENT_NOTE_OFF:
+        {
+          if constexpr (processesMidi<PluginType>())
+          {
+            const auto* event = reinterpret_cast<const clap_event_note*>(header);
+            mMidiEvents.push_back(MidiEvent::noteOff(
+                static_cast<uint8_t>(event->channel),
+                static_cast<uint8_t>(event->key),
+                static_cast<float>(event->velocity),
+                static_cast<int32_t>(header->time)));
+          }
+          break;
+        }
+        case CLAP_EVENT_MIDI:
+        {
+          if constexpr (processesMidi<PluginType>())
+          {
+            const auto* event = reinterpret_cast<const clap_event_midi*>(header);
+            uint8_t status = event->data[0] & 0xF0;
+            uint8_t channel = event->data[0] & 0x0F;
+
+            if (status == 0x90 && event->data[2] > 0)  // Note On
+            {
+              mMidiEvents.push_back(MidiEvent::noteOn(
+                  channel, event->data[1], event->data[2] / 127.0f,
+                  static_cast<int32_t>(header->time)));
+            }
+            else if (status == 0x80 || (status == 0x90 && event->data[2] == 0))  // Note Off
+            {
+              mMidiEvents.push_back(MidiEvent::noteOff(
+                  channel, event->data[1], event->data[2] / 127.0f,
+                  static_cast<int32_t>(header->time)));
+            }
+            else if (status == 0xB0)  // Control Change
+            {
+              mMidiEvents.push_back(MidiEvent::controlChange(
+                  channel, event->data[1], event->data[2] / 127.0f,
+                  static_cast<int32_t>(header->time)));
+            }
+            else if (status == 0xE0)  // Pitch Bend
+            {
+              int pitchBend = (event->data[2] << 7) | event->data[1];
+              float normalized = (pitchBend - 8192) / 8192.0f;
+              mMidiEvents.push_back(MidiEvent::pitchBendEvent(
+                  channel, normalized,
+                  static_cast<int32_t>(header->time)));
+            }
+          }
+          break;
+        }
         default:
           break;
       }
@@ -876,6 +948,9 @@ private:
   uint32_t mMaxFrameCount = 1024;
   std::vector<const float*> mInputChannelPointers;
   std::vector<float*> mOutputChannelPointers;
+
+  // MIDI events for current block
+  std::vector<MidiEvent> mMidiEvents;
 
   // Active channel counts per bus (updated from host each process call)
   std::vector<int> mActiveInputChannels;

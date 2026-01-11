@@ -8,8 +8,10 @@
 #include <mplug/mplug_faust.h>
 
 #include "mplug_faust_interpreter.h"
+#include "mplug_faust_poly.h"
 #include "mplug_faust_ui.h"
 
+#include <choc/containers/choc_SingleReaderSingleWriterFIFO.h>
 #include <choc/gui/choc_WebView.h>
 #include <choc/platform/choc_FileWatcher.h>
 #include <faust/dsp/dsp.h>
@@ -35,12 +37,26 @@ void* createWebViewHelper(void* webViewHandle, int width, int height,
 void releaseWebViewHelper(void* helperHandle);
 #endif
 
+// MIDI event queue capacity for UI -> audio thread
+constexpr std::size_t kMidiEventQueueCapacity = 256;
+
+// Maximum block size for Faust poly-dsp processing (matches MIX_BUFFER_SIZE in poly-dsp.h)
+constexpr int kMaxFaustBlockSize = 4096;
+
 template<std::size_t MaxParameters, std::size_t InputChannels, std::size_t OutputChannels>
 struct FaustPlugin<MaxParameters, InputChannels, OutputChannels>::Impl
 {
   FaustInterpreter interpreter;
   std::unique_ptr<dsp> dspInstance;
   std::unique_ptr<choc::file::Watcher> fileWatcher;
+
+  // Polyphony support
+  std::unique_ptr<PolyDSPWrapper> polyDSP;
+  int voiceCount = 0;
+  bool isPolyphonic = false;
+
+  // MIDI event queue for UI -> audio thread
+  choc::fifo::SingleReaderSingleWriterFIFO<MidiEvent> midiEventQueue;
 
   // Parameter storage (atomic for thread-safe access)
   std::array<std::atomic<double>, MaxParameters> parameterValues;
@@ -86,6 +102,9 @@ struct FaustPlugin<MaxParameters, InputChannels, OutputChannels>::Impl
     // Initialize zones to nullptr
     zones.fill(nullptr);
     zoneStorage.fill(0.0f);
+
+    // Initialize MIDI event queue
+    midiEventQueue.reset(kMidiEventQueueCapacity);
   }
 };
 
@@ -142,7 +161,11 @@ void FaustPlugin<MaxParameters, InputChannels, OutputChannels>::prepare(double s
   mImpl->sampleRate = sampleRate;
   mImpl->maxBlockSize = maxBlockSize;
 
-  if (mImpl->dspInstance)
+  if (mImpl->isPolyphonic && mImpl->polyDSP)
+  {
+    mImpl->polyDSP->init(static_cast<int>(sampleRate));
+  }
+  else if (mImpl->dspInstance)
   {
     mImpl->dspInstance->init(static_cast<int>(sampleRate));
   }
@@ -155,7 +178,12 @@ void FaustPlugin<MaxParameters, InputChannels, OutputChannels>::prepare(double s
 template<std::size_t MaxParameters, std::size_t InputChannels, std::size_t OutputChannels>
 void FaustPlugin<MaxParameters, InputChannels, OutputChannels>::reset()
 {
-  if (mImpl->dspInstance)
+  if (mImpl->isPolyphonic && mImpl->polyDSP)
+  {
+    mImpl->polyDSP->instanceClear();
+    mImpl->polyDSP->allNotesOff(true);  // Hard reset all voices
+  }
+  else if (mImpl->dspInstance)
   {
     mImpl->dspInstance->instanceClear();
   }
@@ -164,7 +192,17 @@ void FaustPlugin<MaxParameters, InputChannels, OutputChannels>::reset()
 template<std::size_t MaxParameters, std::size_t InputChannels, std::size_t OutputChannels>
 void FaustPlugin<MaxParameters, InputChannels, OutputChannels>::process(AudioInputsView inputs, AudioOutputsView outputs) noexcept
 {
-  if (! mImpl->dspInstance)
+  // Process with empty MIDI events
+  process(inputs, outputs, MidiEventsView{});
+}
+
+template<std::size_t MaxParameters, std::size_t InputChannels, std::size_t OutputChannels>
+void FaustPlugin<MaxParameters, InputChannels, OutputChannels>::process(AudioInputsView inputs, AudioOutputsView outputs, MidiEventsView midiEvents) noexcept
+{
+  const bool hasPolyDSP = mImpl->isPolyphonic && mImpl->polyDSP;
+  const bool hasMonoDSP = mImpl->dspInstance != nullptr;
+
+  if (!hasPolyDSP && !hasMonoDSP)
   {
     // No DSP loaded - output silence
     outputs.clear();
@@ -196,8 +234,102 @@ void FaustPlugin<MaxParameters, InputChannels, OutputChannels>::process(AudioInp
     mImpl->outputPointers[ch] = outputs.getChannel(static_cast<choc::buffer::ChannelCount>(ch)).data.data;
   }
 
-  // Process audio
-  mImpl->dspInstance->compute(numFrames, mImpl->inputPointers.data(), mImpl->outputPointers.data());
+  if (hasPolyDSP)
+  {
+    // Process queued MIDI events from UI thread
+    MidiEvent queuedEvent;
+    while (mImpl->midiEventQueue.pop(queuedEvent))
+    {
+      switch (queuedEvent.type)
+      {
+        case MidiEvent::Type::NoteOn:
+          mImpl->polyDSP->keyOn(queuedEvent.note.channel, queuedEvent.note.note,
+                                floatToMidiVelocity(queuedEvent.note.velocity));
+          break;
+        case MidiEvent::Type::NoteOff:
+          mImpl->polyDSP->keyOff(queuedEvent.note.channel, queuedEvent.note.note,
+                                 floatToMidiVelocity(queuedEvent.note.velocity));
+          break;
+        case MidiEvent::Type::ControlChange:
+          mImpl->polyDSP->ctrlChange(queuedEvent.control.channel, queuedEvent.control.controller,
+                                     static_cast<int>(queuedEvent.control.value * 127.0f));
+          break;
+        case MidiEvent::Type::PitchBend:
+          mImpl->polyDSP->pitchWheel(queuedEvent.pitchBend.channel,
+                                     normalizedPitchBendToMidi(queuedEvent.pitchBend.value));
+          break;
+        case MidiEvent::Type::Aftertouch:
+          mImpl->polyDSP->keyPress(queuedEvent.aftertouch.channel, queuedEvent.aftertouch.note,
+                                   static_cast<int>(queuedEvent.aftertouch.pressure * 127.0f));
+          break;
+        case MidiEvent::Type::ChannelPressure:
+          mImpl->polyDSP->chanPress(queuedEvent.channelPressure.channel,
+                                    static_cast<int>(queuedEvent.channelPressure.pressure * 127.0f));
+          break;
+      }
+    }
+
+    // Process MIDI events from host
+    for (const auto& event : midiEvents)
+    {
+      switch (event.type)
+      {
+        case MidiEvent::Type::NoteOn:
+          mImpl->polyDSP->keyOn(event.note.channel, event.note.note,
+                                floatToMidiVelocity(event.note.velocity));
+          break;
+        case MidiEvent::Type::NoteOff:
+          mImpl->polyDSP->keyOff(event.note.channel, event.note.note,
+                                 floatToMidiVelocity(event.note.velocity));
+          break;
+        case MidiEvent::Type::ControlChange:
+          mImpl->polyDSP->ctrlChange(event.control.channel, event.control.controller,
+                                     static_cast<int>(event.control.value * 127.0f));
+          break;
+        case MidiEvent::Type::PitchBend:
+          mImpl->polyDSP->pitchWheel(event.pitchBend.channel,
+                                     normalizedPitchBendToMidi(event.pitchBend.value));
+          break;
+        case MidiEvent::Type::Aftertouch:
+          mImpl->polyDSP->keyPress(event.aftertouch.channel, event.aftertouch.note,
+                                   static_cast<int>(event.aftertouch.pressure * 127.0f));
+          break;
+        case MidiEvent::Type::ChannelPressure:
+          mImpl->polyDSP->chanPress(event.channelPressure.channel,
+                                    static_cast<int>(event.channelPressure.pressure * 127.0f));
+          break;
+      }
+    }
+
+    // Process audio with polyphonic DSP in chunks (Faust poly-dsp has MIX_BUFFER_SIZE limit)
+    int framesRemaining = numFrames;
+    int frameOffset = 0;
+
+    while (framesRemaining > 0)
+    {
+      const int chunkSize = std::min(framesRemaining, kMaxFaustBlockSize);
+
+      // Adjust pointers for this chunk
+      for (std::size_t ch = 0; ch < numInputChannels; ++ch)
+      {
+        mImpl->inputPointers[ch] = const_cast<float*>(inputs.getChannel(static_cast<choc::buffer::ChannelCount>(ch)).data.data) + frameOffset;
+      }
+      for (std::size_t ch = 0; ch < numOutputChannels; ++ch)
+      {
+        mImpl->outputPointers[ch] = outputs.getChannel(static_cast<choc::buffer::ChannelCount>(ch)).data.data + frameOffset;
+      }
+
+      mImpl->polyDSP->compute(chunkSize, mImpl->inputPointers.data(), mImpl->outputPointers.data());
+
+      frameOffset += chunkSize;
+      framesRemaining -= chunkSize;
+    }
+  }
+  else
+  {
+    // Process audio with monophonic DSP
+    mImpl->dspInstance->compute(numFrames, mImpl->inputPointers.data(), mImpl->outputPointers.data());
+  }
 }
 
 template<std::size_t MaxParameters, std::size_t InputChannels, std::size_t OutputChannels>
@@ -243,14 +375,10 @@ bool FaustPlugin<MaxParameters, InputChannels, OutputChannels>::loadDSP(const ch
     return false;
   }
 
-  // Initialize DSP
-  newDsp->init(static_cast<int>(mImpl->sampleRate));
+  // Extract metadata to check for polyphony
+  PolyMetaExtractor polyMeta;
+  newDsp->metadata(&polyMeta);
 
-  // Extract parameters
-  MPlugFaustUI ui;
-  newDsp->buildUserInterface(&ui);
-
-  // Extract metadata
   MPlugFaustMeta meta;
   newDsp->metadata(&meta);
   mImpl->dspName = meta.getName();
@@ -258,6 +386,39 @@ bool FaustPlugin<MaxParameters, InputChannels, OutputChannels>::loadDSP(const ch
   {
     mImpl->dspName = result.name;
   }
+
+  // Check if DSP is polyphonic
+  std::unique_ptr<PolyDSPWrapper> newPolyDsp;
+  dsp* dspForUI = nullptr;
+
+  if (polyMeta.isPolyphonic())
+  {
+    // Create polyphonic wrapper
+    int voiceCount = polyMeta.getVoiceCount();
+    if (voiceCount <= 0)
+    {
+      voiceCount = kDefaultVoiceCount;  // Default to 8 voices
+    }
+
+    // PolyDSPWrapper takes ownership of newDsp
+    newPolyDsp = std::make_unique<PolyDSPWrapper>(newDsp.release(), voiceCount);
+    newPolyDsp->init(static_cast<int>(mImpl->sampleRate));
+    dspForUI = newPolyDsp->getPolyDsp();
+    mImpl->voiceCount = voiceCount;
+    mImpl->isPolyphonic = true;
+  }
+  else
+  {
+    // Monophonic DSP
+    newDsp->init(static_cast<int>(mImpl->sampleRate));
+    dspForUI = newDsp.get();
+    mImpl->voiceCount = 0;
+    mImpl->isPolyphonic = false;
+  }
+
+  // Extract parameters from the DSP (poly or mono)
+  MPlugFaustUI ui;
+  dspForUI->buildUserInterface(&ui);
 
   // Update parameter mappings
   const auto& params = ui.getParameters();
@@ -285,7 +446,16 @@ bool FaustPlugin<MaxParameters, InputChannels, OutputChannels>::loadDSP(const ch
   // Swap in new DSP
   {
     std::lock_guard<std::mutex> lock(mImpl->dspMutex);
-    mImpl->dspInstance = std::move(newDsp);
+    if (mImpl->isPolyphonic)
+    {
+      mImpl->polyDSP = std::move(newPolyDsp);
+      mImpl->dspInstance.reset();
+    }
+    else
+    {
+      mImpl->dspInstance = std::move(newDsp);
+      mImpl->polyDSP.reset();
+    }
   }
 
   mImpl->dspLoaded = true;
@@ -342,14 +512,10 @@ bool FaustPlugin<MaxParameters, InputChannels, OutputChannels>::loadDSPFromStrin
     return false;
   }
 
-  // Initialize DSP
-  newDsp->init(static_cast<int>(mImpl->sampleRate));
+  // Extract metadata to check for polyphony
+  PolyMetaExtractor polyMeta;
+  newDsp->metadata(&polyMeta);
 
-  // Extract parameters
-  MPlugFaustUI ui;
-  newDsp->buildUserInterface(&ui);
-
-  // Extract metadata
   MPlugFaustMeta meta;
   newDsp->metadata(&meta);
   mImpl->dspName = meta.getName();
@@ -357,6 +523,39 @@ bool FaustPlugin<MaxParameters, InputChannels, OutputChannels>::loadDSPFromStrin
   {
     mImpl->dspName = name;
   }
+
+  // Check if DSP is polyphonic
+  std::unique_ptr<PolyDSPWrapper> newPolyDsp;
+  dsp* dspForUI = nullptr;
+
+  if (polyMeta.isPolyphonic())
+  {
+    // Create polyphonic wrapper
+    int voiceCount = polyMeta.getVoiceCount();
+    if (voiceCount <= 0)
+    {
+      voiceCount = kDefaultVoiceCount;  // Default to 8 voices
+    }
+
+    // PolyDSPWrapper takes ownership of newDsp
+    newPolyDsp = std::make_unique<PolyDSPWrapper>(newDsp.release(), voiceCount);
+    newPolyDsp->init(static_cast<int>(mImpl->sampleRate));
+    dspForUI = newPolyDsp->getPolyDsp();
+    mImpl->voiceCount = voiceCount;
+    mImpl->isPolyphonic = true;
+  }
+  else
+  {
+    // Monophonic DSP
+    newDsp->init(static_cast<int>(mImpl->sampleRate));
+    dspForUI = newDsp.get();
+    mImpl->voiceCount = 0;
+    mImpl->isPolyphonic = false;
+  }
+
+  // Extract parameters from the DSP (poly or mono)
+  MPlugFaustUI ui;
+  dspForUI->buildUserInterface(&ui);
 
   // Update parameter mappings
   const auto& params = ui.getParameters();
@@ -384,7 +583,16 @@ bool FaustPlugin<MaxParameters, InputChannels, OutputChannels>::loadDSPFromStrin
   // Swap in new DSP
   {
     std::lock_guard<std::mutex> lock(mImpl->dspMutex);
-    mImpl->dspInstance = std::move(newDsp);
+    if (mImpl->isPolyphonic)
+    {
+      mImpl->polyDSP = std::move(newPolyDsp);
+      mImpl->dspInstance.reset();
+    }
+    else
+    {
+      mImpl->dspInstance = std::move(newDsp);
+      mImpl->polyDSP.reset();
+    }
   }
 
   mImpl->dspLoaded = true;
@@ -474,9 +682,61 @@ const std::string& FaustPlugin<MaxParameters, InputChannels, OutputChannels>::ge
 }
 
 template<std::size_t MaxParameters, std::size_t InputChannels, std::size_t OutputChannels>
+bool FaustPlugin<MaxParameters, InputChannels, OutputChannels>::isPolyphonic() const
+{
+  return mImpl->isPolyphonic;
+}
+
+template<std::size_t MaxParameters, std::size_t InputChannels, std::size_t OutputChannels>
+int FaustPlugin<MaxParameters, InputChannels, OutputChannels>::getVoiceCount() const
+{
+  return mImpl->voiceCount;
+}
+
+template<std::size_t MaxParameters, std::size_t InputChannels, std::size_t OutputChannels>
+void FaustPlugin<MaxParameters, InputChannels, OutputChannels>::sendMidiNoteOn(uint8_t channel, uint8_t note, float velocity)
+{
+  if (!mImpl->isPolyphonic)
+    return;
+
+  MidiEvent event = MidiEvent::noteOn(channel, note, velocity);
+  mImpl->midiEventQueue.push(event);
+}
+
+template<std::size_t MaxParameters, std::size_t InputChannels, std::size_t OutputChannels>
+void FaustPlugin<MaxParameters, InputChannels, OutputChannels>::sendMidiNoteOff(uint8_t channel, uint8_t note)
+{
+  if (!mImpl->isPolyphonic)
+    return;
+
+  MidiEvent event = MidiEvent::noteOff(channel, note);
+  mImpl->midiEventQueue.push(event);
+}
+
+template<std::size_t MaxParameters, std::size_t InputChannels, std::size_t OutputChannels>
+void FaustPlugin<MaxParameters, InputChannels, OutputChannels>::sendMidiPitchBend(uint8_t channel, float value)
+{
+  if (!mImpl->isPolyphonic)
+    return;
+
+  MidiEvent event = MidiEvent::pitchBendEvent(channel, value);
+  mImpl->midiEventQueue.push(event);
+}
+
+template<std::size_t MaxParameters, std::size_t InputChannels, std::size_t OutputChannels>
+void FaustPlugin<MaxParameters, InputChannels, OutputChannels>::sendMidiControlChange(uint8_t channel, uint8_t controller, float value)
+{
+  if (!mImpl->isPolyphonic)
+    return;
+
+  MidiEvent event = MidiEvent::controlChange(channel, controller, value);
+  mImpl->midiEventQueue.push(event);
+}
+
+template<std::size_t MaxParameters, std::size_t InputChannels, std::size_t OutputChannels>
 std::string FaustPlugin<MaxParameters, InputChannels, OutputChannels>::generateWebViewHTML() const
 {
-  return generateFaustWebViewHTML(sParameterMappings.data(), mImpl->activeParameterCount, mImpl->dspName, mImpl->lastError);
+  return generateFaustWebViewHTML(sParameterMappings.data(), mImpl->activeParameterCount, mImpl->dspName, mImpl->lastError, mImpl->isPolyphonic);
 }
 
 template<std::size_t MaxParameters, std::size_t InputChannels, std::size_t OutputChannels>
@@ -602,6 +862,33 @@ void* FaustPlugin<MaxParameters, InputChannels, OutputChannels>::createEditor(vo
     }
     return {};
   });
+
+  // Bind MIDI functions for virtual keyboard (only if polyphonic)
+  if (mImpl->isPolyphonic)
+  {
+    mImpl->webView->bind("sendMidiNoteOn", [this](const choc::value::ValueView& args) -> choc::value::Value
+    {
+      if (args.isArray() && args.size() >= 3)
+      {
+        auto channel = static_cast<uint8_t>(args[0].getInt64());
+        auto note = static_cast<uint8_t>(args[1].getInt64());
+        auto velocity = static_cast<float>(args[2].getFloat64());
+        sendMidiNoteOn(channel, note, velocity);
+      }
+      return {};
+    });
+
+    mImpl->webView->bind("sendMidiNoteOff", [this](const choc::value::ValueView& args) -> choc::value::Value
+    {
+      if (args.isArray() && args.size() >= 2)
+      {
+        auto channel = static_cast<uint8_t>(args[0].getInt64());
+        auto note = static_cast<uint8_t>(args[1].getInt64());
+        sendMidiNoteOff(channel, note);
+      }
+      return {};
+    });
+  }
 
   // Generate and set HTML content
   auto html = generateWebViewHTML();

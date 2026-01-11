@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace mplug
@@ -140,6 +141,106 @@ struct AudioUnitInfo
 // Audio buffer view type aliases for cleaner process() signatures
 using AudioInputsView = choc::buffer::ChannelArrayView<const float>;
 using AudioOutputsView = choc::buffer::ChannelArrayView<float>;
+
+// MIDI event types for plugin processing
+struct MidiEvent
+{
+  enum class Type : uint8_t
+  {
+    NoteOn,
+    NoteOff,
+    ControlChange,
+    PitchBend,
+    Aftertouch,
+    ChannelPressure
+  };
+
+  Type type;
+  int32_t sampleOffset;  // Sample offset within the audio block
+
+  union
+  {
+    struct
+    {
+      uint8_t channel;   // 0-15
+      uint8_t note;      // 0-127
+      float velocity;    // 0.0-1.0 (normalized)
+    } note;
+
+    struct
+    {
+      uint8_t channel;
+      uint8_t controller;  // 0-127
+      float value;         // 0.0-1.0 (normalized)
+    } control;
+
+    struct
+    {
+      uint8_t channel;
+      float value;  // -1.0 to 1.0 (normalized, center = 0)
+    } pitchBend;
+
+    struct
+    {
+      uint8_t channel;
+      uint8_t note;
+      float pressure;  // 0.0-1.0 (normalized)
+    } aftertouch;
+
+    struct
+    {
+      uint8_t channel;
+      float pressure;  // 0.0-1.0 (normalized)
+    } channelPressure;
+  };
+
+  // Factory methods for creating events
+  static MidiEvent noteOn(uint8_t channel, uint8_t noteNum, float vel, int32_t offset = 0)
+  {
+    MidiEvent e;
+    e.type = Type::NoteOn;
+    e.sampleOffset = offset;
+    e.note.channel = channel;
+    e.note.note = noteNum;
+    e.note.velocity = vel;
+    return e;
+  }
+
+  static MidiEvent noteOff(uint8_t channel, uint8_t noteNum, float vel = 0.0f, int32_t offset = 0)
+  {
+    MidiEvent e;
+    e.type = Type::NoteOff;
+    e.sampleOffset = offset;
+    e.note.channel = channel;
+    e.note.note = noteNum;
+    e.note.velocity = vel;
+    return e;
+  }
+
+  static MidiEvent controlChange(uint8_t channel, uint8_t cc, float val, int32_t offset = 0)
+  {
+    MidiEvent e;
+    e.type = Type::ControlChange;
+    e.sampleOffset = offset;
+    e.control.channel = channel;
+    e.control.controller = cc;
+    e.control.value = val;
+    return e;
+  }
+
+  static MidiEvent pitchBendEvent(uint8_t channel, float val, int32_t offset = 0)
+  {
+    MidiEvent e;
+    e.type = Type::PitchBend;
+    e.sampleOffset = offset;
+    e.pitchBend.channel = channel;
+    e.pitchBend.value = val;
+    return e;
+  }
+};
+
+// MIDI event view for passing to process()
+using MidiEventsView = std::span<const MidiEvent>;
 
 // Editor types
 struct EditorSize

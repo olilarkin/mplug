@@ -79,6 +79,23 @@ constexpr bool generatesMidi()
   return false;
 }
 
+// Helper to check if a plugin has a process() overload that accepts MIDI events
+// This is used for polyphonic instruments that need MIDI note on/off events
+template<Plugin T>
+constexpr bool hasMidiProcess()
+{
+  if constexpr (requires(T& p) {
+                  {
+                    p.process(std::declval<AudioInputsView>(), std::declval<AudioOutputsView>(),
+                              std::declval<MidiEventsView>())
+                  } noexcept;
+                })
+  {
+    return true;
+  }
+  return false;
+}
+
 // Helper to check if a plugin has flexible channel support
 template<Plugin T>
 constexpr bool hasFlexibleChannels()

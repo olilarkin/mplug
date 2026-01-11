@@ -112,7 +112,7 @@ public:
 
   // Editor support - WebView UI generated from Faust parameter metadata
   static constexpr bool hasEditor() { return true; }
-  static constexpr EditorSize defaultEditorSize() { return {400, 500}; }
+  static constexpr EditorSize defaultEditorSize() { return {450, 1000}; }
 
   // Editor creation/destruction (called by plugin formats)
   void* createEditor(void* parentView, WindowType windowType);
@@ -124,6 +124,12 @@ public:
 
   // Processing (noexcept for RT safety)
   void process(AudioInputsView inputs, AudioOutputsView outputs) noexcept;
+
+  // Processing with MIDI events (for polyphonic instruments)
+  void process(AudioInputsView inputs, AudioOutputsView outputs, MidiEventsView midiEvents) noexcept;
+
+  // MIDI capability detection (for plugin concept)
+  static constexpr bool processesMidi() { return true; }
 
   // Parameter access
   double getParameterValue(std::size_t index) const;
@@ -159,6 +165,16 @@ public:
   // Get DSP name from Faust metadata
   const std::string& getDSPName() const;
 
+  // Polyphony support
+  bool isPolyphonic() const;
+  int getVoiceCount() const;
+
+  // MIDI control for polyphonic mode (called from UI thread, queued for audio thread)
+  void sendMidiNoteOn(uint8_t channel, uint8_t note, float velocity);
+  void sendMidiNoteOff(uint8_t channel, uint8_t note);
+  void sendMidiPitchBend(uint8_t channel, float value);
+  void sendMidiControlChange(uint8_t channel, uint8_t controller, float value);
+
   // Generate HTML for WebView UI
   std::string generateWebViewHTML() const;
 
@@ -189,6 +205,6 @@ private:
 
 // Utility to generate WebView HTML from parameter mappings
 std::string generateFaustWebViewHTML(const ParameterMapping* mappings, std::size_t count, std::string_view pluginName,
-                                      std::string_view errorMessage = {});
+                                      std::string_view errorMessage = {}, bool isPolyphonic = false);
 
 } // namespace mplug::faust

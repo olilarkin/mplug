@@ -438,7 +438,9 @@ public:
       mPlugin.setParameterValue(change.index, change.value);
     }
 
-    // Handle MIDI input from libremidi (for MIDI-capable plugins)
+    // Convert libremidi UMP events to mplug::MidiEvent format
+    mPluginMidiEvents.clear();
+
     if constexpr (processesMidi<PluginType>())
     {
       for (const auto& event : mMidiEventsForBlock)
@@ -452,45 +454,32 @@ public:
           uint8_t status = ump.get_status_code();
           uint8_t note = (ump.data[0] >> 8) & 0x7F;
           uint8_t velocity = ump.data[0] & 0x7F;
-
           uint8_t channel = ump.get_channel_0_15();
 
           // Note On (0x90) with velocity > 0
           if (status == 0x90 && velocity > 0)
           {
-            mLastNoteOn = note;
-            mLastVelocity = velocity;
-
-            // If plugin has handleNoteOn method, use it
-            if constexpr (requires { mPlugin.handleNoteOn(0, 0, 0.0f); })
-            {
-              mPlugin.handleNoteOn(channel, note, velocity / 127.0f);
-            }
-            // Otherwise, for synth plugins with Frequency and Gate parameters:
-            // Set frequency based on MIDI note (A4 = 69 = 440Hz)
-            else if constexpr (PluginType::parameterCount() >= 3)
-            {
-              double freq = 440.0 * std::pow(2.0, (note - 69) / 12.0);
-              mPlugin.setParameterValue(0, freq);  // Frequency
-              mPlugin.setParameterValue(2, 1.0);   // Gate on
-            }
+            mPluginMidiEvents.push_back(mplug::MidiEvent::noteOn(channel, note, velocity / 127.0f));
           }
           // Note Off (0x80) or Note On with velocity 0
           else if (status == 0x80 || (status == 0x90 && velocity == 0))
           {
-            // If plugin has handleNoteOff method, use it
-            if constexpr (requires { mPlugin.handleNoteOff(0, 0); })
-            {
-              mPlugin.handleNoteOff(channel, note);
-            }
-            // Otherwise, only turn off if this is the last note played
-            else if (note == mLastNoteOn)
-            {
-              if constexpr (PluginType::parameterCount() >= 3)
-              {
-                mPlugin.setParameterValue(2, 0.0);  // Gate off
-              }
-            }
+            mPluginMidiEvents.push_back(mplug::MidiEvent::noteOff(channel, note, velocity / 127.0f));
+          }
+          // Control Change (0xB0)
+          else if (status == 0xB0)
+          {
+            uint8_t cc = note;  // CC number is in the same position as note
+            uint8_t value = velocity;
+            mPluginMidiEvents.push_back(mplug::MidiEvent::controlChange(channel, cc, value / 127.0f));
+          }
+          // Pitch Bend (0xE0)
+          else if (status == 0xE0)
+          {
+            // Pitch bend is 14-bit: LSB in note position, MSB in velocity position
+            int pitchBend = (velocity << 7) | note;
+            float normalizedBend = (pitchBend - 8192) / 8192.0f;  // -1.0 to 1.0
+            mPluginMidiEvents.push_back(mplug::MidiEvent::pitchBendEvent(channel, normalizedBend));
           }
         }
       }
@@ -544,8 +533,15 @@ public:
       outputView.clear();
     }
 
-    // Process audio
-    mPlugin.process(inputView, outputView);
+    // Process audio with MIDI events if plugin supports them
+    if constexpr (hasMidiProcess<PluginType>())
+    {
+      mPlugin.process(inputView, outputView, mplug::MidiEventsView{mPluginMidiEvents});
+    }
+    else
+    {
+      mPlugin.process(inputView, outputView);
+    }
 
     // Handle MIDI output from plugins that generate MIDI
     if constexpr (generatesMidi<PluginType>())
@@ -913,8 +909,7 @@ private:
   MidiManager mMidiManager;
   MidiSettings mMidiSettings;
   std::vector<MidiEvent> mMidiEventsForBlock;
-  uint8_t mLastNoteOn = 0;
-  uint8_t mLastVelocity = 0;
+  std::vector<mplug::MidiEvent> mPluginMidiEvents;  // Converted events for plugin process()
 
   // Audio processing buffers
   std::vector<const float*> mInputChannelPointers;

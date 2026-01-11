@@ -877,8 +877,63 @@ public:
       mOutputChannelPointers.data(), static_cast<choc::buffer::ChannelCount>(actualOutputChannels),
       static_cast<choc::buffer::FrameCount>(data.numSamples));
 
-    // Process audio
-    mPlugin.process(inputView, outputView);
+    // Process MIDI events from input event list
+    mMidiEvents.clear();
+
+    if constexpr (processesMidi<PluginType>())
+    {
+      if (data.inputEvents)
+      {
+        const auto eventCount = data.inputEvents->getEventCount();
+        for (Steinberg::int32 i = 0; i < eventCount; ++i)
+        {
+          Steinberg::Vst::Event event;
+          if (data.inputEvents->getEvent(i, event) == Steinberg::kResultOk)
+          {
+            switch (event.type)
+            {
+              case Steinberg::Vst::Event::kNoteOnEvent:
+                mMidiEvents.push_back(MidiEvent::noteOn(
+                    static_cast<uint8_t>(event.noteOn.channel),
+                    static_cast<uint8_t>(event.noteOn.pitch),
+                    event.noteOn.velocity,
+                    static_cast<int32_t>(event.sampleOffset)));
+                break;
+              case Steinberg::Vst::Event::kNoteOffEvent:
+                mMidiEvents.push_back(MidiEvent::noteOff(
+                    static_cast<uint8_t>(event.noteOff.channel),
+                    static_cast<uint8_t>(event.noteOff.pitch),
+                    event.noteOff.velocity,
+                    static_cast<int32_t>(event.sampleOffset)));
+                break;
+              case Steinberg::Vst::Event::kPolyPressureEvent:
+              {
+                MidiEvent aftertouchEvent;
+                aftertouchEvent.type = MidiEvent::Type::Aftertouch;
+                aftertouchEvent.sampleOffset = static_cast<int32_t>(event.sampleOffset);
+                aftertouchEvent.aftertouch.channel = static_cast<uint8_t>(event.polyPressure.channel);
+                aftertouchEvent.aftertouch.note = static_cast<uint8_t>(event.polyPressure.pitch);
+                aftertouchEvent.aftertouch.pressure = event.polyPressure.pressure;
+                mMidiEvents.push_back(aftertouchEvent);
+                break;
+              }
+              default:
+                break;
+            }
+          }
+        }
+      }
+    }
+
+    // Process audio with MIDI events if plugin supports them
+    if constexpr (hasMidiProcess<PluginType>())
+    {
+      mPlugin.process(inputView, outputView, MidiEventsView{mMidiEvents});
+    }
+    else
+    {
+      mPlugin.process(inputView, outputView);
+    }
 
     return Steinberg::kResultOk;
   }
@@ -891,6 +946,9 @@ private:
   // Negotiated active channel counts per bus
   std::vector<int> mActiveInputChannels;
   std::vector<int> mActiveOutputChannels;
+
+  // MIDI events for current block
+  std::vector<MidiEvent> mMidiEvents;
 
   // Channel pointer arrays for building buffer views
   std::vector<const float*> mInputChannelPointers;
