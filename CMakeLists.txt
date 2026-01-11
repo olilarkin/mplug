@@ -48,6 +48,7 @@ option(MPLUG_BUILD_EXAMPLES "Build examples" ON)
 option(MPLUG_BUILD_WCLAP "Build WCLAP (WebAssembly) plugins" OFF)
 option(MPLUG_BUILD_WCLAP_HOST "Build WCLAP host example (requires Wasmtime)" OFF)
 option(MPLUG_BUILD_AUV3 "Build AudioUnit v3 app extensions (requires Xcode generator)" OFF)
+option(MPLUG_ENABLE_FAUST "Enable Faust DSP support (requires libfaust for development mode)" OFF)
 
 # WCLAP requires Emscripten
 if(MPLUG_BUILD_WCLAP)
@@ -55,6 +56,11 @@ if(MPLUG_BUILD_WCLAP)
     message(FATAL_ERROR "MPLUG_BUILD_WCLAP requires Emscripten. Use: emcmake cmake -DMPLUG_BUILD_WCLAP=ON ...")
   endif()
   include(MPlugWClap)
+endif()
+
+# Faust DSP support
+if(MPLUG_ENABLE_FAUST)
+  include(MPlugFaust)
 endif()
 
 # Dependencies (skip if already provided by consumer via FetchContent)
