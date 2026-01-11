@@ -5,6 +5,7 @@
 #include <choc/containers/choc_SingleReaderSingleWriterFIFO.h>
 
 #include <functional>
+#include <iostream>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -98,18 +99,32 @@ public:
       // If deviceName is empty, open all devices; otherwise match by name
       if (deviceName.empty() || name == deviceName)
       {
-        // Configure for UMP (MIDI 2.0) with auto-conversion from MIDI 1.0
-        libremidi::ump_input_configuration config;
-        config.on_message = [this](libremidi::ump&& msg)
+        // Configure for MIDI 1.0 input with UMP conversion
+        libremidi::input_configuration config;
+        config.on_message = [this](const libremidi::message& msg)
         {
-          MidiEvent event;
-          event.message = std::move(msg);
-          mInputFifo.push(event);
+          // Convert MIDI 1.0 message to UMP format for unified processing
+          if (msg.size() >= 1)
+          {
+            MidiEvent event;
+            uint8_t status = msg[0];
+            uint8_t data1 = msg.size() > 1 ? msg[1] : 0;
+            uint8_t data2 = msg.size() > 2 ? msg[2] : 0;
+
+            // Build UMP MIDI 1.0 Channel Voice message
+            // Format: [type(4) | group(4) | status(8) | data1(8) | data2(8)]
+            uint32_t umpWord = (0x2 << 28)           // MIDI 1.0 Channel Voice type
+                             | (0x0 << 24)           // Group 0
+                             | (static_cast<uint32_t>(status) << 16)
+                             | (static_cast<uint32_t>(data1) << 8)
+                             | static_cast<uint32_t>(data2);
+            event.message.data[0] = umpWord;
+            mInputFifo.push(event);
+          }
         };
-        config.ignore_sysex = false;
+        config.ignore_sysex = true;
         config.ignore_timing = true;
         config.ignore_sensing = true;
-        config.timestamps = libremidi::timestamp_mode::SystemMonotonic;
 
         auto input = std::make_unique<libremidi::midi_in>(config);
         if (input->open_port(port, "MPlug Input") == stdx::error{})

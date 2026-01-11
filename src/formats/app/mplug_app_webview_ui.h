@@ -240,6 +240,113 @@ std::string generateAutoUI()
       border-bottom-left-radius: 7px;
       border-bottom-right-radius: 7px;
     }
+
+    /* Virtual Keyboard Styles */
+    .keyboard-container {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-top: 16px;
+    }
+    .keyboard-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .keyboard-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: #a0a0a0;
+    }
+    .keyboard-controls {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .octave-btn {
+      padding: 4px 12px;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 4px;
+      color: #e0e0e0;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .octave-btn:hover {
+      background: rgba(74, 158, 255, 0.3);
+    }
+    .octave-display {
+      font-size: 12px;
+      color: #a0a0a0;
+      min-width: 60px;
+      text-align: center;
+    }
+    .velocity-container {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .velocity-label {
+      font-size: 11px;
+      color: #808080;
+    }
+    .velocity-slider {
+      width: 60px;
+    }
+    .keyboard {
+      display: flex;
+      position: relative;
+      height: 80px;
+      user-select: none;
+      touch-action: none;
+    }
+    .white-key {
+      flex: 1;
+      height: 100%;
+      background: linear-gradient(to bottom, #fafafa 0%, #e8e8e8 100%);
+      border: 1px solid #bbb;
+      border-top: none;
+      border-radius: 0 0 5px 5px;
+      cursor: pointer;
+      position: relative;
+      z-index: 1;
+      margin-right: -1px;
+    }
+    .white-key:hover {
+      background: linear-gradient(to bottom, #fff 0%, #f0f0f0 100%);
+    }
+    .white-key.active {
+      background: linear-gradient(to bottom, #ddd 0%, #ccc 100%);
+    }
+    .black-key {
+      width: 5.5%;
+      height: 60%;
+      background: linear-gradient(to bottom, #404040 0%, #1a1a1a 100%);
+      border-radius: 0 0 4px 4px;
+      position: absolute;
+      top: 0;
+      z-index: 2;
+      cursor: pointer;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+    }
+    .black-key:hover {
+      background: linear-gradient(to bottom, #505050 0%, #2a2a2a 100%);
+    }
+    .black-key.active {
+      background: linear-gradient(to bottom, #333 0%, #111 100%);
+      height: 58%;
+    }
+    .key-label {
+      position: absolute;
+      bottom: 4px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 8px;
+      color: #999;
+      pointer-events: none;
+    }
   )");
 
   auto& body = html.addChild("body");
@@ -314,6 +421,34 @@ std::string generateAutoUI()
       valueDisplay.setID("value_" + std::to_string(i));
       valueDisplay.addContent(formatParameterValue<PluginType>(info, info.defaultValue));
     }
+  }
+
+  // Add virtual keyboard for instrument plugins (no audio input, processes MIDI)
+  constexpr bool isInstrument = PluginType::inputBusCount() == 0 && mplug::processesMidi<PluginType>();
+  if constexpr (isInstrument)
+  {
+    auto& keyboardContainer = body.addDiv("keyboard-container");
+
+    auto& header = keyboardContainer.addDiv("keyboard-header");
+    header.addSpan("keyboard-title").addContent("Virtual Keyboard");
+
+    auto& controls = header.addDiv("keyboard-controls");
+    controls.addChild("button").setProperty("class", "octave-btn").setProperty("onclick", "changeOctave(-1)").addContent("-");
+    controls.addSpan("octave-display").setID("octave-display").addContent("C4 - C6");
+    controls.addChild("button").setProperty("class", "octave-btn").setProperty("onclick", "changeOctave(1)").addContent("+");
+
+    auto& velContainer = controls.addDiv("velocity-container");
+    velContainer.addSpan("velocity-label").addContent("Vel:");
+    auto& velSlider = velContainer.addChild("input");
+    velSlider.setProperty("type", "range");
+    velSlider.setProperty("class", "velocity-slider");
+    velSlider.setProperty("id", "velocity-slider");
+    velSlider.setProperty("min", "0");
+    velSlider.setProperty("max", "1");
+    velSlider.setProperty("step", "0.01");
+    velSlider.setProperty("value", "0.8");
+
+    keyboardContainer.addDiv("keyboard").setID("keyboard");
   }
 
   // Build parameter info JSON for JavaScript formatting
@@ -489,6 +624,187 @@ std::string generateAutoUI()
       }
     }
   )");
+
+  // Add keyboard JavaScript for instrument plugins
+  if constexpr (isInstrument)
+  {
+    body.addChild("script").addRawContent(R"(
+    // Virtual Keyboard Implementation
+    const keyboardEl = document.getElementById('keyboard');
+    let baseOctave = 4;
+    const activeNotes = new Map();
+    const keyboardNotes = new Map();
+
+    const whiteNotes = [0, 2, 4, 5, 7, 9, 11];
+    const blackNotes = [1, 3, 6, 8, 10];
+    const blackKeyPositions = [0.7, 1.7, 3.7, 4.7, 5.7];
+
+    const keyMap = {
+      'a': 0, 'w': 1, 's': 2, 'e': 3, 'd': 4, 'f': 5, 't': 6, 'g': 7, 'y': 8, 'h': 9, 'u': 10, 'j': 11,
+      'k': 12, 'o': 13, 'l': 14, 'p': 15, ';': 16, "'": 17
+    };
+
+    function getVelocity() {
+      const slider = document.getElementById('velocity-slider');
+      return slider ? parseFloat(slider.value) : 0.8;
+    }
+
+    function noteOn(note, velocity) {
+      if (typeof sendMidiNoteOn === 'function') {
+        sendMidiNoteOn(0, note, velocity);
+      }
+    }
+
+    function noteOff(note) {
+      if (typeof sendMidiNoteOff === 'function') {
+        sendMidiNoteOff(0, note);
+      }
+    }
+
+    function updateOctaveDisplay() {
+      const display = document.getElementById('octave-display');
+      if (display) {
+        display.textContent = 'C' + baseOctave + ' - C' + (baseOctave + 2);
+      }
+    }
+
+    function changeOctave(delta) {
+      const newOctave = baseOctave + delta;
+      if (newOctave >= 0 && newOctave <= 8) {
+        baseOctave = newOctave;
+        updateOctaveDisplay();
+        buildKeyboard();
+      }
+    }
+
+    function buildKeyboard() {
+      if (!keyboardEl) return;
+      keyboardEl.innerHTML = '';
+
+      const numOctaves = 2;
+      const totalWhiteKeys = numOctaves * 7 + 1;
+
+      for (let i = 0; i < totalWhiteKeys; i++) {
+        const octave = Math.floor(i / 7);
+        const noteInOctave = whiteNotes[i % 7] || 0;
+        const midiNote = (baseOctave + octave) * 12 + noteInOctave;
+
+        const key = document.createElement('div');
+        key.className = 'white-key';
+        key.dataset.note = midiNote;
+
+        if (i % 7 === 0) {
+          const label = document.createElement('span');
+          label.className = 'key-label';
+          label.textContent = 'C' + (baseOctave + octave);
+          key.appendChild(label);
+        }
+
+        keyboardEl.appendChild(key);
+      }
+
+      const whiteKeyWidth = 100 / totalWhiteKeys;
+      const blackKeyWidth = 5.5;
+
+      for (let octave = 0; octave < numOctaves; octave++) {
+        for (let i = 0; i < blackNotes.length; i++) {
+          const noteInOctave = blackNotes[i];
+          const midiNote = (baseOctave + octave) * 12 + noteInOctave;
+          const whiteKeyIndex = blackKeyPositions[i] + octave * 7;
+          const leftPos = (whiteKeyIndex + 1) * whiteKeyWidth - blackKeyWidth / 2;
+
+          const key = document.createElement('div');
+          key.className = 'black-key';
+          key.dataset.note = midiNote;
+          key.style.left = leftPos + '%';
+
+          keyboardEl.appendChild(key);
+        }
+      }
+
+      const allKeys = keyboardEl.querySelectorAll('.white-key, .black-key');
+      allKeys.forEach(key => {
+        key.addEventListener('mousedown', handleKeyDown);
+        key.addEventListener('mouseup', handleKeyUp);
+        key.addEventListener('mouseleave', handleKeyUp);
+        key.addEventListener('touchstart', handleTouchStart);
+        key.addEventListener('touchend', handleTouchEnd);
+      });
+    }
+
+    function handleKeyDown(e) {
+      e.preventDefault();
+      const note = parseInt(e.target.dataset.note);
+      if (!activeNotes.has(note)) {
+        activeNotes.set(note, true);
+        e.target.classList.add('active');
+        noteOn(note, getVelocity());
+      }
+    }
+
+    function handleKeyUp(e) {
+      const note = parseInt(e.target.dataset.note);
+      if (activeNotes.has(note)) {
+        activeNotes.delete(note);
+        e.target.classList.remove('active');
+        noteOff(note);
+      }
+    }
+
+    function handleTouchStart(e) {
+      e.preventDefault();
+      handleKeyDown(e);
+    }
+
+    function handleTouchEnd(e) {
+      e.preventDefault();
+      handleKeyUp(e);
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      const key = e.key.toLowerCase();
+      if (keyMap.hasOwnProperty(key)) {
+        const noteOffset = keyMap[key];
+        const midiNote = baseOctave * 12 + noteOffset;
+        if (!keyboardNotes.has(key)) {
+          keyboardNotes.set(key, midiNote);
+          noteOn(midiNote, getVelocity());
+          const keyEl = keyboardEl.querySelector('[data-note="' + midiNote + '"]');
+          if (keyEl) keyEl.classList.add('active');
+        }
+      }
+    });
+
+    document.addEventListener('keyup', (e) => {
+      const key = e.key.toLowerCase();
+      if (keyboardNotes.has(key)) {
+        const midiNote = keyboardNotes.get(key);
+        keyboardNotes.delete(key);
+        noteOff(midiNote);
+        const keyEl = keyboardEl.querySelector('[data-note="' + midiNote + '"]');
+        if (keyEl) keyEl.classList.remove('active');
+      }
+    });
+
+    // External MIDI note display (called from native code)
+    const externalNotes = new Set();
+    window.externalNoteOn = function(note) {
+      if (!keyboardEl) return;
+      externalNotes.add(note);
+      const keyEl = keyboardEl.querySelector('[data-note="' + note + '"]');
+      if (keyEl) keyEl.classList.add('active');
+    };
+    window.externalNoteOff = function(note) {
+      if (!keyboardEl) return;
+      externalNotes.delete(note);
+      const keyEl = keyboardEl.querySelector('[data-note="' + note + '"]');
+      if (keyEl) keyEl.classList.remove('active');
+    };
+
+    buildKeyboard();
+    )");
+  }
 
   return html.toDocument(true);
 }

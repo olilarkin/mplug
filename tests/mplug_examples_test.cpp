@@ -180,19 +180,24 @@ TEST_CASE("MPlugSynth default parameters", "[examples][synth]")
 {
   MPlugSynth plugin;
 
-  REQUIRE_THAT(plugin.getParameterValue(0), WithinRel(440.0, 1e-10));  // Frequency
-  REQUIRE_THAT(plugin.getParameterValue(1), WithinRel(50.0, 1e-10));   // Amplitude
-  REQUIRE_THAT(plugin.getParameterValue(2), WithinAbs(0.0, 1e-10));    // Gate
+  // ADSR envelope parameters
+  REQUIRE_THAT(plugin.getParameterValue(0), WithinRel(0.01, 1e-6));   // Attack
+  REQUIRE_THAT(plugin.getParameterValue(1), WithinRel(0.1, 1e-6));    // Decay
+  REQUIRE_THAT(plugin.getParameterValue(2), WithinRel(70.0, 1e-6));   // Sustain
+  REQUIRE_THAT(plugin.getParameterValue(3), WithinRel(0.3, 1e-6));    // Release
+  // Filter parameters
+  REQUIRE_THAT(plugin.getParameterValue(4), WithinRel(2000.0, 1e-6)); // Cutoff
+  REQUIRE_THAT(plugin.getParameterValue(5), WithinRel(30.0, 1e-6));   // Resonance
+  REQUIRE_THAT(plugin.getParameterValue(6), WithinRel(50.0, 1e-6));   // Env to Filter
+  REQUIRE_THAT(plugin.getParameterValue(7), WithinAbs(0.0, 1e-6));    // Master Volume
 }
 
-TEST_CASE("MPlugSynth produces silence when gate is off", "[examples][synth]")
+TEST_CASE("MPlugSynth produces silence when no notes playing", "[examples][synth]")
 {
   MPlugSynth plugin;
   plugin.prepare(44100.0, 256);
-  plugin.setParameterValue(2, 0.0);  // Gate off
 
   const int numFrames = 64;
-  std::vector<std::vector<float>> inputBuffers;  // No input for instrument
   std::vector<std::vector<float>> outputBuffers(2, std::vector<float>(numFrames, 999.0f));
 
   auto outputPtrs = getChannelPointers(outputBuffers);
@@ -202,9 +207,10 @@ TEST_CASE("MPlugSynth produces silence when gate is off", "[examples][synth]")
   auto outputView = choc::buffer::createChannelArrayView(
     outputPtrs.data(), 2, static_cast<choc::buffer::FrameCount>(numFrames));
 
-  plugin.process(inputView, outputView);
+  // Process with empty MIDI events - should produce silence
+  plugin.process(inputView, outputView, mplug::MidiEventsView{});
 
-  // With gate off, output should be silence
+  // With no notes playing, output should be silence
   for (int ch = 0; ch < 2; ++ch)
   {
     for (int frame = 0; frame < numFrames; ++frame)
@@ -214,13 +220,10 @@ TEST_CASE("MPlugSynth produces silence when gate is off", "[examples][synth]")
   }
 }
 
-TEST_CASE("MPlugSynth produces sound when gate is on", "[examples][synth]")
+TEST_CASE("MPlugSynth produces sound when note is on", "[examples][synth]")
 {
   MPlugSynth plugin;
   plugin.prepare(44100.0, 256);
-  plugin.setParameterValue(0, 440.0);   // Frequency
-  plugin.setParameterValue(1, 100.0);   // Amplitude 100%
-  plugin.setParameterValue(2, 1.0);     // Gate on
 
   const int numFrames = 256;
   std::vector<std::vector<float>> outputBuffers(2, std::vector<float>(numFrames, 0.0f));
@@ -232,9 +235,14 @@ TEST_CASE("MPlugSynth produces sound when gate is on", "[examples][synth]")
   auto outputView = choc::buffer::createChannelArrayView(
     outputPtrs.data(), 2, static_cast<choc::buffer::FrameCount>(numFrames));
 
-  plugin.process(inputView, outputView);
+  // Send a MIDI note on event at the start of the block
+  std::vector<mplug::MidiEvent> midiEvents;
+  midiEvents.push_back(mplug::MidiEvent::noteOn(0, 60, 1.0f, 0));  // C4, full velocity
+  mplug::MidiEventsView midiView{midiEvents.data(), midiEvents.size()};
 
-  // With gate on, output should have non-zero samples
+  plugin.process(inputView, outputView, midiView);
+
+  // With note on, output should have non-zero samples
   bool hasNonZero = false;
   for (int frame = 0; frame < numFrames; ++frame)
   {
@@ -257,11 +265,10 @@ TEST_CASE("MPlugSynth produces sound when gate is on", "[examples][synth]")
   }
 }
 
-TEST_CASE("MPlugSynth reset clears phase", "[examples][synth]")
+TEST_CASE("MPlugSynth reset stops voices", "[examples][synth]")
 {
   MPlugSynth plugin;
   plugin.prepare(44100.0, 256);
-  plugin.setParameterValue(2, 1.0);  // Gate on
 
   const int numFrames = 64;
   std::vector<std::vector<float>> outputBuffers1(2, std::vector<float>(numFrames, 0.0f));
@@ -273,23 +280,32 @@ TEST_CASE("MPlugSynth reset clears phase", "[examples][synth]")
   auto inputView = choc::buffer::createChannelArrayView(
     static_cast<const float* const*>(nullptr), 0, static_cast<choc::buffer::FrameCount>(numFrames));
 
-  // Process once
+  // Process once with note on
+  std::vector<mplug::MidiEvent> midiEvents;
+  midiEvents.push_back(mplug::MidiEvent::noteOn(0, 60, 1.0f, 0));
+  mplug::MidiEventsView midiView{midiEvents.data(), midiEvents.size()};
+
   auto outputView1 = choc::buffer::createChannelArrayView(
     outputPtrs1.data(), 2, static_cast<choc::buffer::FrameCount>(numFrames));
-  plugin.process(inputView, outputView1);
+  plugin.process(inputView, outputView1, midiView);
 
-  // Reset and process again
+  // Reset should stop all voices
   plugin.reset();
+
+  // Process several blocks with no MIDI events - let envelope release and filter settle
   auto outputView2 = choc::buffer::createChannelArrayView(
     outputPtrs2.data(), 2, static_cast<choc::buffer::FrameCount>(numFrames));
-  plugin.process(inputView, outputView2);
+  for (int block = 0; block < 10; ++block)
+  {
+    plugin.process(inputView, outputView2, mplug::MidiEventsView{});
+  }
 
-  // After reset, phase should start from 0 again, so outputs should be identical
+  // After reset and settling, output should be silence
   for (int ch = 0; ch < 2; ++ch)
   {
     for (int frame = 0; frame < numFrames; ++frame)
     {
-      REQUIRE_THAT(outputBuffers1[ch][frame], WithinRel(outputBuffers2[ch][frame], 1e-6f));
+      REQUIRE_THAT(outputBuffers2[ch][frame], WithinAbs(0.0f, 1e-3f));
     }
   }
 }

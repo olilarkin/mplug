@@ -333,6 +333,8 @@ public:
 
     // Initialize parameter change queue
     mParameterChangeQueue.reset(1024);
+    mUiMidiEventQueue.reset(256);
+    mMidiDisplayQueue.reset(256);
 
     // Attach audio callback
     audioPlayer.addCallback(*this);
@@ -386,6 +388,8 @@ public:
 
     // Initialize parameter change queue
     mParameterChangeQueue.reset(1024);
+    mUiMidiEventQueue.reset(256);
+    mMidiDisplayQueue.reset(256);
 
     mRunning.store(true);
 
@@ -459,12 +463,16 @@ public:
           // Note On (0x90) with velocity > 0
           if (status == 0x90 && velocity > 0)
           {
-            mPluginMidiEvents.push_back(mplug::MidiEvent::noteOn(channel, note, velocity / 127.0f));
+            auto event = mplug::MidiEvent::noteOn(channel, note, velocity / 127.0f);
+            mPluginMidiEvents.push_back(event);
+            mMidiDisplayQueue.push(event);  // Forward to UI for keyboard visualization
           }
           // Note Off (0x80) or Note On with velocity 0
           else if (status == 0x80 || (status == 0x90 && velocity == 0))
           {
-            mPluginMidiEvents.push_back(mplug::MidiEvent::noteOff(channel, note, velocity / 127.0f));
+            auto event = mplug::MidiEvent::noteOff(channel, note, velocity / 127.0f);
+            mPluginMidiEvents.push_back(event);
+            mMidiDisplayQueue.push(event);  // Forward to UI for keyboard visualization
           }
           // Control Change (0xB0)
           else if (status == 0xB0)
@@ -482,6 +490,13 @@ public:
             mPluginMidiEvents.push_back(mplug::MidiEvent::pitchBendEvent(channel, normalizedBend));
           }
         }
+      }
+
+      // Also process UI-triggered MIDI events (virtual keyboard)
+      mplug::MidiEvent uiEvent;
+      while (mUiMidiEventQueue.pop(uiEvent))
+      {
+        mPluginMidiEvents.push_back(uiEvent);
       }
     }
 
@@ -575,7 +590,13 @@ private:
 #endif
 
     const int defaultWidth = 400;
-    const int defaultHeight = 300;
+    // Calculate height based on parameters + keyboard for instruments
+    constexpr bool isInstrument = PluginType::inputBusCount() == 0 && processesMidi<PluginType>();
+    constexpr int parameterHeight = 50;  // Height per parameter row
+    constexpr int keyboardHeight = 180;  // Virtual keyboard section
+    constexpr int headerPadding = 60;    // Title and padding
+    constexpr int paramCount = static_cast<int>(PluginType::parameterCount());
+    const int defaultHeight = headerPadding + (paramCount * parameterHeight) + (isInstrument ? keyboardHeight : 0);
 
     if constexpr (hasEditor<PluginType>())
     {
@@ -693,6 +714,33 @@ private:
       return {};
     });
 
+    // Bind MIDI functions for virtual keyboard (instruments only)
+    if constexpr (PluginType::inputBusCount() == 0 && processesMidi<PluginType>())
+    {
+      mWebView->bind("sendMidiNoteOn", [this](const choc::value::ValueView& args) -> choc::value::Value
+      {
+        if (args.isArray() && args.size() >= 3)
+        {
+          auto channel = static_cast<uint8_t>(args[0].getInt64());
+          auto note = static_cast<uint8_t>(args[1].getInt64());
+          auto velocity = static_cast<float>(args[2].getFloat64());
+          mUiMidiEventQueue.push(mplug::MidiEvent::noteOn(channel, note, velocity));
+        }
+        return {};
+      });
+
+      mWebView->bind("sendMidiNoteOff", [this](const choc::value::ValueView& args) -> choc::value::Value
+      {
+        if (args.isArray() && args.size() >= 2)
+        {
+          auto channel = static_cast<uint8_t>(args[0].getInt64());
+          auto note = static_cast<uint8_t>(args[1].getInt64());
+          mUiMidiEventQueue.push(mplug::MidiEvent::noteOff(channel, note));
+        }
+        return {};
+      });
+    }
+
     // Set HTML content
     auto html = generateAutoUI<PluginType>();
     mWebView->setHTML(html);
@@ -705,6 +753,37 @@ private:
 
     mWindow->setVisible(true);
     mWindow->toFront();
+
+    // Start MIDI display update timer for instruments
+    if constexpr (PluginType::inputBusCount() == 0 && processesMidi<PluginType>())
+    {
+      startMidiDisplayTimer();
+    }
+  }
+
+  void startMidiDisplayTimer()
+  {
+    // Poll every 16ms (~60fps) for responsive keyboard visualization
+    mMidiDisplayTimer = choc::messageloop::Timer(16, [this]()
+    {
+      if (!mWebView || !mRunning.load())
+        return false;
+
+      mplug::MidiEvent event;
+      while (mMidiDisplayQueue.pop(event))
+      {
+        if (event.type == mplug::MidiEvent::Type::NoteOn && event.note.velocity > 0)
+        {
+          mWebView->evaluateJavascript("externalNoteOn(" + std::to_string(event.note.note) + ")");
+        }
+        else if (event.type == mplug::MidiEvent::Type::NoteOff ||
+                 (event.type == mplug::MidiEvent::Type::NoteOn && event.note.velocity == 0))
+        {
+          mWebView->evaluateJavascript("externalNoteOff(" + std::to_string(event.note.note) + ")");
+        }
+      }
+      return true;  // Keep timer running
+    });
   }
 
   void initializeWebViewParameters()
@@ -919,6 +998,13 @@ private:
 
   // Parameter change queue (UI thread -> audio thread)
   choc::fifo::SingleReaderSingleWriterFIFO<ParameterChange> mParameterChangeQueue;
+
+  // UI MIDI event queue (UI thread -> audio thread) for virtual keyboard
+  choc::fifo::SingleReaderSingleWriterFIFO<mplug::MidiEvent> mUiMidiEventQueue;
+
+  // MIDI display queue (audio thread -> UI thread) for keyboard visualization
+  choc::fifo::SingleReaderSingleWriterFIFO<mplug::MidiEvent> mMidiDisplayQueue;
+  choc::messageloop::Timer mMidiDisplayTimer;
 };
 
 } // namespace mplug::app

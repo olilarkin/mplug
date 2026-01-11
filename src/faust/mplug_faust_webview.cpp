@@ -53,12 +53,22 @@ std::string generateFaustWebViewHTML(const ParameterMapping* mappings, std::size
       padding: 0;
     }
 
+    html, body {
+      overflow: hidden;
+    }
+
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       background-color: var(--bg-color);
       color: var(--text-color);
       padding: 16px;
-      min-height: 100vh;
+      height: 100vh;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+
+    body::-webkit-scrollbar {
+      display: none;
     }
 
     h1 {
@@ -264,63 +274,61 @@ std::string generateFaustWebViewHTML(const ParameterMapping* mappings, std::size
     .keyboard {
       display: flex;
       position: relative;
-      height: 120px;
+      height: 100px;
       user-select: none;
+      touch-action: none;
     }
 
     .white-key {
       flex: 1;
-      background: linear-gradient(to bottom, #f8f8f8, #e8e8e8);
-      border: 1px solid #ccc;
-      border-radius: 0 0 4px 4px;
+      height: 100%;
+      background: linear-gradient(to bottom, #fafafa 0%, #e8e8e8 100%);
+      border: 1px solid #bbb;
+      border-top: none;
+      border-radius: 0 0 5px 5px;
       cursor: pointer;
       position: relative;
       z-index: 1;
+      margin-right: -1px;
     }
 
     .white-key:hover {
-      background: linear-gradient(to bottom, #ffffff, #f0f0f0);
+      background: linear-gradient(to bottom, #ffffff 0%, #f0f0f0 100%);
     }
 
     .white-key.active {
-      background: linear-gradient(to bottom, var(--accent-color), var(--accent-hover));
+      background: linear-gradient(to bottom, #ddd 0%, #ccc 100%);
     }
 
     .black-key {
-      width: 60%;
-      height: 65%;
-      background: linear-gradient(to bottom, #333, #111);
-      border-radius: 0 0 3px 3px;
+      width: 5.5%;
+      height: 60%;
+      background: linear-gradient(to bottom, #404040 0%, #1a1a1a 100%);
+      border-radius: 0 0 4px 4px;
       position: absolute;
+      top: 0;
       z-index: 2;
       cursor: pointer;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.3);
     }
 
     .black-key:hover {
-      background: linear-gradient(to bottom, #444, #222);
+      background: linear-gradient(to bottom, #505050 0%, #2a2a2a 100%);
     }
 
     .black-key.active {
-      background: linear-gradient(to bottom, #4a7acc, #3a6abb);
+      background: linear-gradient(to bottom, #333 0%, #111 100%);
+      height: 58%;
     }
 
     .key-label {
       position: absolute;
-      bottom: 8px;
+      bottom: 6px;
       left: 50%;
       transform: translateX(-50%);
-      font-size: 10px;
-      color: #888;
+      font-size: 9px;
+      color: #999;
       pointer-events: none;
-    }
-
-    .white-key .key-label {
-      color: #666;
-    }
-
-    .black-key .key-label {
-      color: #888;
-      bottom: 4px;
     }
   </style>
 </head>
@@ -549,17 +557,23 @@ std::string generateFaustWebViewHTML(const ParameterMapping* mappings, std::size
         keyboardEl.appendChild(key);
       }
 
-      // Create black keys
+      // Create black keys - position them between white keys
+      const whiteKeyWidth = 100 / totalWhiteKeys;
+      const blackKeyWidth = 5.5; // matches CSS width
+
       for (let octave = 0; octave < numOctaves; octave++) {
         for (let i = 0; i < blackNotes.length; i++) {
           const noteInOctave = blackNotes[i];
           const midiNote = (baseOctave + octave) * 12 + noteInOctave;
-          const position = blackKeyPositions[i] + octave * 7;
+          // Position relative to white key index
+          const whiteKeyIndex = blackKeyPositions[i] + octave * 7;
+          // Center black key on the boundary between white keys
+          const leftPos = (whiteKeyIndex + 1) * whiteKeyWidth - blackKeyWidth / 2;
 
           const key = document.createElement('div');
           key.className = 'black-key';
           key.dataset.note = midiNote;
-          key.style.left = `calc(${position / totalWhiteKeys * 100}% + ${100 / totalWhiteKeys / 2}% - 4%)`;
+          key.style.left = `${leftPos}%`;
 
           keyboardEl.appendChild(key);
         }
