@@ -165,7 +165,7 @@ lldb -- clap-validator validate --in-process --test-filter <test> /path/to/plugi
 ## Related
 
 - CLAP SDK: `/Users/oli/Dev/mplug/modules/clap/`
-- pluginval (also validates CLAP via JUCE): See `pluginval.md` skill
+- pluginval: Does NOT support CLAP - see `pluginval.md` skill for VST3/AU validation
 - VST3 validation: See `vst3-validator.md` skill
 - AudioUnit validation: See `auval.md` skill
 

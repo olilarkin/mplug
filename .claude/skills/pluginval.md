@@ -1,6 +1,6 @@
 # pluginval Skill
 
-Use this skill to validate audio plugins using Tracktion's pluginval tool. pluginval is a cross-platform validator that tests VST2, VST3, and AudioUnit plugins.
+Use this skill to validate audio plugins using Tracktion's pluginval tool. pluginval is a cross-platform validator that tests VST3 and AudioUnit plugins (does NOT support CLAP).
 
 ## Installation
 
@@ -156,13 +156,33 @@ Use `--repeat 3` to catch race conditions, or `--seed` to reproduce specific fai
 - Ensure the plugin is properly signed (macOS)
 - Check the plugin format is supported
 
+## Known Limitations
+
+### No CLAP Support
+pluginval does not support CLAP format. Use `clap-validator` for CLAP plugins.
+
+### Multi-Bus VST3 Plugins May Crash
+Plugins with multiple audio buses (e.g., multi-output instruments, sidechain effects) may cause pluginval to crash during VST3 validation. This is a known pluginval limitation.
+
+**Workaround:** If pluginval crashes on your VST3:
+1. Use the official Steinberg VST3 validator instead
+2. Test the AU version with pluginval (usually works)
+3. Verify with `auval` for AU format
+
+**Affected mPlug examples:**
+- MPlugDrumMachine (5 output buses) - crashes pluginval VST3
+- MPlugSidechainCompressor (2 input buses) - crashes pluginval VST3
+
+Both pass Steinberg's validator and auval, indicating this is a pluginval issue.
+
 ## Comparison with Other Validators
 
 | Tool | Formats | Platform | Focus |
 |------|---------|----------|-------|
-| pluginval | VST2, VST3, AU | Cross-platform | Comprehensive, CI-friendly |
+| pluginval | VST3, AU | Cross-platform | Comprehensive, CI-friendly |
 | auval | AU only | macOS | Apple's official AU validator |
 | VST3 validator | VST3 only | Cross-platform | Steinberg's official validator |
+| clap-validator | CLAP only | Cross-platform | CLAP consortium's validator |
 
 ## Related
 

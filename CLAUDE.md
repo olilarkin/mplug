@@ -135,3 +135,23 @@ Example usage:
 ```
 
 See `.claude/skills/screenshot.md` for full documentation.
+
+## Plugin Validation
+
+Use the validation skills to test plugins for compatibility and correctness:
+
+| Format | Validator | Skill |
+|--------|-----------|-------|
+| VST3 | Steinberg validator | `.claude/skills/vst3-validator.md` |
+| VST3 | pluginval | `.claude/skills/pluginval.md` |
+| AudioUnit | auval | `.claude/skills/auval.md` |
+| AudioUnit | pluginval | `.claude/skills/pluginval.md` |
+| CLAP | clap-validator | `.claude/skills/clap-validator.md` |
+| VST3 UI | EditorHost | `.claude/skills/vst3-editorhost.md` |
+
+**Recommended validation strategy:**
+- VST3: Run both Steinberg validator and pluginval
+- AudioUnit: Run both auval and pluginval
+- CLAP: Run clap-validator (pluginval does not support CLAP)
+
+**Note:** pluginval may crash on multi-bus VST3 plugins. If this happens, use the official Steinberg validator instead.
