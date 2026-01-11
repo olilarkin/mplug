@@ -83,11 +83,14 @@ function(mplug_add_audiounit target_name)
 #include \"${AU_PLUGIN_HEADER}\"
 #include \"mplug_audiounit_factory.h\"
 
-MPLUG_AUDIOUNIT(${AU_PLUGIN_CLASS}, ${AU_FACTORY_NAME})
+MPLUG_AUDIOUNIT_WITH_BUNDLE_ID(${AU_PLUGIN_CLASS}, ${AU_FACTORY_NAME}, \"${AU_IDENTIFIER}\")
 ")
 
+  # Add Cocoa UI source for editor support
+  set(AU_COCOAUI_SOURCE "${MPLUG_SOURCE_DIR}/src/formats/audiounit/mplug_audiounit_cocoaui.mm")
+
   # Create the AudioUnit bundle
-  add_library(${target_name} MODULE ${AU_SOURCES} ${AU_ENTRY_FILE})
+  add_library(${target_name} MODULE ${AU_SOURCES} ${AU_ENTRY_FILE} ${AU_COCOAUI_SOURCE})
 
   set_target_properties(${target_name} PROPERTIES
     BUNDLE TRUE
@@ -105,6 +108,7 @@ MPLUG_AUDIOUNIT(${AU_PLUGIN_CLASS}, ${AU_FACTORY_NAME})
       choc
       "-framework AudioToolbox"
       "-framework AudioUnit"
+      "-framework Cocoa"
       "-framework CoreAudio"
       "-framework CoreFoundation"
       "-framework Foundation"

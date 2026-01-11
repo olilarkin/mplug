@@ -5,6 +5,7 @@
 #include <AudioToolbox/AudioComponent.h>
 #include <AudioUnit/AudioUnit.h>
 #include <AudioUnit/AUComponent.h>
+#include <AudioUnit/AudioUnitCarbonView.h>
 #include <choc/audio/choc_SampleBuffers.h>
 
 #include <CoreFoundation/CoreFoundation.h>
@@ -13,10 +14,13 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <dlfcn.h>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <vector>
+
+#include "mplug_audiounit_editor.h"
 
 namespace mplug::au
 {
@@ -29,17 +33,19 @@ struct PropertyListener
 };
 
 template<Plugin PluginType>
-class AudioUnitAdapter
+class AudioUnitAdapter : public MPlugAUEditorHost
 {
 public:
   explicit AudioUnitAdapter(AudioComponentInstance instance,
                             OSType componentType = 'aufx',
                             OSType componentSubtype = '????',
-                            OSType componentManufacturer = '????')
+                            OSType componentManufacturer = '????',
+                            const char* bundleID = nullptr)
     : mInstance(instance)
     , mComponentType(componentType)
     , mComponentSubtype(componentSubtype)
     , mComponentManufacturer(componentManufacturer)
+    , mBundleID(bundleID ? bundleID : "")
   {
     // Pre-allocate scratch buffer for both input and output channels
     const auto inputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
@@ -49,7 +55,10 @@ public:
     mInputChannelPointers.resize(inputChannels);
   }
 
-  ~AudioUnitAdapter() = default;
+  ~AudioUnitAdapter() override
+  {
+    destroyEditor();
+  }
 
   // Non-copyable
   AudioUnitAdapter(const AudioUnitAdapter&) = delete;
@@ -233,6 +242,27 @@ public:
         {
           if (dataSize) *dataSize = sizeof(CFDictionaryRef);
           if (writable) *writable = true;
+          return noErr;
+        }
+        return kAudioUnitErr_InvalidScope;
+
+      case kAudioUnitProperty_CocoaUI:
+        if constexpr (mplug::hasEditor<PluginType>())
+        {
+          if (scope == kAudioUnitScope_Global)
+          {
+            if (dataSize) *dataSize = sizeof(AudioUnitCocoaViewInfo);
+            if (writable) *writable = false;
+            return noErr;
+          }
+        }
+        return kAudioUnitErr_InvalidProperty;
+
+      case kMPlugEditorHostPropertyID:
+        if (scope == kAudioUnitScope_Global)
+        {
+          if (dataSize) *dataSize = sizeof(void*);
+          if (writable) *writable = false;
           return noErr;
         }
         return kAudioUnitErr_InvalidScope;
@@ -593,6 +623,83 @@ public:
 
         *static_cast<CFDictionaryRef*>(data) = dict;
         *dataSize = sizeof(CFDictionaryRef);
+        return noErr;
+      }
+
+      case kAudioUnitProperty_CocoaUI:
+      {
+        if constexpr (mplug::hasEditor<PluginType>())
+        {
+          if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope;
+          if (*dataSize < sizeof(AudioUnitCocoaViewInfo)) return kAudioUnitErr_InvalidPropertyValue;
+
+          auto* viewInfo = static_cast<AudioUnitCocoaViewInfo*>(data);
+
+          // Find the bundle using the bundle identifier (like iPlug2 does)
+          CFBundleRef bundle = nullptr;
+          if (!mBundleID.empty())
+          {
+            CFStringRef bundleIDStr = CFStringCreateWithCString(kCFAllocatorDefault, mBundleID.c_str(), kCFStringEncodingUTF8);
+            bundle = CFBundleGetBundleWithIdentifier(bundleIDStr);
+            CFRelease(bundleIDStr);
+          }
+
+          if (bundle)
+          {
+            viewInfo->mCocoaAUViewBundleLocation = CFBundleCopyBundleURL(bundle);
+          }
+          else
+          {
+            // Fallback: Find the bundle using dladdr
+            Dl_info info;
+            if (dladdr(static_cast<const void*>(this), &info) && info.dli_fname)
+            {
+              CFStringRef pathStr = CFStringCreateWithCString(kCFAllocatorDefault, info.dli_fname, kCFStringEncodingUTF8);
+              CFURLRef libURL = CFURLCreateWithFileSystemPath(kCFAllocatorDefault, pathStr, kCFURLPOSIXPathStyle, false);
+              CFRelease(pathStr);
+
+              if (libURL)
+              {
+                // Go up: MacOS -> Contents -> .component bundle
+                CFURLRef macosURL = CFURLCreateCopyDeletingLastPathComponent(kCFAllocatorDefault, libURL);
+                CFURLRef contentsURL = CFURLCreateCopyDeletingLastPathComponent(kCFAllocatorDefault, macosURL);
+                CFURLRef bundleURL = CFURLCreateCopyDeletingLastPathComponent(kCFAllocatorDefault, contentsURL);
+
+                CFRelease(libURL);
+                CFRelease(macosURL);
+                CFRelease(contentsURL);
+
+                viewInfo->mCocoaAUViewBundleLocation = bundleURL;
+              }
+            }
+          }
+
+          if (!viewInfo->mCocoaAUViewBundleLocation)
+          {
+            // Last resort fallback
+            viewInfo->mCocoaAUViewBundleLocation = CFBundleCopyBundleURL(CFBundleGetMainBundle());
+          }
+
+          viewInfo->mCocoaAUViewClass[0] = CFStringCreateWithCString(
+            kCFAllocatorDefault,
+            "MPlugAUCocoaViewFactory",
+            kCFStringEncodingUTF8
+          );
+
+          *dataSize = sizeof(AudioUnitCocoaViewInfo);
+          return noErr;
+        }
+        return kAudioUnitErr_InvalidProperty;
+      }
+
+      case kMPlugEditorHostPropertyID:
+      {
+        if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope;
+        if (*dataSize < sizeof(void*)) return kAudioUnitErr_InvalidPropertyValue;
+
+        // Return pointer to this adapter as the editor host
+        *static_cast<MPlugAUEditorHost**>(data) = static_cast<MPlugAUEditorHost*>(this);
+        *dataSize = sizeof(void*);
         return noErr;
       }
 
@@ -1141,6 +1248,52 @@ public:
   static constexpr int outputChannels() { return totalOutputChannels<PluginType>(); }
   static constexpr std::size_t paramCount() { return PluginType::parameterCount(); }
 
+  // MPlugAUEditorHost interface implementation
+  bool hasEditor() const override
+  {
+    return mplug::hasEditor<PluginType>();
+  }
+
+  void* createEditor(void* parentView) override
+  {
+    if constexpr (mplug::hasEditor<PluginType>())
+    {
+      mEditorView = mPlugin.createEditor(parentView, WindowType::Cocoa);
+      return mEditorView;
+    }
+    return nullptr;
+  }
+
+  void destroyEditor() override
+  {
+    if constexpr (mplug::hasEditor<PluginType>())
+    {
+      if (mEditorView)
+      {
+        mPlugin.destroyEditor();
+        mEditorView = nullptr;
+      }
+    }
+  }
+
+  int getDefaultEditorWidth() const override
+  {
+    if constexpr (mplug::hasEditor<PluginType>())
+    {
+      return PluginType::defaultEditorSize().width;
+    }
+    return 400;
+  }
+
+  int getDefaultEditorHeight() const override
+  {
+    if constexpr (mplug::hasEditor<PluginType>())
+    {
+      return PluginType::defaultEditorSize().height;
+    }
+    return 300;
+  }
+
 private:
   static constexpr std::size_t countChannelConfigurations()
   {
@@ -1196,6 +1349,7 @@ private:
   OSType mComponentType;
   OSType mComponentSubtype;
   OSType mComponentManufacturer;
+  std::string mBundleID;
 
   double mSampleRate = 44100.0;
   UInt32 mMaxFramesPerSlice = 1024;
@@ -1231,6 +1385,9 @@ private:
 
   std::vector<float> mInputBuffer;
   std::vector<float*> mInputChannelPointers;
+
+  // Editor view handle
+  void* mEditorView = nullptr;
 };
 
 } // namespace mplug::au
