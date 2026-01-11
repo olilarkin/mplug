@@ -1,6 +1,10 @@
 build
-build-xcode
+build-*
 .cache
 .claude/settings.local.json
 .env
+
+# Doxygen
+Documentation/html
+Documentation/doxygen_warnings.txt
 
