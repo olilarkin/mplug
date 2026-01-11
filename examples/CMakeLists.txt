@@ -1,5 +1,6 @@
 add_subdirectory(gain)
 add_subdirectory(synth)
+add_subdirectory(distortion)
 add_subdirectory(mono_stereo)
 add_subdirectory(sidechain)
 add_subdirectory(surround)

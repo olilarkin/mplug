@@ -60,11 +60,28 @@ struct ParameterInfo
   ParameterFlags flags = ParameterFlags::Automatable;
   ParameterUnit unit = ParameterUnit::Generic;
 
+  // Value strings for enumerated (stepped) parameters
+  // Use with makeValueStrings() helper for compile-time initialization
+  const std::string_view* valueStrings = nullptr;
+  std::size_t valueStringCount = 0;
+
   constexpr bool isAutomatable() const { return hasFlag(flags, ParameterFlags::Automatable); }
   constexpr bool isStepped() const { return hasFlag(flags, ParameterFlags::Stepped); }
   constexpr bool isHidden() const { return hasFlag(flags, ParameterFlags::Hidden); }
   constexpr bool isBypass() const { return hasFlag(flags, ParameterFlags::Bypass); }
   constexpr bool isReadOnly() const { return hasFlag(flags, ParameterFlags::ReadOnly); }
+  constexpr bool hasValueStrings() const { return valueStrings != nullptr && valueStringCount > 0; }
+
+  // Get value string for a given value (returns empty if out of range or no strings)
+  constexpr std::string_view getValueString(double value) const
+  {
+    if (!hasValueStrings())
+      return {};
+    auto index = static_cast<std::size_t>(value - minValue + 0.5);
+    if (index >= valueStringCount)
+      return {};
+    return valueStrings[index];
+  }
 };
 
 enum class BusType
