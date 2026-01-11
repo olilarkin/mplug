@@ -430,7 +430,7 @@ static_assert(mplug::Plugin<${target_name}>, \"${target_name} must satisfy the P
   )
 
   # Add Faust include directories to all targets
-  foreach(suffix AUv2 Clap VST3 App Cli)
+  foreach(suffix AUv2 Clap VST3 App Cli Python)
     if(TARGET ${target_name}${suffix})
       target_include_directories(${target_name}${suffix}
         PRIVATE
@@ -439,6 +439,18 @@ static_assert(mplug::Plugin<${target_name}>, \"${target_name} must satisfy the P
       )
     endif()
   endforeach()
+
+  # Python target needs explicit linking to mplug_faust (not inherited from mplug_add_plugin)
+  if(TARGET ${target_name}Python)
+    target_link_libraries(${target_name}Python PRIVATE mplug_faust)
+    if(APPLE)
+      target_link_libraries(${target_name}Python PRIVATE
+        "-framework CoreFoundation"
+        "-framework CoreServices"
+        "-framework Foundation"
+      )
+    endif()
+  endif()
 endfunction()
 
 # Internal: Production mode - compile DSP to C++ at build time

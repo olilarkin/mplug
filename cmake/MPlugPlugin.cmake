@@ -219,6 +219,9 @@ function(mplug_add_plugin name_prefix)
     PLUGIN_HEADER ${PLUG_PLUGIN_HEADER}
     SOURCES ${PLUG_SOURCES}
   )
+  if(TARGET ${name_prefix}Cli AND PLUG_LINK_LIBRARIES)
+    target_link_libraries(${name_prefix}Cli PRIVATE ${PLUG_LINK_LIBRARIES})
+  endif()
 
   # Python module (headless - no editor sources)
   mplug_add_python(${name_prefix}Python
@@ -227,5 +230,8 @@ function(mplug_add_plugin name_prefix)
     MODULE_NAME ${PLUG_PYTHON_MODULE}
     SOURCES ${PLUG_SOURCES}
   )
+  if(TARGET ${name_prefix}Python AND PLUG_LINK_LIBRARIES)
+    target_link_libraries(${name_prefix}Python PRIVATE ${PLUG_LINK_LIBRARIES})
+  endif()
 
 endfunction()
