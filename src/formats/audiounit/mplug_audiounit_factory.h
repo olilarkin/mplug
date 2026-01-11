@@ -178,7 +178,8 @@ private:
     AudioComponentPlugInInterface interface;
     AudioComponentDescription desc;
     void (*destruct)(void* memory);
-    void* pad;
+    const char* bundleID;
+    const char* viewClassName;
     alignas(Adapter) char storage[sizeof(Adapter)];
   };
 
@@ -203,6 +204,7 @@ public:
     AudioComponentDescription desc;
     void (*destruct)(void* memory);
     const char* bundleID;
+    const char* viewClassName;
     alignas(Adapter) char storage[sizeof(Adapter)];
   };
 
@@ -219,7 +221,8 @@ public:
       instance->desc.componentType,
       instance->desc.componentSubType,
       instance->desc.componentManufacturer,
-      instance->bundleID
+      instance->bundleID,
+      instance->viewClassName
     );
     return noErr;
   }
@@ -232,7 +235,9 @@ public:
     return noErr;
   }
 
-  static AudioComponentPlugInInterface* Factory(const AudioComponentDescription* desc, const char* bundleID = nullptr)
+  static AudioComponentPlugInInterface* Factory(const AudioComponentDescription* desc,
+                                                 const char* bundleID = nullptr,
+                                                 const char* viewClassName = nullptr)
   {
     auto* instance = static_cast<Instance*>(std::malloc(sizeof(Instance)));
     if (!instance)
@@ -247,6 +252,7 @@ public:
     instance->desc = desc ? *desc : AudioComponentDescription{};
     instance->destruct = Destruct;
     instance->bundleID = bundleID;
+    instance->viewClassName = viewClassName;
 
     return &instance->interface;
   }
@@ -255,7 +261,7 @@ public:
 } // namespace mplug::au
 
 // Registration macro - generates the extern "C" factory function
-// MPLUG_AUDIOUNIT_WITH_BUNDLE_ID is preferred as it enables Cocoa UI support
+// MPLUG_AUDIOUNIT_FULL is preferred as it enables Cocoa UI support with unique class names
 #define MPLUG_AUDIOUNIT(PluginClass, FactoryName)                                              \
   static_assert(::mplug::Plugin<PluginClass>,                                                  \
                 #PluginClass " must satisfy the mplug::Plugin concept");                       \
@@ -265,7 +271,7 @@ public:
     return ::mplug::au::AudioUnitFactory<PluginClass>::Factory(desc);                          \
   }
 
-// Registration macro with bundle ID for Cocoa UI support
+// Registration macro with bundle ID (deprecated - use MPLUG_AUDIOUNIT_FULL)
 #define MPLUG_AUDIOUNIT_WITH_BUNDLE_ID(PluginClass, FactoryName, BundleID)                     \
   static_assert(::mplug::Plugin<PluginClass>,                                                  \
                 #PluginClass " must satisfy the mplug::Plugin concept");                       \
@@ -273,4 +279,14 @@ public:
   void* FactoryName(const AudioComponentDescription* desc)                                     \
   {                                                                                            \
     return ::mplug::au::AudioUnitFactory<PluginClass>::Factory(desc, BundleID);                \
+  }
+
+// Full registration macro with bundle ID and view class name for Cocoa UI support
+#define MPLUG_AUDIOUNIT_FULL(PluginClass, FactoryName, BundleID, ViewClassName)                \
+  static_assert(::mplug::Plugin<PluginClass>,                                                  \
+                #PluginClass " must satisfy the mplug::Plugin concept");                       \
+  extern "C" __attribute__((visibility("default")))                                            \
+  void* FactoryName(const AudioComponentDescription* desc)                                     \
+  {                                                                                            \
+    return ::mplug::au::AudioUnitFactory<PluginClass>::Factory(desc, BundleID, ViewClassName); \
   }

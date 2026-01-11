@@ -9,12 +9,20 @@
 
 #include "mplug_audiounit_editor.h"
 
-// Factory class that creates views for AudioUnits
-// The class name "MPlugAUCocoaViewFactory" must match what's returned by kAudioUnitProperty_CocoaUI
-@interface MPlugAUCocoaViewFactory : NSObject <AUCocoaUIBase>
+// MPLUG_AU_VIEW_CLASS must be defined uniquely per plugin to avoid Objective-C runtime collisions
+// It should match what's returned by kAudioUnitProperty_CocoaUI
+#ifndef MPLUG_AU_VIEW_CLASS
+  #error "MPLUG_AU_VIEW_CLASS must be defined (e.g., -DMPLUG_AU_VIEW_CLASS=MyPluginViewFactory)"
+#endif
+
+// Helper macros to stringify the class name
+#define MPLUG_STRINGIFY2(x) #x
+#define MPLUG_STRINGIFY(x) MPLUG_STRINGIFY2(x)
+
+@interface MPLUG_AU_VIEW_CLASS : NSObject <AUCocoaUIBase>
 @end
 
-@implementation MPlugAUCocoaViewFactory
+@implementation MPLUG_AU_VIEW_CLASS
 
 - (unsigned)interfaceVersion
 {

@@ -40,12 +40,14 @@ public:
                             OSType componentType = 'aufx',
                             OSType componentSubtype = '????',
                             OSType componentManufacturer = '????',
-                            const char* bundleID = nullptr)
+                            const char* bundleID = nullptr,
+                            const char* viewClassName = nullptr)
     : mInstance(instance)
     , mComponentType(componentType)
     , mComponentSubtype(componentSubtype)
     , mComponentManufacturer(componentManufacturer)
     , mBundleID(bundleID ? bundleID : "")
+    , mViewClassName(viewClassName ? viewClassName : "")
   {
     // Pre-allocate scratch buffer for both input and output channels
     const auto inputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
@@ -682,7 +684,7 @@ public:
 
           viewInfo->mCocoaAUViewClass[0] = CFStringCreateWithCString(
             kCFAllocatorDefault,
-            "MPlugAUCocoaViewFactory",
+            mViewClassName.empty() ? "MPlugAUCocoaViewFactory" : mViewClassName.c_str(),
             kCFStringEncodingUTF8
           );
 
@@ -1350,6 +1352,7 @@ private:
   OSType mComponentSubtype;
   OSType mComponentManufacturer;
   std::string mBundleID;
+  std::string mViewClassName;
 
   double mSampleRate = 44100.0;
   UInt32 mMaxFramesPerSlice = 1024;

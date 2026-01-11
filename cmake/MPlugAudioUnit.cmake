@@ -76,6 +76,9 @@ function(mplug_add_audiounit target_name)
   set(INFO_PLIST_OUT "${CMAKE_CURRENT_BINARY_DIR}/${target_name}-Info.plist")
   configure_file("${INFO_PLIST_IN}" "${INFO_PLIST_OUT}" @ONLY)
 
+  # Generate unique view class name to avoid Objective-C runtime collisions
+  set(AU_VIEW_CLASS "${AU_PLUGIN_CLASS}ViewFactory")
+
   # Generate the AudioUnit entry point source file (Objective-C++)
   set(AU_ENTRY_FILE "${CMAKE_CURRENT_BINARY_DIR}/${target_name}_au_entry.mm")
   file(WRITE "${AU_ENTRY_FILE}"
@@ -83,7 +86,7 @@ function(mplug_add_audiounit target_name)
 #include \"${AU_PLUGIN_HEADER}\"
 #include \"mplug_audiounit_factory.h\"
 
-MPLUG_AUDIOUNIT_WITH_BUNDLE_ID(${AU_PLUGIN_CLASS}, ${AU_FACTORY_NAME}, \"${AU_IDENTIFIER}\")
+MPLUG_AUDIOUNIT_FULL(${AU_PLUGIN_CLASS}, ${AU_FACTORY_NAME}, \"${AU_IDENTIFIER}\", \"${AU_VIEW_CLASS}\")
 ")
 
   # Add Cocoa UI source for editor support
@@ -124,6 +127,7 @@ MPLUG_AUDIOUNIT_WITH_BUNDLE_ID(${AU_PLUGIN_CLASS}, ${AU_FACTORY_NAME}, \"${AU_ID
   target_compile_definitions(${target_name}
     PRIVATE
       MPLUG_BUILDING_AUDIOUNIT=1
+      MPLUG_AU_VIEW_CLASS=${AU_VIEW_CLASS}
   )
 
   # Generate PkgInfo for non-Xcode builds
