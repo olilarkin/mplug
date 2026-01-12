@@ -1,3 +1,8 @@
+---
+name: validate-pluginval
+description: Use this skill to validate VST3 and AudioUnit plugins with pluginval, if installed.
+---
+
 # pluginval Skill
 
 Use this skill to validate audio plugins using Tracktion's pluginval tool. pluginval is a cross-platform validator that tests VST3 and AudioUnit plugins (does NOT support CLAP).
@@ -29,13 +34,13 @@ pluginval must be downloaded and installed manually:
 
 ```bash
 # Validate VST3
-/Applications/pluginval.app/Contents/MacOS/pluginval --strictness-level 5 /Users/oli/Dev/mplug/build/debug/out/MPlugGain.vst3
+/Applications/pluginval.app/Contents/MacOS/pluginval --strictness-level 5 MPLUG_ROOT/build/debug/out/MPlugGain.vst3
 
 # Validate AudioUnit
 /Applications/pluginval.app/Contents/MacOS/pluginval --strictness-level 5 ~/Library/Audio/Plug-Ins/Components/MPlugGain.component
 
 # Validate FaustEffect
-/Applications/pluginval.app/Contents/MacOS/pluginval --strictness-level 5 /Users/oli/Dev/mplug/build/debug/out/FaustEffect.vst3
+/Applications/pluginval.app/Contents/MacOS/pluginval --strictness-level 5 MPLUG_ROOT/build/debug/out/FaustEffect.vst3
 ```
 
 ## Strictness Levels

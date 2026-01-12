@@ -1,6 +1,10 @@
+---
+name: mplug-screenshot
+description: Use this skill to capture screenshots of MPLUG standalone apps during UI development and iteration.
+---
+
 # Screenshot Skill for MPLUG UI Iteration
 
-Use this skill to capture screenshots of MPLUG standalone apps during UI development and iteration.
 
 **IMPORTANT**: Do NOT use the operating system screenshot functionality. Always use this skill instead - it captures only the content view (no window chrome), produces smaller JPEG files, and is optimized for fast upload and analysis.
 
@@ -13,7 +17,7 @@ To capture a screenshot of a plugin's UI:
 cmake --build --preset debug
 
 # Capture screenshot (default: JPEG at 50% scale, no window chrome)
-"/Users/oli/Dev/MyPlug/build/debug/out/<App Name>.app/Contents/MacOS/<App Name>" --screenshot=/tmp/screenshot.jpg --screenshot-delay=1000
+"MPLUG_ROOT/build/debug/out/<App Name>.app/Contents/MacOS/<App Name>" --screenshot=/tmp/screenshot.jpg --screenshot-delay=1000
 ```
 
 ## Available Apps
@@ -39,17 +43,17 @@ cmake --build --preset debug
 
 ### Capture MPlug Gain UI
 ```bash
-"/Users/oli/Dev/MyPlug/build/debug/out/MPlug Gain.app/Contents/MacOS/MPlug Gain" --screenshot=/tmp/gain.jpg
+"MPLUG_ROOT/build/debug/out/MPlug Gain.app/Contents/MacOS/MPlug Gain" --screenshot=/tmp/gain.jpg
 ```
 
 ### Capture MPlug Synth with custom parameter
 ```bash
-"/Users/oli/Dev/MyPlug/build/debug/out/MPlug Synth.app/Contents/MacOS/MPlug Synth" --screenshot=/tmp/synth.jpg --screenshot-delay=1000 --param=Frequency=880
+"MPLUG_ROOT/build/debug/out/MPlug Synth.app/Contents/MacOS/MPlug Synth" --screenshot=/tmp/synth.jpg --screenshot-delay=1000 --param=Frequency=880
 ```
 
 ### Capture PNG (full quality, larger file)
 ```bash
-"/Users/oli/Dev/MyPlug/build/debug/out/MPlug Gain.app/Contents/MacOS/MPlug Gain" --screenshot=/tmp/gain.png
+"MPLUG_ROOT/build/debug/out/MPlug Gain.app/Contents/MacOS/MPlug Gain" --screenshot=/tmp/gain.png
 ```
 
 ## After Capturing

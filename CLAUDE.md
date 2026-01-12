@@ -13,6 +13,9 @@ MPLUG is a modern audio plugin framework inspired by iPlug2, targeting C++20 and
 cmake --preset debug && cmake --build --preset debug
 cmake --preset release && cmake --build --preset release
 
+# Build a specific plugin target (faster iteration)
+cmake --build --preset debug --target MPlugGain
+
 # Run tests
 ctest --preset debug
 
@@ -134,7 +137,7 @@ Example usage:
 "/Users/oli/Dev/MyPlug/build/debug/out/MPlug Synth.app/Contents/MacOS/MPlug Synth" --screenshot=/tmp/screenshot.jpg --screenshot-delay=1000
 ```
 
-See `.claude/skills/screenshot.md` for full documentation.
+See `.claude/skills/screenshot/` for full documentation.
 
 ## Plugin Validation
 
@@ -142,12 +145,12 @@ Use the validation skills to test plugins for compatibility and correctness:
 
 | Format | Validator | Skill |
 |--------|-----------|-------|
-| VST3 | Steinberg validator | `.claude/skills/vst3-validator.md` |
-| VST3 | pluginval | `.claude/skills/pluginval.md` |
-| AudioUnit | auval | `.claude/skills/auval.md` |
-| AudioUnit | pluginval | `.claude/skills/pluginval.md` |
-| CLAP | clap-validator | `.claude/skills/clap-validator.md` |
-| VST3 UI | EditorHost | `.claude/skills/vst3-editorhost.md` |
+| VST3 | Steinberg validator | `.claude/skills/validate-vst3/` |
+| VST3 | pluginval | `.claude/skills/validate-pluginval/` |
+| AudioUnit | auval | `.claude/skills/validate-audiounit/` |
+| AudioUnit | pluginval | `.claude/skills/validate-pluginval/` |
+| CLAP | clap-validator | `.claude/skills/validate-clap/` |
+| VST3 UI | EditorHost | `.claude/skills/validate-vst3-editorhost/` |
 
 **Recommended validation strategy:**
 - VST3: Run both Steinberg validator and pluginval

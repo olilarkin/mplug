@@ -1,6 +1,8 @@
+---
+name: validate-audiounit
+description: Use this skill to validate AudioUnit v2 and v3 plugins using Apple's `auval` tool.
+---
 # AudioUnit Validation (auval) Skill
-
-Use this skill to validate AudioUnit plugins using Apple's `auval` tool.
 
 ## Basic Usage
 

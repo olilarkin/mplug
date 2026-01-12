@@ -1,3 +1,7 @@
+---
+name: validate-vst3-editorhost
+description: Use this skill to check VST3 plugins load their UI and that it looks correct
+---
 # VST3 EditorHost Skill
 
 Use this skill to test VST3 plugin UIs with the Steinberg EditorHost application.
@@ -13,33 +17,33 @@ The EditorHost is a minimal VST3 host that loads a plugin and displays its edito
 
 ```bash
 # Basic usage - load plugin and show UI
-/Users/oli/Dev/mplug/modules/vst3sdk/build/bin/Release/editorhost.app/Contents/MacOS/editorhost /path/to/plugin.vst3
+MPLUG_ROOT/modules/vst3sdk/build/bin/Release/editorhost.app/Contents/MacOS/editorhost /path/to/plugin.vst3
 
 # With component handler (tests host callbacks)
-/Users/oli/Dev/mplug/modules/vst3sdk/build/bin/Release/editorhost.app/Contents/MacOS/editorhost --componentHandler /path/to/plugin.vst3
+MPLUG_ROOT/modules/vst3sdk/build/bin/Release/editorhost.app/Contents/MacOS/editorhost --componentHandler /path/to/plugin.vst3
 
 # Open second window (tests multiple editor instances)
-/Users/oli/Dev/mplug/modules/vst3sdk/build/bin/Release/editorhost.app/Contents/MacOS/editorhost --secondWindow /path/to/plugin.vst3
+MPLUG_ROOT/modules/vst3sdk/build/bin/Release/editorhost.app/Contents/MacOS/editorhost --secondWindow /path/to/plugin.vst3
 
 # Specify a particular effect class by UID
-/Users/oli/Dev/mplug/modules/vst3sdk/build/bin/Release/editorhost.app/Contents/MacOS/editorhost --uid "ABCD1234..." /path/to/plugin.vst3
+MPLUG_ROOT/modules/vst3sdk/build/bin/Release/editorhost.app/Contents/MacOS/editorhost --uid "ABCD1234..." /path/to/plugin.vst3
 ```
 
 ## Examples
 
 ### Test MPlugGain VST3 UI
 ```bash
-/Users/oli/Dev/mplug/modules/vst3sdk/build/bin/Release/editorhost.app/Contents/MacOS/editorhost /Users/oli/Dev/mplug/build/debug/out/MPlugGain.vst3
+MPLUG_ROOT/modules/vst3sdk/build/bin/Release/editorhost.app/Contents/MacOS/editorhost MPLUG_ROOT/build/debug/out/MPlugGain.vst3
 ```
 
 ### Test FaustEffect VST3 UI
 ```bash
-/Users/oli/Dev/mplug/modules/vst3sdk/build/bin/Release/editorhost.app/Contents/MacOS/editorhost /Users/oli/Dev/mplug/build/debug/out/FaustEffect.vst3
+MPLUG_ROOT/modules/vst3sdk/build/bin/Release/editorhost.app/Contents/MacOS/editorhost MPLUG_ROOT/build/debug/out/FaustEffect.vst3
 ```
 
 ### Test with Component Handler
 ```bash
-/Users/oli/Dev/mplug/modules/vst3sdk/build/bin/Release/editorhost.app/Contents/MacOS/editorhost --componentHandler /Users/oli/Dev/mplug/build/debug/out/MPlugGain.vst3
+MPLUG_ROOT/modules/vst3sdk/build/bin/Release/editorhost.app/Contents/MacOS/editorhost --componentHandler MPLUG_ROOT/build/debug/out/MPlugGain.vst3
 ```
 
 ## Building EditorHost
@@ -47,7 +51,7 @@ The EditorHost is a minimal VST3 host that loads a plugin and displays its edito
 If the editorhost isn't built yet:
 
 ```bash
-cd /Users/oli/Dev/mplug/modules/vst3sdk
+cd MPLUG_ROOT/modules/vst3sdk
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target editorhost
 ```
@@ -71,5 +75,5 @@ cmake --build build --target editorhost
 
 ## Related
 
-- Use `validator` to test plugin functionality: `/Users/oli/Dev/mplug/modules/vst3sdk/build/bin/Release/validator /path/to/plugin.vst3`
+- Use `validator` to test plugin functionality: `MPLUG_ROOT/modules/vst3sdk/build/bin/Release/validator /path/to/plugin.vst3`
 - Use `auval` for AudioUnit validation: `auval -v aufx <subtype> <manufacturer>`

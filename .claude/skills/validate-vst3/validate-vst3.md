@@ -1,25 +1,30 @@
+---
+name: validate-pluginval
+description: Use this skill to validate VST3 plugins using Steinberg's validator tool, which must be built
+---
+
 # VST3 Validator Skill
 
-Use this skill to validate VST3 plugins using Steinberg's validator tool.
+Use this skill to validate VST3 plugins using Steinberg's validator tool
 
 ## Basic Usage
 
 ```bash
 # Validate a VST3 plugin
-/Users/oli/Dev/mplug/modules/vst3sdk/build/bin/Release/validator /path/to/plugin.vst3
+MPLUG_ROOT/modules/vst3sdk/build/bin/Release/validator /path/to/plugin.vst3
 ```
 
 ## Examples
 
 ```bash
 # Validate MPlugGain
-/Users/oli/Dev/mplug/modules/vst3sdk/build/bin/Release/validator /Users/oli/Dev/mplug/build/debug/out/MPlugGain.vst3
+MPLUG_ROOT/modules/vst3sdk/build/bin/Release/validator MPLUG_ROOT/build/debug/out/MPlugGain.vst3
 
 # Validate FaustEffect
-/Users/oli/Dev/mplug/modules/vst3sdk/build/bin/Release/validator /Users/oli/Dev/mplug/build/debug/out/FaustEffect.vst3
+MPLUG_ROOT/modules/vst3sdk/build/bin/Release/validator MPLUG_ROOT/build/debug/out/FaustEffect.vst3
 
 # Validate installed plugin
-/Users/oli/Dev/mplug/modules/vst3sdk/build/bin/Release/validator ~/Library/Audio/Plug-Ins/VST3/MPlugGain.vst3
+MPLUG_ROOT/modules/vst3sdk/build/bin/Release/validator ~/Library/Audio/Plug-Ins/VST3/MPlugGain.vst3
 ```
 
 ## Options
@@ -72,7 +77,7 @@ The validator runs multiple test suites:
 If the validator isn't built:
 
 ```bash
-cd /Users/oli/Dev/mplug/modules/vst3sdk
+cd MPLUG_ROOT/modules/vst3sdk
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target validator
 ```

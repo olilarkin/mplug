@@ -1,3 +1,8 @@
+---
+name: validate-clap
+description: Use this skill to validate CLAP plugins using clap-validator, if installed.
+---
+
 # CLAP Validator Skill
 
 Use this skill to validate CLAP plugins using the clap-validator tool.
