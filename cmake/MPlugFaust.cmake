@@ -161,12 +161,15 @@ function(_mplug_create_faust_library)
   add_library(mplug_faust STATIC
     ${MPLUG_SOURCE_DIR}/src/faust/mplug_faust_interpreter.cpp
     ${MPLUG_SOURCE_DIR}/src/faust/mplug_faust_webview.cpp
+    ${MPLUG_SOURCE_DIR}/src/faust/FaustUIMetadata.cpp
+    ${MPLUG_SOURCE_DIR}/src/faust/FaustWebViewUI.cpp
     ${FAUST_EDITOR_SOURCES}
   )
 
   target_include_directories(mplug_faust
     PUBLIC
       ${MPLUG_SOURCE_DIR}/include
+      ${MPLUG_SOURCE_DIR}/include/mplug/faust
       ${MPLUG_SOURCE_DIR}/src/faust
       ${FAUST_INCLUDE_DIR}
   )
@@ -313,6 +316,7 @@ function(mplug_add_faust_plugin target_name)
       AU_SUBTYPE "${FAUST_AU_SUBTYPE}"
       AUV3_SUBTYPE "${FAUST_AUV3_SUBTYPE}"
       AU_TYPE "${FAUST_AU_TYPE}"
+      MAX_PARAMETERS ${FAUST_MAX_PARAMETERS}
       VERSION "${FAUST_VERSION}"
       VENDOR "${FAUST_VENDOR}"
       CLAP_DESCRIPTION "${FAUST_CLAP_DESCRIPTION}"
@@ -457,7 +461,7 @@ endfunction()
 function(_mplug_faust_production_mode target_name)
   cmake_parse_arguments(PROD
     ""
-    "DSP_FILE;PLUGIN_ID;AU_SUBTYPE;AUV3_SUBTYPE;AU_TYPE;VERSION;VENDOR;CLAP_DESCRIPTION;VST3_CATEGORY;APP_NAME;INPUT_CHANNELS;OUTPUT_CHANNELS"
+    "DSP_FILE;PLUGIN_ID;AU_SUBTYPE;AUV3_SUBTYPE;AU_TYPE;VERSION;VENDOR;CLAP_DESCRIPTION;VST3_CATEGORY;APP_NAME;INPUT_CHANNELS;OUTPUT_CHANNELS;MAX_PARAMETERS"
     "CLAP_FEATURES;LIBRARY_PATHS"
     ${ARGN}
   )
@@ -480,11 +484,12 @@ function(_mplug_faust_production_mode target_name)
   set(ARCH_FILE "${MPLUG_SOURCE_DIR}/cmake/templates/mplug_faust_arch.cpp")
 
   # Custom command to compile DSP to C++
+  # Note: We don't use -cn to let Faust generate class "mydsp" - the architecture
+  # file wraps it in FAUST_CLASS_NAME which we define via compile definition
   add_custom_command(
     OUTPUT ${GENERATED_CPP} ${GENERATED_HEADER}
     COMMAND ${FAUST_EXECUTABLE}
       -a "${ARCH_FILE}"
-      -cn "${target_name}"
       -o "${GENERATED_CPP}"
       ${LIB_ARGS}
       "${PROD_DSP_FILE}"
@@ -521,12 +526,23 @@ function(_mplug_faust_production_mode target_name)
     PROPERTIES GENERATED TRUE
   )
 
-  # Add compile definition for compiled mode
-  foreach(suffix AUv2 Clap VST3 App Cli)
+  # Set default max parameters if not specified
+  if(NOT PROD_MAX_PARAMETERS)
+    set(PROD_MAX_PARAMETERS 64)
+  endif()
+
+  # Add compile definitions and Faust include directory for compiled mode
+  foreach(suffix AUv2 Clap VST3 App Cli Python)
     if(TARGET ${target_name}${suffix})
       target_compile_definitions(${target_name}${suffix}
         PRIVATE
           MPLUG_FAUST_COMPILED=1
+          FAUST_CLASS_NAME=${target_name}
+          FAUST_MAX_PARAMETERS=${PROD_MAX_PARAMETERS}
+      )
+      target_include_directories(${target_name}${suffix}
+        PRIVATE
+          ${FAUST_INCLUDE_DIR}
       )
     endif()
   endforeach()

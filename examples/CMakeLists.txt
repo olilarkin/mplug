@@ -12,6 +12,7 @@ add_subdirectory(multichannel_gain)
 if(MPLUG_ENABLE_FAUST)
   add_subdirectory(faust_effect)
   add_subdirectory(faust_synth)
+  add_subdirectory(faust_bell)
 endif()
 
 # WCLAP host example (requires Wasmtime, opt-in)

@@ -1,9 +1,12 @@
 // MPlug Faust WebView UI Generation
 
 #include <mplug/mplug_faust.h>
+#include <mplug/faust/FaustUIMetadata.h>
+#include <mplug/faust/FaustWebViewUI.h>
 
 #include <choc/text/choc_StringUtilities.h>
 
+#include <cstring>
 #include <map>
 #include <sstream>
 #include <string>
@@ -12,8 +15,167 @@
 namespace mplug::faust
 {
 
+namespace
+{
+
+// Check if parameter is a polyphonic control (should be hidden)
+bool isPolyParameter(const char* name)
+{
+  // Standard Faust polyphonic parameter names and voice controls
+  return (strcmp(name, "freq") == 0 || strcmp(name, "frequency") == 0 ||
+          strcmp(name, "gate") == 0 ||
+          strcmp(name, "gain") == 0 || strcmp(name, "velocity") == 0 ||
+          strcmp(name, "Panic") == 0 || strcmp(name, "panic") == 0);
+}
+
+// Convert ParameterMapping to enhanced ParameterMetadata
+ParameterMetadata convertParameter(const ParameterMapping& mapping, int index, bool isPolyphonic)
+{
+  ParameterMetadata meta;
+  meta.label = mapping.name;
+  meta.path = std::string("/") + (mapping.group[0] ? mapping.group : "Main") + "/" + mapping.name;
+  meta.index = index;
+  meta.min = static_cast<float>(mapping.min);
+  meta.max = static_cast<float>(mapping.max);
+  meta.defaultValue = static_cast<float>(mapping.init);
+  meta.step = static_cast<float>(mapping.step);
+  meta.isButton = mapping.isButton;
+  meta.isReadOnly = mapping.isReadOnly;
+
+  // Hide if explicitly hidden OR if it's a poly parameter in polyphonic mode
+  meta.hidden = hasFlag(mapping.flags, ParameterFlags::Hidden) ||
+                (isPolyphonic && isPolyParameter(mapping.name));
+
+  // Convert unit
+  switch (mapping.unit)
+  {
+    case ParameterUnit::Decibels:
+      meta.unit = "dB";
+      break;
+    case ParameterUnit::Percent:
+      meta.unit = "%";
+      break;
+    case ParameterUnit::Hertz:
+      meta.unit = "Hz";
+      break;
+    case ParameterUnit::Milliseconds:
+      meta.unit = "ms";
+      break;
+    case ParameterUnit::Seconds:
+      meta.unit = "s";
+      break;
+    case ParameterUnit::Semitones:
+      meta.unit = "st";
+      break;
+    case ParameterUnit::Cents:
+      meta.unit = "cents";
+      break;
+    case ParameterUnit::Octaves:
+      meta.unit = "oct";
+      break;
+    default:
+      meta.unit = "";
+  }
+
+  // Determine widget style
+  if (mapping.isButton)
+  {
+    meta.style = WidgetStyle::Button;
+  }
+  else if (mapping.max - mapping.min < 1.5 && mapping.step >= 0.99)
+  {
+    // Binary parameter - use toggle
+    meta.style = WidgetStyle::Toggle;
+  }
+  else
+  {
+    // Default to knob for most parameters (better for audio plugins)
+    meta.style = WidgetStyle::Knob;
+  }
+
+  return meta;
+}
+
+// Count visible parameters in a group
+int countVisibleParameters(const GroupMetadata& group)
+{
+  int count = 0;
+  for (const auto& element : group.children)
+  {
+    if (std::holds_alternative<ParameterMetadata>(element))
+    {
+      const auto& param = std::get<ParameterMetadata>(element);
+      if (!param.hidden)
+      {
+        ++count;
+      }
+    }
+  }
+  return count;
+}
+
+// Convert ParameterMapping array to FaustUIMetadata
+FaustUIMetadata convertToMetadata(const ParameterMapping* mappings, std::size_t count, std::string_view pluginName,
+                                   bool isPolyphonic)
+{
+  FaustUIMetadata metadata;
+  metadata.pluginName = std::string(pluginName);
+  metadata.isPolyphonic = isPolyphonic;
+  metadata.root.label = "";  // No label for root group
+
+  // Group parameters by their group path
+  std::map<std::string, GroupMetadata> groups;
+
+  for (std::size_t i = 0; i < count; ++i)
+  {
+    std::string groupName = mappings[i].group;
+    if (groupName.empty())
+    {
+      groupName = "Main";
+    }
+
+    auto param = convertParameter(mappings[i], static_cast<int>(i), isPolyphonic);
+    groups[groupName].addParameter(std::move(param));
+  }
+
+  // Add groups to root, skipping empty groups and merging small ones
+  for (auto& [name, group] : groups)
+  {
+    int visibleCount = countVisibleParameters(group);
+
+    // Skip groups with no visible parameters
+    if (visibleCount == 0)
+    {
+      continue;
+    }
+
+    group.label = name;
+    group.type = GroupType::Vertical;
+    metadata.root.addGroup(std::move(group));
+  }
+
+  return metadata;
+}
+
+} // anonymous namespace
+
 std::string generateFaustWebViewHTML(const ParameterMapping* mappings, std::size_t count, std::string_view pluginName,
                                       std::string_view errorMessage, bool isPolyphonic)
+{
+  // Convert to new metadata format and use new generator
+  auto metadata = convertToMetadata(mappings, count, pluginName, isPolyphonic);
+
+  WebViewUIOptions options;
+  options.knobSize = 64;
+  options.minParameterWidth = 56;
+  options.showKeyboard = isPolyphonic;
+
+  return generateFaustWebViewHTML(metadata, options, std::string(errorMessage));
+}
+
+// Legacy implementation kept for reference and fallback
+std::string generateFaustWebViewHTMLLegacy(const ParameterMapping* mappings, std::size_t count, std::string_view pluginName,
+                                            std::string_view errorMessage, bool isPolyphonic)
 {
   std::ostringstream html;
 
