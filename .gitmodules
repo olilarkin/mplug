@@ -25,3 +25,6 @@
 [submodule "modules/clap-validator"]
 	path = modules/clap-validator
 	url = https://github.com/free-audio/clap-validator.git
+[submodule "modules/sfizz"]
+	path = modules/sfizz
+	url = https://github.com/sfztools/sfizz.git

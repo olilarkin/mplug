@@ -15,6 +15,11 @@ if(MPLUG_ENABLE_FAUST)
   add_subdirectory(faust_bell)
 endif()
 
+# Sfizz sampler example (requires sfizz, opt-in)
+if(MPLUG_ENABLE_SFIZZ)
+  add_subdirectory(sampler)
+endif()
+
 # WCLAP host example (requires Wasmtime, opt-in)
 if(MPLUG_BUILD_WCLAP_HOST AND NOT EMSCRIPTEN)
   add_subdirectory(wclap_host)
