@@ -4,75 +4,121 @@
 #if defined(__APPLE__)
 
 #import <Cocoa/Cocoa.h>
+#import <objc/runtime.h>
+#import <objc/message.h>
 
 // Callback type for editor destruction notification
 typedef void (*MPlugEditorDestroyCallback)(void* context);
 
-// Helper view for AUv2 that notifies when the host removes it
-// This is necessary because AUv2 hosts manage the view lifecycle differently from VST3/CLAP
-@interface MPlugWebViewHelper : NSView
+// Dynamic class registration to avoid Objective-C class name collisions
+// when multiple Faust plugins are loaded in the same process.
+// Each plugin binary gets its own uniquely-named class at runtime.
+namespace
 {
-  NSView* mWebView;
-  MPlugEditorDestroyCallback mDestroyCallback;
-  void* mCallbackContext;
+
+// Ivars stored at fixed offsets in instances of our dynamic class
+struct WebViewHelperIvars
+{
+  NSView* webView;
+  MPlugEditorDestroyCallback destroyCallback;
+  void* callbackContext;
+};
+
+WebViewHelperIvars* getIvars(id self)
+{
+  return reinterpret_cast<WebViewHelperIvars*>(
+    reinterpret_cast<char*>((__bridge void*)self) + class_getInstanceSize([NSView class]));
 }
-- (instancetype)initWithWebView:(NSView*)webView
-                          width:(int)width
-                         height:(int)height
-                destroyCallback:(MPlugEditorDestroyCallback)callback
-                        context:(void*)context;
-@end
 
-@implementation MPlugWebViewHelper
-
-- (instancetype)initWithWebView:(NSView*)webView
-                          width:(int)width
-                         height:(int)height
-                destroyCallback:(MPlugEditorDestroyCallback)callback
-                        context:(void*)context
+// Method implementations for the dynamic class
+id helperInitWithWebView(id self, SEL _cmd, NSView* webView, int width, int height,
+                         MPlugEditorDestroyCallback callback, void* context)
 {
-  self = [super initWithFrame:NSMakeRect(0, 0, width, height)];
+  struct objc_super superInfo = {self, [NSView class]};
+  using InitFrameFn = id (*)(struct objc_super*, SEL, NSRect);
+  self = ((InitFrameFn)objc_msgSendSuper)(&superInfo, @selector(initWithFrame:),
+                                          NSMakeRect(0, 0, width, height));
+
   if (self)
   {
-    mWebView = webView;
-    mDestroyCallback = callback;
-    mCallbackContext = context;
+    auto* ivars = getIvars(self);
+    ivars->webView = webView;
+    ivars->destroyCallback = callback;
+    ivars->callbackContext = context;
 
-    // Set WebView frame and add as subview
-    [mWebView setFrame:NSMakeRect(0, 0, width, height)];
-    [self addSubview:mWebView];
+    [webView setFrame:NSMakeRect(0, 0, width, height)];
+    [self addSubview:webView];
   }
   return self;
 }
 
-- (void)removeFromSuperview
+void helperRemoveFromSuperview(id self, SEL _cmd)
 {
-  // For AUv2, this is called when the host closes the editor window
-  // Notify the plugin so it can clean up
-  if (mDestroyCallback && mCallbackContext)
+  auto* ivars = getIvars(self);
+  if (ivars->destroyCallback && ivars->callbackContext)
   {
-    mDestroyCallback(mCallbackContext);
-    mDestroyCallback = nullptr;
-    mCallbackContext = nullptr;
+    ivars->destroyCallback(ivars->callbackContext);
+    ivars->destroyCallback = nullptr;
+    ivars->callbackContext = nullptr;
   }
-  [super removeFromSuperview];
+
+  struct objc_super superInfo = {self, [NSView class]};
+  using VoidSuperFn = void (*)(struct objc_super*, SEL);
+  ((VoidSuperFn)objc_msgSendSuper)(&superInfo, @selector(removeFromSuperview));
 }
 
-- (void)setFrameSize:(NSSize)newSize
+void helperSetFrameSize(id self, SEL _cmd, NSSize newSize)
 {
-  [super setFrameSize:newSize];
-  if (mWebView)
+  struct objc_super superInfo = {self, [NSView class]};
+  using SetFrameSizeFn = void (*)(struct objc_super*, SEL, NSSize);
+  ((SetFrameSizeFn)objc_msgSendSuper)(&superInfo, @selector(setFrameSize:), newSize);
+
+  auto* ivars = getIvars(self);
+  if (ivars->webView)
   {
-    [mWebView setFrame:NSMakeRect(0, 0, newSize.width, newSize.height)];
+    [ivars->webView setFrame:NSMakeRect(0, 0, newSize.width, newSize.height)];
   }
 }
 
-- (BOOL)isFlipped
+BOOL helperIsFlipped(id self, SEL _cmd)
 {
   return YES;
 }
 
-@end
+Class gWebViewHelperClass = nil;
+
+Class getWebViewHelperClass()
+{
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    // Generate a unique class name using this binary's address
+    char className[64];
+    snprintf(className, sizeof(className), "MPlugWebViewHelper_%p", (void*)&gWebViewHelperClass);
+
+    gWebViewHelperClass = objc_allocateClassPair([NSView class], className, sizeof(WebViewHelperIvars));
+    if (gWebViewHelperClass)
+    {
+      // Add methods
+      class_addMethod(gWebViewHelperClass,
+                      @selector(initWithWebView:width:height:destroyCallback:context:),
+                      (IMP)helperInitWithWebView, "@@:@ii^v^v");
+      class_addMethod(gWebViewHelperClass,
+                      @selector(removeFromSuperview),
+                      (IMP)helperRemoveFromSuperview, "v@:");
+      class_addMethod(gWebViewHelperClass,
+                      @selector(setFrameSize:),
+                      (IMP)helperSetFrameSize, "v@:{NSSize=dd}");
+      class_addMethod(gWebViewHelperClass,
+                      @selector(isFlipped),
+                      (IMP)helperIsFlipped, "c@:");
+
+      objc_registerClassPair(gWebViewHelperClass);
+    }
+  });
+  return gWebViewHelperClass;
+}
+
+} // anonymous namespace
 
 namespace mplug::faust
 {
@@ -119,14 +165,17 @@ void* createWebViewHelper(void* webViewHandle, int width, int height,
     return nullptr;
 
   NSView* webView = (__bridge NSView*)webViewHandle;
-  MPlugWebViewHelper* helper = [[MPlugWebViewHelper alloc]
-    initWithWebView:webView
-              width:width
-             height:height
-    destroyCallback:destroyCallback
-            context:callbackContext];
+  Class helperClass = getWebViewHelperClass();
+  if (!helperClass)
+    return nullptr;
 
-  return (__bridge_retained void*)helper;
+  id helper = [helperClass alloc];
+  using InitFn = id (*)(id, SEL, NSView*, int, int, MPlugEditorDestroyCallback, void*);
+  helper = ((InitFn)objc_msgSend)(helper,
+                                  @selector(initWithWebView:width:height:destroyCallback:context:),
+                                  webView, width, height, destroyCallback, callbackContext);
+
+  return (void*)[helper retain];
 }
 
 // Release the helper view (call when done with it, not via removeFromSuperview)
@@ -135,8 +184,8 @@ void releaseWebViewHelper(void* helperHandle)
   if (!helperHandle)
     return;
 
-  MPlugWebViewHelper* helper = (__bridge_transfer MPlugWebViewHelper*)helperHandle;
-  (void)helper; // Release happens automatically with ARC transfer
+  id helper = (id)helperHandle;
+  [helper release];
 }
 
 } // namespace mplug::faust
