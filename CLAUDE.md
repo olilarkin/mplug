@@ -158,3 +158,9 @@ Use the validation skills to test plugins for compatibility and correctness:
 - CLAP: Run clap-validator (pluginval does not support CLAP)
 
 **Note:** pluginval may crash on multi-bus VST3 plugins. If this happens, use the official Steinberg validator instead.
+
+## DAW Testing
+
+To test plugins in DAWs (Reaper, Logic, Ableton, etc.), use the deploy skill to symlink built plugins to system plugin directories.
+
+See `.claude/skills/deploy/` for full documentation.
