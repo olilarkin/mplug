@@ -8,3 +8,4 @@ build-*
 Documentation/html
 Documentation/doxygen_warnings.txt
 
+node_modules/

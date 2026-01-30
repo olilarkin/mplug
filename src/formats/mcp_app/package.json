@@ -1,0 +1,31 @@
+{
+  "name": "@mplug/mcp-app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP App format for MPLUG audio plugins",
+  "scripts": {
+    "build": "tsc --noEmit && cross-env INPUT=app/mcp-app.html vite build && tsc -p tsconfig.server.json && bun build server/server.ts --outdir dist --target node && bun build server/main.ts --outfile dist/index.js --target node --external \"./server.js\" --banner \"#!/usr/bin/env node\"",
+    "watch": "cross-env INPUT=app/mcp-app.html vite build --watch",
+    "serve": "bun --watch server/main.ts",
+    "dev": "cross-env NODE_ENV=development concurrently 'npm run watch' 'npm run serve'"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.35.0",
+    "@modelcontextprotocol/ext-apps": "^1.0.0",
+    "@modelcontextprotocol/sdk": "^1.24.0",
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "zod": "^4.1.13"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.0",
+    "@types/node": "22.10.0",
+    "concurrently": "^9.2.1",
+    "cross-env": "^10.1.0",
+    "typescript": "^5.9.3",
+    "vite": "^6.0.0",
+    "vite-plugin-singlefile": "^2.3.0"
+  }
+}

@@ -18,3 +18,36 @@ if(NOT EMSCRIPTEN)
       src/mplug_synth.cpp
   )
 endif()
+
+# MPlugSynth WCLAP (WebAssembly)
+if(MPLUG_BUILD_WCLAP)
+  include(MPlugWClap)
+
+  mplug_add_wclap(MPlugSynthWClap
+    PLUGIN_CLASS MPlugSynth
+    PLUGIN_HEADER src/mplug_synth.h
+    PLUGIN_ID "com.mplug.synth"
+    VENDOR "MPlug"
+    VERSION "1.0.0"
+    DESCRIPTION "A simple synthesizer instrument"
+    FEATURES "instrument" "synthesizer"
+    SOURCES
+      src/mplug_synth.h
+      src/mplug_synth.cpp
+  )
+
+  # MPlugSynth MCP App (requires WCLAP)
+  if(MPLUG_BUILD_MCP_APP)
+    include(MPlugMcpApp)
+
+    mplug_add_mcp_app(MPlugSynthMcpApp
+      WCLAP_TARGET MPlugSynthWClap
+      PLUGIN_CLASS MPlugSynth
+      PLUGIN_HEADER src/mplug_synth.h
+      PLUGIN_ID "com.mplug.synth"
+      PLUGIN_NAME "MPlug Synth"
+      DESCRIPTION "A polyphonic subtractive synthesizer with ADSR envelope and resonant lowpass filter. Play notes using the virtual keyboard."
+      FEATURES "instrument" "synthesizer"
+    )
+  endif()
+endif()

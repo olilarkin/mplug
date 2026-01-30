@@ -128,7 +128,10 @@ private:
 
   clap_process_status process(const clap_process* processContext)
   {
-    // Process input events (parameter changes)
+    // Clear MIDI events from previous block
+    mMidiEvents.clear();
+
+    // Process input events (parameter changes and MIDI)
     processInputEvents(processContext->in_events);
 
     const auto frameCount = processContext->frames_count;
@@ -210,7 +213,15 @@ private:
       static_cast<choc::buffer::ChannelCount>(actualOutputChannels),
       static_cast<choc::buffer::FrameCount>(frameCount));
 
-    mPlugin.process(inputView, outputView);
+    // Call appropriate process variant based on plugin capabilities
+    if constexpr (processesMidi<PluginType>())
+    {
+      mPlugin.process(inputView, outputView, MidiEventsView(mMidiEvents));
+    }
+    else
+    {
+      mPlugin.process(inputView, outputView);
+    }
 
     return CLAP_PROCESS_CONTINUE;
   }
@@ -239,6 +250,10 @@ private:
     return nullptr;
   }
 
+  // WCLAP uses a simple memory-based event layout instead of callbacks:
+  // Offset 0: event count (uint32)
+  // Offset 4: pointer to event buffer (uint32)
+  // Events are stored contiguously in the buffer, each starting with clap_event_header
   void processInputEvents(const clap_input_events* events)
   {
     if (!events)
@@ -246,12 +261,24 @@ private:
       return;
     }
 
-    const auto eventCount = events->size(events);
+    // Read event count and buffer pointer from simple layout
+    const auto* eventData = reinterpret_cast<const uint32_t*>(events);
+    const auto eventCount = eventData[0];
+    const auto* eventBuffer = reinterpret_cast<const uint8_t*>(eventData[1]);
+
+    if (eventCount == 0 || !eventBuffer)
+    {
+      return;
+    }
+
+    // Iterate through contiguous events in buffer
+    const uint8_t* ptr = eventBuffer;
     for (uint32_t i = 0; i < eventCount; ++i)
     {
-      const auto* header = events->get(events, i);
+      const auto* header = reinterpret_cast<const clap_event_header*>(ptr);
       if (!header || header->space_id != CLAP_CORE_EVENT_SPACE_ID)
       {
+        ptr += header ? header->size : 48;  // Skip unknown events
         continue;
       }
 
@@ -263,6 +290,26 @@ private:
           mPlugin.setParameterValue(static_cast<std::size_t>(event->param_id), event->value);
         }
       }
+      else if (header->type == CLAP_EVENT_NOTE_ON)
+      {
+        const auto* event = reinterpret_cast<const clap_event_note*>(header);
+        mMidiEvents.push_back(MidiEvent::noteOn(
+          static_cast<uint8_t>(event->channel),
+          static_cast<uint8_t>(event->key),
+          static_cast<float>(event->velocity),
+          static_cast<int32_t>(header->time)));
+      }
+      else if (header->type == CLAP_EVENT_NOTE_OFF)
+      {
+        const auto* event = reinterpret_cast<const clap_event_note*>(header);
+        mMidiEvents.push_back(MidiEvent::noteOff(
+          static_cast<uint8_t>(event->channel),
+          static_cast<uint8_t>(event->key),
+          0.0f,
+          static_cast<int32_t>(header->time)));
+      }
+
+      ptr += header->size;
     }
   }
 
@@ -560,6 +607,7 @@ private:
   std::vector<float*> mOutputChannelPointers;
   std::vector<float> mSilenceBuffer;
   std::vector<float> mDiscardBuffer;
+  std::vector<MidiEvent> mMidiEvents;
 };
 
 }  // namespace mplug::wclap

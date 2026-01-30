@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MPlug Audio Plugin</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+      color: #e0e0e0;
+      margin: 0;
+      padding: 12px;
+      min-height: 100vh;
+      -webkit-user-select: none;
+      user-select: none;
+      cursor: default;
+    }
+    .main {
+      max-width: 600px;
+      margin: 0 auto;
+    }
+    h1 {
+      font-size: 16px;
+      font-weight: 600;
+      margin: 0 0 12px 0;
+      color: #fff;
+    }
+
+    /* Start button */
+    .start-container {
+      text-align: center;
+      padding: 48px;
+    }
+    .start-btn {
+      padding: 16px 32px;
+      font-size: 16px;
+      background: #4a9eff;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .start-btn:hover {
+      background: #3a8eef;
+    }
+
+    /* Error message */
+    .error-message {
+      display: none;
+      padding: 12px;
+      background: rgba(255, 100, 100, 0.2);
+      border: 1px solid rgba(255, 100, 100, 0.4);
+      border-radius: 8px;
+      color: #ff8888;
+      margin-bottom: 16px;
+    }
+
+    /* Parameters section */
+    .parameters-section {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .parameters-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 16px;
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.05);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .parameters-header:hover {
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .parameters-toggle {
+      font-size: 10px;
+      color: #808080;
+      transition: transform 0.2s;
+    }
+    .parameters-toggle.collapsed {
+      transform: rotate(-90deg);
+    }
+    .parameters-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: #a0a0a0;
+    }
+    .parameters-wrapper {
+      max-height: 200px;
+      overflow-y: auto;
+      transition: max-height 0.3s ease;
+    }
+    .parameters-wrapper.collapsed {
+      max-height: 0;
+      overflow: hidden;
+    }
+    .parameters {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px;
+    }
+    .parameter {
+      background: rgba(255, 255, 255, 0.03);
+      padding: 8px 12px;
+      border-radius: 6px;
+    }
+    .param-name {
+      font-size: 11px;
+      font-weight: 500;
+      margin-bottom: 4px;
+      color: #808080;
+    }
+    .param-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    input[type="range"] {
+      flex: 1;
+      height: 6px;
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 3px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #4a9eff;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(74, 158, 255, 0.4);
+      transition: transform 0.1s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.1);
+    }
+    input[type="range"]::-webkit-slider-thumb:active {
+      transform: scale(0.95);
+    }
+    .param-value {
+      min-width: 80px;
+      text-align: right;
+      font-family: 'SF Mono', Menlo, Monaco, Consolas, monospace;
+      font-size: 13px;
+      color: #fff;
+    }
+
+    /* Audio source toggle */
+    .source-toggle {
+      margin-top: 16px;
+      padding: 14px 16px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+    }
+    .source-toggle-btn {
+      padding: 8px 16px;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 6px;
+      color: #e0e0e0;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .source-toggle-btn:hover {
+      background: rgba(74, 158, 255, 0.3);
+    }
+
+    /* Virtual Keyboard */
+    .keyboard-container {
+      display: none;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-top: 10px;
+    }
+    .keyboard-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    .keyboard-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: #a0a0a0;
+    }
+    .keyboard-controls {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .octave-btn {
+      padding: 4px 12px;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 4px;
+      color: #e0e0e0;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .octave-btn:hover {
+      background: rgba(74, 158, 255, 0.3);
+    }
+    .octave-display {
+      font-size: 12px;
+      color: #a0a0a0;
+      min-width: 60px;
+      text-align: center;
+    }
+    .velocity-container {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .velocity-label {
+      font-size: 11px;
+      color: #808080;
+    }
+    .velocity-slider {
+      width: 60px;
+    }
+    .keyboard {
+      display: flex;
+      position: relative;
+      height: 60px;
+      user-select: none;
+      touch-action: none;
+    }
+    .white-key {
+      flex: 1;
+      height: 100%;
+      background: linear-gradient(to bottom, #fafafa 0%, #e8e8e8 100%);
+      border: 1px solid #bbb;
+      border-top: none;
+      border-radius: 0 0 5px 5px;
+      cursor: pointer;
+      position: relative;
+      z-index: 1;
+      margin-right: -1px;
+    }
+    .white-key:hover {
+      background: linear-gradient(to bottom, #fff 0%, #f0f0f0 100%);
+    }
+    .white-key.active {
+      background: linear-gradient(to bottom, #ddd 0%, #ccc 100%);
+    }
+    .black-key {
+      width: 5.5%;
+      height: 60%;
+      background: linear-gradient(to bottom, #404040 0%, #1a1a1a 100%);
+      border-radius: 0 0 4px 4px;
+      position: absolute;
+      top: 0;
+      z-index: 2;
+      cursor: pointer;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+    }
+    .black-key:hover {
+      background: linear-gradient(to bottom, #505050 0%, #2a2a2a 100%);
+    }
+    .black-key.active {
+      background: linear-gradient(to bottom, #333 0%, #111 100%);
+      height: 58%;
+    }
+    .key-label {
+      position: absolute;
+      bottom: 4px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 8px;
+      color: #999;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="main">
+    <h1 id="plugin-title">MPlug Audio Plugin</h1>
+
+    <div id="error-message" class="error-message"></div>
+
+    <div id="start-container" class="start-container">
+      <button id="start-btn" class="start-btn">Start Audio</button>
+    </div>
+
+    <div id="parameters-section" class="parameters-section" style="display: none;">
+      <div id="parameters-header" class="parameters-header">
+        <span id="parameters-toggle" class="parameters-toggle collapsed">&#9660;</span>
+        <span class="parameters-title">Parameters</span>
+      </div>
+      <div id="parameters-wrapper" class="parameters-wrapper collapsed">
+        <div id="parameters" class="parameters"></div>
+      </div>
+    </div>
+
+    <div id="source-toggle" class="source-toggle" style="display: none;">
+      <button id="source-toggle-btn" class="source-toggle-btn">Use Microphone</button>
+    </div>
+
+    <div id="keyboard-container" class="keyboard-container">
+      <div class="keyboard-header">
+        <span class="keyboard-title">Virtual Keyboard</span>
+        <div class="keyboard-controls">
+          <button id="octave-down-btn" class="octave-btn">-</button>
+          <span id="octave-display" class="octave-display">C4 - C6</span>
+          <button id="octave-up-btn" class="octave-btn">+</button>
+          <div class="velocity-container">
+            <span class="velocity-label">Vel:</span>
+            <input type="range" class="velocity-slider" id="velocity-slider" min="0" max="1" step="0.01" value="0.8">
+          </div>
+        </div>
+      </div>
+      <div id="keyboard" class="keyboard"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./mcp-app.ts"></script>
+</body>
+</html>

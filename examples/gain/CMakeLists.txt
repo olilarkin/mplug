@@ -54,4 +54,19 @@ if(MPLUG_BUILD_WCLAP)
       src/mplug_gain.h
       src/mplug_gain.cpp
   )
+
+  # MPlugGain MCP App (requires WCLAP)
+  if(MPLUG_BUILD_MCP_APP)
+    include(MPlugMcpApp)
+
+    mplug_add_mcp_app(MPlugGainMcpApp
+      WCLAP_TARGET MPlugGainWClap
+      PLUGIN_CLASS MPlugGain
+      PLUGIN_HEADER src/mplug_gain.h
+      PLUGIN_ID "com.mplug.gain"
+      PLUGIN_NAME "MPlug Gain"
+      DESCRIPTION "A simple stereo gain plugin for audio processing. Allows adjusting the volume level of audio signals."
+      FEATURES "audio-effect" "utility" "stereo"
+    )
+  endif()
 endif()

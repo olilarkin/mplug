@@ -28,3 +28,6 @@
 [submodule "modules/rtsan-libs-cmake"]
 	path = modules/rtsan-libs-cmake
 	url = https://github.com/izzyreal/rtsan-libs-cmake.git
+[submodule "modules/mcp-ext-apps"]
+	path = modules/mcp-ext-apps
+	url = git@github.com:modelcontextprotocol/ext-apps.git
