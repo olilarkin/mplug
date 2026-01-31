@@ -86,7 +86,7 @@ endif()
 # CHOC (header-only) - skip if already provided
 if(NOT TARGET choc)
   add_library(choc INTERFACE)
-  target_include_directories(choc INTERFACE
+  target_include_directories(choc SYSTEM INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/modules/choc>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_DATADIR}/mplug/choc>
   )
