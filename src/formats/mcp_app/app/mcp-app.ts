@@ -363,31 +363,180 @@ function formatParameterValue(param: WClapParameterInfo, value: number): string 
   const name = param.name.toLowerCase();
 
   if (name.includes("db") || name.includes("gain") || name.includes("volume")) {
-    return `${value.toFixed(2)} dB`;
+    return `${value.toFixed(1)} dB`;
   }
   if (name.includes("hz") || name.includes("freq") || name.includes("cutoff")) {
     if (value >= 1000) {
-      return `${(value / 1000).toFixed(2)} kHz`;
+      return `${(value / 1000).toFixed(1)} kHz`;
     }
-    return `${value.toFixed(1)} Hz`;
+    return `${value.toFixed(0)} Hz`;
   }
   if (name.includes("ms") || name.includes("time") || name.includes("attack") ||
       name.includes("decay") || name.includes("release")) {
     if (value < 1) {
-      return `${(value * 1000).toFixed(1)} ms`;
+      return `${(value * 1000).toFixed(0)} ms`;
     }
-    return `${value.toFixed(3)} s`;
+    return `${value.toFixed(2)} s`;
   }
   if (name.includes("%") || name.includes("percent") || name.includes("mix") ||
       name.includes("sustain") || name.includes("resonance")) {
-    return `${value.toFixed(1)}%`;
+    return `${value.toFixed(0)}%`;
   }
 
-  // Default formatting
+  // Default formatting - shorter for compact display
   if (param.isStepped) {
     return value.toFixed(0);
   }
   return value.toFixed(2);
+}
+
+// Knob interaction state
+let activeKnob: HTMLElement | null = null;
+let knobStartY = 0;
+let knobStartValue = 0;
+
+/**
+ * Create a knob SVG element for a parameter
+ */
+function createKnob(param: WClapParameterInfo): HTMLElement {
+  const size = 48;
+  const cx = size / 2;
+  const cy = size / 2;
+  const r = size / 2 - 6;
+
+  // SVG arc from 135° to 45° (270° total, clockwise through top)
+  const startAngle = 135 * Math.PI / 180;
+  const endAngle = 45 * Math.PI / 180;
+  const x1 = cx + r * Math.cos(startAngle);
+  const y1 = cy + r * Math.sin(startAngle);
+  const x2 = cx + r * Math.cos(endAngle);
+  const y2 = cy + r * Math.sin(endAngle);
+
+  const container = document.createElement("div");
+  container.className = "parameter";
+
+  // Use shortName if available, otherwise truncate name
+  const displayName = param.name.length > 10 ? param.name.slice(0, 9) + "…" : param.name;
+
+  container.innerHTML = `
+    <div class="knob-container" data-param-id="${param.id}" data-min="${param.minValue}"
+         data-max="${param.maxValue}" data-value="${param.defaultValue}">
+      <svg class="knob-svg" viewBox="0 0 ${size} ${size}">
+        <path class="knob-bg" d="M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 1 1 ${x2.toFixed(2)} ${y2.toFixed(2)}"/>
+        <path class="knob-value-arc" id="knob_arc_${param.id}" d="" data-cx="${cx}" data-cy="${cy}" data-r="${r}"/>
+        <circle class="knob-center" cx="${cx}" cy="${cy}" r="${r - 6}"/>
+        <circle class="knob-indicator" id="knob_ind_${param.id}" cx="${cx}" cy="${cy - r + 8}" r="2.5"/>
+      </svg>
+    </div>
+    <span class="param-label">${displayName}</span>
+    <span class="param-value" id="value_${param.id}">${formatParameterValue(param, param.defaultValue)}</span>
+  `;
+
+  // Initialize the knob arc
+  updateKnobVisual(param.id, param.defaultValue, param.minValue, param.maxValue);
+
+  return container;
+}
+
+/**
+ * Update knob arc and indicator visually
+ */
+function updateKnobVisual(paramId: number, value: number, min: number, max: number): void {
+  const arc = document.getElementById(`knob_arc_${paramId}`);
+  const ind = document.getElementById(`knob_ind_${paramId}`);
+  const knob = document.querySelector(`[data-param-id="${paramId}"].knob-container`) as HTMLElement;
+
+  if (knob) {
+    knob.dataset.value = String(value);
+  }
+
+  if (arc) {
+    const normalized = (value - min) / (max - min);
+    const cx = parseFloat(arc.dataset.cx!);
+    const cy = parseFloat(arc.dataset.cy!);
+    const r = parseFloat(arc.dataset.r!);
+    const startAngle = 135 * Math.PI / 180;
+    const currentAngle = (135 + normalized * 270) * Math.PI / 180;
+    const x1 = cx + r * Math.cos(startAngle);
+    const y1 = cy + r * Math.sin(startAngle);
+    const x2 = cx + r * Math.cos(currentAngle);
+    const y2 = cy + r * Math.sin(currentAngle);
+    const largeArc = (normalized * 270 > 180) ? 1 : 0;
+    arc.setAttribute("d", normalized < 0.01 ? "" : `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`);
+  }
+
+  if (ind) {
+    const normalized = (value - min) / (max - min);
+    const angle = -135 + normalized * 270;
+    ind.setAttribute("transform", `rotate(${angle}, 24, 24)`);
+  }
+
+  const valueEl = document.getElementById(`value_${paramId}`);
+  if (valueEl) {
+    const param = pluginParameters.find(p => p.id === paramId);
+    if (param) {
+      valueEl.textContent = formatParameterValue(param, value);
+    }
+  }
+}
+
+/**
+ * Initialize knob drag handlers
+ */
+function initKnobDrag(): void {
+  document.addEventListener("mousedown", onKnobMouseDown);
+  document.addEventListener("mousemove", onKnobMouseMove);
+  document.addEventListener("mouseup", onKnobEnd);
+  document.addEventListener("touchstart", onKnobTouchStart, { passive: false });
+  document.addEventListener("touchmove", onKnobTouchMove, { passive: false });
+  document.addEventListener("touchend", onKnobEnd);
+}
+
+function onKnobMouseDown(e: MouseEvent): void {
+  const knob = (e.target as HTMLElement).closest(".knob-container") as HTMLElement;
+  if (knob) {
+    e.preventDefault();
+    activeKnob = knob;
+    knobStartY = e.clientY;
+    knobStartValue = parseFloat(knob.dataset.value!);
+  }
+}
+
+function onKnobMouseMove(e: MouseEvent): void {
+  if (!activeKnob) return;
+  const paramId = parseInt(activeKnob.dataset.paramId!);
+  const min = parseFloat(activeKnob.dataset.min!);
+  const max = parseFloat(activeKnob.dataset.max!);
+  const delta = (knobStartY - e.clientY) / 150;
+  const newValue = Math.max(min, Math.min(max, knobStartValue + delta * (max - min)));
+  updateKnobVisual(paramId, newValue, min, max);
+  setParameter(paramId, newValue);
+}
+
+function onKnobTouchStart(e: TouchEvent): void {
+  const knob = (e.target as HTMLElement).closest(".knob-container") as HTMLElement;
+  if (knob) {
+    e.preventDefault();
+    activeKnob = knob;
+    knobStartY = e.touches[0].clientY;
+    knobStartValue = parseFloat(knob.dataset.value!);
+  }
+}
+
+function onKnobTouchMove(e: TouchEvent): void {
+  if (!activeKnob) return;
+  e.preventDefault();
+  const paramId = parseInt(activeKnob.dataset.paramId!);
+  const min = parseFloat(activeKnob.dataset.min!);
+  const max = parseFloat(activeKnob.dataset.max!);
+  const delta = (knobStartY - e.touches[0].clientY) / 150;
+  const newValue = Math.max(min, Math.min(max, knobStartValue + delta * (max - min)));
+  updateKnobVisual(paramId, newValue, min, max);
+  setParameter(paramId, newValue);
+}
+
+function onKnobEnd(): void {
+  activeKnob = null;
 }
 
 /**
@@ -400,7 +549,7 @@ function updatePluginUI(): void {
     titleEl.textContent = pluginDescriptor.name;
   }
 
-  // Build parameters UI
+  // Build parameters UI with knobs
   const paramsContainer = document.getElementById("parameters");
   if (paramsContainer) {
     paramsContainer.innerHTML = "";
@@ -408,20 +557,18 @@ function updatePluginUI(): void {
     for (const param of pluginParameters) {
       if (param.isHidden) continue;
 
-      const paramDiv = document.createElement("div");
-      paramDiv.className = "parameter";
-
-      const nameDiv = document.createElement("div");
-      nameDiv.className = "param-name";
-      nameDiv.textContent = param.name;
-      paramDiv.appendChild(nameDiv);
-
-      const rowDiv = document.createElement("div");
-      rowDiv.className = "param-row";
-
       // Check if this is an enumerated parameter with menu items
       if (param.menuItems && param.menuItems.length > 0) {
         // Create dropdown for enum parameters
+        const paramDiv = document.createElement("div");
+        paramDiv.className = "parameter";
+
+        const displayName = param.name.length > 10 ? param.name.slice(0, 9) + "…" : param.name;
+        const labelSpan = document.createElement("span");
+        labelSpan.className = "param-label";
+        labelSpan.textContent = displayName;
+        paramDiv.appendChild(labelSpan);
+
         const select = document.createElement("select");
         select.id = `param_${param.id}`;
         select.className = "param-select";
@@ -439,37 +586,18 @@ function updatePluginUI(): void {
         select.addEventListener("change", () => {
           const value = parseFloat(select.value);
           setParameter(param.id, value);
-          // No separate value display for dropdowns - the label is the value
         });
-        rowDiv.appendChild(select);
+        paramDiv.appendChild(select);
+        paramsContainer.appendChild(paramDiv);
       } else {
-        // Create slider for continuous parameters
-        const slider = document.createElement("input");
-        slider.type = "range";
-        slider.id = `param_${param.id}`;
-        slider.min = String(param.minValue);
-        slider.max = String(param.maxValue);
-        slider.value = String(param.defaultValue);
-        slider.step = param.isStepped ? "1" : "any";
-        slider.addEventListener("input", () => {
-          const value = parseFloat(slider.value);
-          setParameter(param.id, value);
-          const valueDisplay = document.getElementById(`value_${param.id}`);
-          if (valueDisplay) {
-            valueDisplay.textContent = formatParameterValue(param, value);
-          }
+        // Create knob for continuous parameters
+        const knobElement = createKnob(param);
+        paramsContainer.appendChild(knobElement);
+        // Initialize the knob visual after it's in the DOM
+        requestAnimationFrame(() => {
+          updateKnobVisual(param.id, param.defaultValue, param.minValue, param.maxValue);
         });
-        rowDiv.appendChild(slider);
-
-        const valueSpan = document.createElement("span");
-        valueSpan.className = "param-value";
-        valueSpan.id = `value_${param.id}`;
-        valueSpan.textContent = formatParameterValue(param, param.defaultValue);
-        rowDiv.appendChild(valueSpan);
       }
-
-      paramDiv.appendChild(rowDiv);
-      paramsContainer.appendChild(paramDiv);
     }
 
     // Show parameters section if there are visible parameters
@@ -594,6 +722,21 @@ const DEFAULT_PAD_COLORS = [
   "#ff5722", // deep orange
 ];
 
+// Short labels for drum sounds (single letter)
+const DRUM_LABELS: Record<string, string> = {
+  "kick": "K",
+  "snare": "S",
+  "hihat": "H",
+  "hi-hat": "H",
+  "tom": "T",
+  "clap": "C",
+  "cymbal": "Y",
+  "rim": "R",
+  "cowbell": "B",
+  "open": "O",
+  "closed": "X",
+};
+
 /**
  * Build the trigger button UI (for instruments like bells that don't need a keyboard)
  */
@@ -611,12 +754,14 @@ function buildTriggerUI(): void {
       const button = document.createElement("button");
       button.className = "drum-pad";
       button.dataset.note = String(pad.note);
-      button.textContent = pad.label;
+      // Use short label if available, otherwise first letter
+      const labelLower = pad.label.toLowerCase();
+      button.textContent = DRUM_LABELS[labelLower] || pad.label.charAt(0).toUpperCase();
+      button.title = pad.label; // Show full name on hover
 
-      // Apply color
+      // Apply plain color (no gradient)
       const color = pad.color || DEFAULT_PAD_COLORS[index % DEFAULT_PAD_COLORS.length];
-      button.style.background = `linear-gradient(to bottom, ${color} 0%, ${adjustColor(color, -20)} 100%)`;
-      button.style.boxShadow = `0 4px 12px ${color}66`;
+      button.style.background = color;
 
       // Wire up events
       button.addEventListener("mousedown", handleDrumPadDown);
@@ -861,34 +1006,27 @@ function updateFromToolInput(params: Record<string, unknown>): void {
       console.info(`Setting parameter "${param.name}" (id=${param.id}) to ${clampedValue}`);
       setParameter(param.id, clampedValue);
 
-      // Update UI - check if it's a select (dropdown) or slider
-      const element = document.getElementById(`param_${param.id}`) as HTMLInputElement | HTMLSelectElement;
-      const valueDisplay = document.getElementById(`value_${param.id}`);
-      console.info(`Updating UI: element=${!!element}, isSelect=${element?.tagName === 'SELECT'}, valueDisplay=${!!valueDisplay}`);
+      // Update UI - check if it's a select (dropdown) or knob
+      const selectElement = document.getElementById(`param_${param.id}`) as HTMLSelectElement;
+      const knobContainer = document.querySelector(`[data-param-id="${param.id}"].knob-container`) as HTMLElement;
 
-      if (element) {
-        if (element.tagName === 'SELECT') {
-          // For dropdowns, set the selected option
-          (element as HTMLSelectElement).value = String(clampedValue);
-          // Flash the select to indicate it was updated
-          element.style.transition = "background 0.2s";
-          element.style.background = "rgba(74, 158, 255, 0.3)";
-          setTimeout(() => { element.style.background = ""; }, 300);
-        } else {
-          // For sliders
-          element.value = String(clampedValue);
-          // Flash the slider to indicate it was updated
-          element.style.transition = "opacity 0.1s";
-          element.style.opacity = "0.5";
-          setTimeout(() => { element.style.opacity = "1"; }, 100);
-        }
-      }
-      if (valueDisplay) {
-        valueDisplay.textContent = formatParameterValue(param, clampedValue);
+      if (selectElement && selectElement.tagName === "SELECT") {
+        // For dropdowns, set the selected option
+        selectElement.value = String(clampedValue);
+        // Flash the select to indicate it was updated
+        selectElement.style.transition = "background 0.2s";
+        selectElement.style.background = "rgba(74, 158, 255, 0.3)";
+        setTimeout(() => { selectElement.style.background = ""; }, 300);
+      } else if (knobContainer) {
+        // For knobs, update the visual
+        updateKnobVisual(param.id, clampedValue, param.minValue, param.maxValue);
         // Flash the value display
-        valueDisplay.style.transition = "color 0.2s";
-        valueDisplay.style.color = "#4a9eff";
-        setTimeout(() => { valueDisplay.style.color = "#fff"; }, 300);
+        const valueDisplay = document.getElementById(`value_${param.id}`);
+        if (valueDisplay) {
+          valueDisplay.style.transition = "color 0.2s";
+          valueDisplay.style.color = "#4a9eff";
+          setTimeout(() => { valueDisplay.style.color = "#fff"; }, 300);
+        }
       }
     } else {
       console.warn(`Parameter not found or invalid value: key="${key}", value=${value}, found=${!!param}`);
@@ -964,22 +1102,14 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Load plugin configuration (for menu items)
   await loadPluginConfig();
 
+  // Initialize knob drag handlers
+  initKnobDrag();
+
   // Wire up octave buttons
   const octaveDownBtn = document.getElementById("octave-down-btn");
   const octaveUpBtn = document.getElementById("octave-up-btn");
   if (octaveDownBtn) octaveDownBtn.addEventListener("click", () => changeOctave(-1));
   if (octaveUpBtn) octaveUpBtn.addEventListener("click", () => changeOctave(1));
-
-  // Wire up parameters toggle
-  const parametersHeader = document.getElementById("parameters-header");
-  const parametersWrapper = document.getElementById("parameters-wrapper");
-  const parametersToggle = document.getElementById("parameters-toggle");
-  if (parametersHeader && parametersWrapper && parametersToggle) {
-    parametersHeader.addEventListener("click", () => {
-      parametersWrapper.classList.toggle("collapsed");
-      parametersToggle.classList.toggle("collapsed");
-    });
-  }
 
   // Wire up source toggle
   const sourceToggleBtn = document.getElementById("source-toggle-btn");

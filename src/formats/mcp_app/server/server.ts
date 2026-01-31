@@ -33,6 +33,7 @@ export interface PluginParameter {
   unit: string;
   isStepped: boolean;
   isHidden: boolean;
+  menuItems: { label: string; value: number }[] | null;
 }
 
 export interface PluginConfig {

@@ -55,6 +55,7 @@ export interface WClapParameterInfo {
   isHidden: boolean;
   isReadOnly: boolean;
   isAutomatable: boolean;
+  menuItems?: { label: string; value: number }[] | null;
 }
 
 /**

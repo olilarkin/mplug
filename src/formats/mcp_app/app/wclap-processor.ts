@@ -158,6 +158,7 @@ class WorkletWClapHost {
   private outputChannelCount = 2;
   private hasNoteInput = false;
 
+  // Pre-allocated event arrays to avoid GC in audio thread
   private pendingParamChanges: Array<{ paramId: number; value: number }> = [];
   private pendingNoteEvents: Array<{
     type: "on" | "off";
@@ -165,6 +166,13 @@ class WorkletWClapHost {
     key: number;
     velocity: number;
   }> = [];
+  private paramChangeCount = 0;
+  private noteEventCount = 0;
+
+  // Pre-allocated views for audio processing (avoid allocations in process())
+  private memoryView: DataView | null = null;
+  private inputViews: Float32Array[] = [];
+  private outputViews: Float32Array[] = [];
 
   /**
    * Initialize from raw WASM bytes
@@ -536,6 +544,27 @@ class WorkletWClapHost {
     this.inputEventsPtr = malloc(8);
     this.processPtr = malloc(64);
 
+    // Pre-allocate views for audio thread (avoid allocations in process())
+    this.memoryView = new DataView(this.wasmMemory.buffer);
+
+    // Pre-allocate input/output Float32Array views
+    this.inputViews = [];
+    for (let ch = 0; ch < Math.max(this.inputChannelCount, 1); ch++) {
+      const channelPtr = view.getUint32(this.inputChannelPtrsPtr + ch * 4, true);
+      this.inputViews.push(new Float32Array(this.wasmMemory.buffer, channelPtr, maxBlockSize));
+    }
+    this.outputViews = [];
+    for (let ch = 0; ch < this.outputChannelCount; ch++) {
+      const channelPtr = view.getUint32(this.outputChannelPtrsPtr + ch * 4, true);
+      this.outputViews.push(new Float32Array(this.wasmMemory.buffer, channelPtr, maxBlockSize));
+    }
+
+    // Pre-allocate event arrays with fixed capacity
+    this.pendingParamChanges = new Array(64);
+    this.pendingNoteEvents = new Array(64);
+    this.paramChangeCount = 0;
+    this.noteEventCount = 0;
+
     this.isActivated = true;
     return true;
   }
@@ -555,19 +584,50 @@ class WorkletWClapHost {
   }
 
   setParameter(paramId: number, value: number): void {
-    this.pendingParamChanges.push({ paramId, value });
+    if (this.paramChangeCount < this.pendingParamChanges.length) {
+      const slot = this.pendingParamChanges[this.paramChangeCount];
+      if (slot) {
+        slot.paramId = paramId;
+        slot.value = value;
+      } else {
+        this.pendingParamChanges[this.paramChangeCount] = { paramId, value };
+      }
+      this.paramChangeCount++;
+    }
   }
 
   noteOn(channel: number, key: number, velocity: number): void {
-    this.pendingNoteEvents.push({ type: "on", channel, key, velocity });
+    if (this.noteEventCount < this.pendingNoteEvents.length) {
+      const slot = this.pendingNoteEvents[this.noteEventCount];
+      if (slot) {
+        slot.type = "on";
+        slot.channel = channel;
+        slot.key = key;
+        slot.velocity = velocity;
+      } else {
+        this.pendingNoteEvents[this.noteEventCount] = { type: "on", channel, key, velocity };
+      }
+      this.noteEventCount++;
+    }
   }
 
   noteOff(channel: number, key: number): void {
-    this.pendingNoteEvents.push({ type: "off", channel, key, velocity: 0 });
+    if (this.noteEventCount < this.pendingNoteEvents.length) {
+      const slot = this.pendingNoteEvents[this.noteEventCount];
+      if (slot) {
+        slot.type = "off";
+        slot.channel = channel;
+        slot.key = key;
+        slot.velocity = 0;
+      } else {
+        this.pendingNoteEvents[this.noteEventCount] = { type: "off", channel, key, velocity: 0 };
+      }
+      this.noteEventCount++;
+    }
   }
 
   process(inputs: Float32Array[], outputs: Float32Array[], frameCount: number): void {
-    if (!this.wasmInstance || !this.wasmMemory || !this.pluginPtr || !this.isProcessing) {
+    if (!this.wasmInstance || !this.memoryView || !this.pluginPtr || !this.isProcessing) {
       // Pass-through or silence
       for (let ch = 0; ch < outputs.length; ch++) {
         if (inputs.length > ch) {
@@ -579,63 +639,57 @@ class WorkletWClapHost {
       return;
     }
 
-    const memory = this.wasmMemory;
-    const view = new DataView(memory.buffer);
+    const view = this.memoryView;
     const funcTable = this.wasmInstance.exports.__indirect_function_table as WebAssembly.Table;
 
-    // Copy input to WASM
+    // Copy input to WASM using pre-allocated views
     for (let ch = 0; ch < Math.min(inputs.length, this.inputChannelCount); ch++) {
-      const channelPtr = view.getUint32(this.inputChannelPtrsPtr + ch * 4, true);
-      new Float32Array(memory.buffer, channelPtr, frameCount).set(
-        inputs[ch].subarray(0, frameCount)
-      );
+      this.inputViews[ch].set(inputs[ch].subarray(0, frameCount));
     }
 
-    // Build events
+    // Build events from pre-allocated arrays
     this.eventCount = 0;
     let eventOffset = 0;
 
-    for (const change of this.pendingParamChanges) {
+    for (let i = 0; i < this.paramChangeCount; i++) {
+      const change = this.pendingParamChanges[i];
       const ptr = this.eventBufferPtr + eventOffset;
-      view.setUint32(ptr, 48, true); // size (48 bytes due to 8-byte alignment for double)
-      view.setUint32(ptr + 4, 0, true); // time
-      view.setUint16(ptr + 8, 0, true); // space_id
-      view.setUint16(ptr + 10, 5, true); // CLAP_EVENT_PARAM_VALUE
-      view.setUint32(ptr + 12, 0, true); // flags
+      view.setUint32(ptr, 48, true);
+      view.setUint32(ptr + 4, 0, true);
+      view.setUint16(ptr + 8, 0, true);
+      view.setUint16(ptr + 10, 5, true);
+      view.setUint32(ptr + 12, 0, true);
       view.setUint32(ptr + 16, change.paramId, true);
-      view.setUint32(ptr + 20, 0, true); // cookie
-      view.setInt32(ptr + 24, -1, true); // note_id
-      view.setInt16(ptr + 28, -1, true); // port_index
-      view.setInt16(ptr + 30, -1, true); // channel
-      view.setInt16(ptr + 32, -1, true); // key
-      // Offset 34-40: padding for 8-byte alignment of double
-      view.setFloat64(ptr + 40, change.value, true); // value at aligned offset
+      view.setUint32(ptr + 20, 0, true);
+      view.setInt32(ptr + 24, -1, true);
+      view.setInt16(ptr + 28, -1, true);
+      view.setInt16(ptr + 30, -1, true);
+      view.setInt16(ptr + 32, -1, true);
+      view.setFloat64(ptr + 40, change.value, true);
       eventOffset += 48;
       this.eventCount++;
     }
-    this.pendingParamChanges = [];
+    this.paramChangeCount = 0; // Reset counter, don't reallocate array
 
-    for (const note of this.pendingNoteEvents) {
+    for (let i = 0; i < this.noteEventCount; i++) {
+      const note = this.pendingNoteEvents[i];
       const ptr = this.eventBufferPtr + eventOffset;
-      view.setUint32(ptr, 40, true); // size (40 bytes due to 8-byte alignment for double)
-      view.setUint32(ptr + 4, 0, true); // time
-      view.setUint16(ptr + 8, 0, true); // space_id
-      view.setUint16(ptr + 10, note.type === "on" ? 0 : 1, true); // CLAP_EVENT_NOTE_ON=0, OFF=1
-      view.setUint32(ptr + 12, 0, true); // flags
-      view.setInt32(ptr + 16, -1, true); // note_id
-      view.setInt16(ptr + 20, 0, true); // port_index
+      view.setUint32(ptr, 40, true);
+      view.setUint32(ptr + 4, 0, true);
+      view.setUint16(ptr + 8, 0, true);
+      view.setUint16(ptr + 10, note.type === "on" ? 0 : 1, true);
+      view.setUint32(ptr + 12, 0, true);
+      view.setInt32(ptr + 16, -1, true);
+      view.setInt16(ptr + 20, 0, true);
       view.setInt16(ptr + 22, note.channel, true);
       view.setInt16(ptr + 24, note.key, true);
-      // Offset 26-31: padding for 8-byte alignment of double
-      view.setFloat64(ptr + 32, note.velocity, true); // velocity at aligned offset
+      view.setFloat64(ptr + 32, note.velocity, true);
       eventOffset += 48;
       this.eventCount++;
     }
-    this.pendingNoteEvents = [];
+    this.noteEventCount = 0; // Reset counter, don't reallocate array
 
-    // Set up input events struct with simple memory layout:
-    // Offset 0: event count (uint32)
-    // Offset 4: pointer to event buffer (uint32)
+    // Set up input events
     view.setUint32(this.inputEventsPtr, this.eventCount, true);
     view.setUint32(this.inputEventsPtr + 4, this.eventBufferPtr, true);
 
@@ -645,7 +699,7 @@ class WorkletWClapHost {
     pOffset += 8;
     view.setUint32(pOffset, frameCount, true);
     pOffset += 4;
-    view.setUint32(pOffset, 0, true); // transport
+    view.setUint32(pOffset, 0, true);
     pOffset += 4;
     view.setUint32(pOffset, this.inputChannelCount > 0 ? this.audioInputsPtr : 0, true);
     pOffset += 4;
@@ -664,10 +718,9 @@ class WorkletWClapHost {
     const processFn = funcTable.get(processPtr) as (plugin: number, process: number) => number;
     processFn(this.pluginPtr, this.processPtr);
 
-    // Copy output from WASM
+    // Copy output from WASM using pre-allocated views
     for (let ch = 0; ch < Math.min(outputs.length, this.outputChannelCount); ch++) {
-      const channelPtr = view.getUint32(this.outputChannelPtrsPtr + ch * 4, true);
-      outputs[ch].set(new Float32Array(memory.buffer, channelPtr, frameCount));
+      outputs[ch].set(this.outputViews[ch].subarray(0, frameCount));
     }
   }
 
