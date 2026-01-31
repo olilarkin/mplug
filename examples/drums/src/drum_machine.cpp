@@ -6,6 +6,13 @@
 void MPlugDrumMachine::prepare(double sampleRate, int)
 {
   mSampleRate = sampleRate;
+
+  // Initialize parameters to defaults
+  for (std::size_t i = 0; i < pCount; ++i)
+  {
+    mParams[i].store(parameterInfo(i).defaultValue, std::memory_order_relaxed);
+  }
+
   reset();
 }
 
@@ -15,60 +22,125 @@ void MPlugDrumMachine::reset()
   {
     voice.active = false;
     voice.envelope = 0.0f;
+    voice.clickEnvelope = 0.0f;
+    voice.pitchEnvelope = 0.0f;
+    voice.filterState = 0.0f;
   }
   mNoiseState = 12345;
 }
 
 float MPlugDrumMachine::nextNoise()
 {
-  // Simple LCG noise generator
+  // LCG noise generator
   mNoiseState = mNoiseState * 1664525u + 1013904223u;
   return (static_cast<float>(mNoiseState) / static_cast<float>(0xFFFFFFFF)) * 2.0f - 1.0f;
+}
+
+float MPlugDrumMachine::nextFilteredNoise(DrumVoice& voice)
+{
+  // Simple one-pole highpass filter for brighter noise
+  const float noise = nextNoise();
+  const float filtered = noise - voice.filterState;
+  voice.filterState = noise * (1.0f - voice.filterCoef) + voice.filterState * voice.filterCoef;
+  return filtered;
+}
+
+float MPlugDrumMachine::calcDecayCoef(double decayTime) const
+{
+  // Calculate coefficient for exponential decay
+  // Reaches ~0.001 (-60dB) after decayTime seconds
+  return static_cast<float>(std::exp(-6.91 / (decayTime * mSampleRate)));
 }
 
 void MPlugDrumMachine::handleNoteOn(int note, float velocity)
 {
   // Map MIDI notes to drum sounds
-  // C1 (36) = Kick, D1 (38) = Snare, F#1 (42) = HiHat, C2-G2 (48-55) = Toms
-  int drumType = 0;
+  // C1 (36) = Kick, D1 (38) / E1 (40) = Snare
+  // F#1 (42) = Closed HiHat, G#1 (44) = Pedal HiHat, A#1 (46) = Open HiHat
+  // C2-G2 (48-55) = Toms (low to high)
+
+  DrumType drumType = Kick;
   int busIndex = 0;
-  float freq = 60.0f;
-  float freqDecay = 0.5f;
+  float baseFreq = 60.0f;
+  float decayCoef = 0.999f;
+  float clickDecayCoef = 0.99f;
+  float pitchDecayCoef = 0.99f;
+  float noiseAmount = 0.0f;
+  float clickAmount = 0.0f;
+  float toneAmount = 0.0f;
+  float filterCoef = 0.5f;
 
   if (note == 36) // Kick
   {
-    drumType = 0;
+    drumType = Kick;
     busIndex = 1;
-    freq = 60.0f;
-    freqDecay = 0.8f;
+    baseFreq = static_cast<float>(getParam(pKickPitch));
+    decayCoef = calcDecayCoef(getParam(pKickDecay));
+    pitchDecayCoef = calcDecayCoef(getParam(pKickPitchDecay));
+    clickAmount = static_cast<float>(getParam(pKickClick) / 100.0);
+
+    // Click envelope is very short (5-20ms)
+    clickDecayCoef = calcDecayCoef(0.01);
   }
   else if (note == 38 || note == 40) // Snare
   {
-    drumType = 1;
+    drumType = Snare;
     busIndex = 2;
-    freq = 180.0f;
-    freqDecay = 0.3f;
+    baseFreq = static_cast<float>(getParam(pSnarePitch));
+    decayCoef = calcDecayCoef(getParam(pSnareDecay));
+    noiseAmount = static_cast<float>(getParam(pSnareNoise) / 100.0);
+    clickAmount = static_cast<float>(getParam(pSnareSnap) / 100.0);
+
+    // Snappy noise has faster decay than main body
+    clickDecayCoef = calcDecayCoef(getParam(pSnareDecay) * 0.3);
+    pitchDecayCoef = calcDecayCoef(0.03); // Fast pitch decay for snare
   }
   else if (note == 42 || note == 44 || note == 46) // HiHat
   {
-    drumType = 2;
+    drumType = HiHat;
     busIndex = 3;
-    freq = 0.0f; // Noise only
-    freqDecay = 0.0f;
+
+    // Different decay for closed (42), pedal (44), and open (46)
+    if (note == 42)
+    {
+      decayCoef = calcDecayCoef(getParam(pHiHatClosedDecay));
+    }
+    else if (note == 44)
+    {
+      decayCoef = calcDecayCoef(getParam(pHiHatClosedDecay) * 1.5); // Pedal slightly longer
+    }
+    else
+    {
+      decayCoef = calcDecayCoef(getParam(pHiHatOpenDecay));
+    }
+
+    // Filter coefficient from color parameter (higher = brighter)
+    const auto colorHz = getParam(pHiHatColor);
+    filterCoef = static_cast<float>(1.0 - std::exp(-2.0 * 3.14159 * colorHz / mSampleRate));
+
+    toneAmount = static_cast<float>(getParam(pHiHatTone) / 100.0);
+    baseFreq = 800.0f; // Metallic tone frequency for hihat
   }
   else if (note >= 48 && note <= 55) // Toms
   {
-    drumType = 3;
+    drumType = Tom;
     busIndex = 4;
-    freq = 80.0f + (note - 48) * 20.0f;
-    freqDecay = 0.5f;
+
+    // Base frequency varies by which tom (low to high)
+    const float tomBasePitch = 80.0f + (note - 48) * 25.0f;
+    // Apply pitch offset from parameter
+    const auto pitchOffset = getParam(pTomPitch);
+    baseFreq = tomBasePitch * std::pow(2.0f, static_cast<float>(pitchOffset) / 12.0f);
+
+    decayCoef = calcDecayCoef(getParam(pTomDecay));
+    pitchDecayCoef = calcDecayCoef(getParam(pTomPitchDecay));
   }
   else
   {
     return; // Ignore other notes
   }
 
-  // Find a free voice or steal the oldest
+  // Find a free voice or steal the one with lowest envelope
   DrumVoice* voice = nullptr;
   float lowestEnv = 2.0f;
 
@@ -92,10 +164,21 @@ void MPlugDrumMachine::handleNoteOn(int note, float velocity)
     voice->velocity = velocity;
     voice->phase = 0.0f;
     voice->envelope = 1.0f;
-    voice->frequency = freq;
-    voice->freqDecay = freqDecay;
+    voice->clickEnvelope = 1.0f;
+    voice->pitchEnvelope = 1.0f;
+    voice->baseFrequency = baseFreq;
+    voice->frequency = baseFreq;
+    voice->decayCoef = decayCoef;
+    voice->clickDecayCoef = clickDecayCoef;
+    voice->pitchDecayCoef = pitchDecayCoef;
+    voice->filterState = 0.0f;
+    voice->filterCoef = filterCoef;
     voice->busIndex = busIndex;
     voice->drumType = drumType;
+    voice->noiseAmount = noiseAmount;
+    voice->clickAmount = clickAmount;
+    voice->toneAmount = toneAmount;
+    voice->midiNote = note;
   }
 }
 
@@ -111,11 +194,8 @@ void MPlugDrumMachine::process(mplug::AudioInputsView, mplug::AudioOutputsView o
     // Drums don't respond to note off (they decay naturally)
   }
 
-  const auto volumeDb = mVolumeDb.load(std::memory_order_relaxed);
-  const auto decay = mDecay.load(std::memory_order_relaxed);
-
+  const auto volumeDb = getParam(pVolume);
   const auto volume = static_cast<float>(std::pow(10.0, volumeDb / 20.0));
-  const auto decayCoef = static_cast<float>(std::exp(-1.0 / (decay * mSampleRate)));
 
   const auto numFrames = outputs.getNumFrames();
   const auto numChannels = outputs.getNumChannels();
@@ -133,19 +213,17 @@ void MPlugDrumMachine::process(mplug::AudioInputsView, mplug::AudioOutputsView o
   // Process each active voice
   for (auto& voice : mVoices)
   {
-    if (!voice.active) continue;
+    if (!voice.active)
+      continue;
 
-    // Calculate which output channels this voice should use
-    // Bus 0 = channels 0-1, Bus 1 = channels 2-3, etc.
+    // Calculate output channels
     const auto leftCh = static_cast<uint32_t>(voice.busIndex * 2);
     const auto rightCh = leftCh + 1;
-
-    // Also output to main bus (bus 0)
     const uint32_t mainLeft = 0;
     const uint32_t mainRight = 1;
 
-    // Ensure channels exist
-    if (leftCh >= numChannels) continue;
+    if (leftCh >= numChannels)
+      continue;
     const bool hasRight = (rightCh < numChannels);
     const bool hasMain = (mainRight < numChannels);
 
@@ -154,39 +232,125 @@ void MPlugDrumMachine::process(mplug::AudioInputsView, mplug::AudioOutputsView o
     auto mainL = (voice.busIndex != 0 && hasMain) ? outputs.getChannel(mainLeft) : outLeft;
     auto mainR = (voice.busIndex != 0 && hasMain) ? outputs.getChannel(mainRight) : outRight;
 
-    const float twoPi = 6.283185307f;
+    constexpr float twoPi = 6.283185307f;
 
     for (auto frame = 0u; frame < numFrames; ++frame)
     {
       float sample = 0.0f;
 
-      if (voice.drumType == 2) // HiHat - pure noise
+      switch (voice.drumType)
       {
-        sample = nextNoise() * voice.envelope * voice.velocity;
-      }
-      else
-      {
-        // Oscillator + pitch envelope
-        const auto pitchEnv = std::pow(voice.envelope, voice.freqDecay);
-        const auto freq = voice.frequency * (1.0f + pitchEnv * 2.0f);
-        const auto phaseInc = static_cast<float>(freq / mSampleRate);
-
-        // Sine wave for body
-        sample = std::sin(voice.phase * twoPi) * voice.envelope * voice.velocity;
-
-        // Add noise for snare
-        if (voice.drumType == 1)
+        case Kick:
         {
-          sample = sample * 0.5f + nextNoise() * voice.envelope * voice.velocity * 0.5f;
+          // Kick: sine wave with pitch envelope + transient click
+          const auto pitchMod = 1.0f + voice.pitchEnvelope * 3.0f; // Pitch sweeps down from 4x
+          voice.frequency = voice.baseFrequency * pitchMod;
+
+          const auto phaseInc = voice.frequency / static_cast<float>(mSampleRate);
+          const float sine = std::sin(voice.phase * twoPi);
+
+          // Main body
+          sample = sine * voice.envelope;
+
+          // Add click (short burst of higher harmonics)
+          if (voice.clickAmount > 0.0f)
+          {
+            const float click = std::sin(voice.phase * twoPi * 8.0f) + std::sin(voice.phase * twoPi * 12.0f);
+            sample += click * voice.clickEnvelope * voice.clickAmount * 0.3f;
+          }
+
+          voice.phase += phaseInc;
+          if (voice.phase >= 1.0f)
+            voice.phase -= 1.0f;
+
+          voice.pitchEnvelope *= voice.pitchDecayCoef;
+          voice.clickEnvelope *= voice.clickDecayCoef;
+          break;
         }
 
-        voice.phase += phaseInc;
-        if (voice.phase >= 1.0f) voice.phase -= 1.0f;
+        case Snare:
+        {
+          // Snare: sine + noise with adjustable mix + snappy transient
+          const auto pitchMod = 1.0f + voice.pitchEnvelope * 0.5f;
+          voice.frequency = voice.baseFrequency * pitchMod;
+
+          const auto phaseInc = voice.frequency / static_cast<float>(mSampleRate);
+          const float sine = std::sin(voice.phase * twoPi);
+          const float noise = nextNoise();
+
+          // Mix body (sine) and noise based on parameter
+          const float bodyMix = 1.0f - voice.noiseAmount;
+          sample = (sine * bodyMix + noise * voice.noiseAmount) * voice.envelope;
+
+          // Add snappy transient (extra noise burst at start)
+          if (voice.clickAmount > 0.0f)
+          {
+            sample += noise * voice.clickEnvelope * voice.clickAmount * 0.5f;
+          }
+
+          voice.phase += phaseInc;
+          if (voice.phase >= 1.0f)
+            voice.phase -= 1.0f;
+
+          voice.pitchEnvelope *= voice.pitchDecayCoef;
+          voice.clickEnvelope *= voice.clickDecayCoef;
+          break;
+        }
+
+        case HiHat:
+        {
+          // HiHat: filtered noise with optional metallic tone
+          float noise = nextFilteredNoise(voice);
+
+          // Optionally add metallic tone (mix of inharmonic frequencies)
+          if (voice.toneAmount > 0.0f)
+          {
+            const auto phaseInc = voice.baseFrequency / static_cast<float>(mSampleRate);
+            // Multiple inharmonic partials for metallic sound
+            const float tone = std::sin(voice.phase * twoPi) * 0.4f + std::sin(voice.phase * twoPi * 2.37f) * 0.3f +
+                               std::sin(voice.phase * twoPi * 4.13f) * 0.2f + std::sin(voice.phase * twoPi * 6.89f) * 0.1f;
+
+            sample = (noise * (1.0f - voice.toneAmount) + tone * voice.toneAmount) * voice.envelope;
+
+            voice.phase += phaseInc;
+            if (voice.phase >= 1.0f)
+              voice.phase -= 1.0f;
+          }
+          else
+          {
+            sample = noise * voice.envelope;
+          }
+          break;
+        }
+
+        case Tom:
+        {
+          // Tom: sine wave with pitch envelope (like kick but different range)
+          const auto pitchMod = 1.0f + voice.pitchEnvelope * 1.5f; // Less extreme than kick
+          voice.frequency = voice.baseFrequency * pitchMod;
+
+          const auto phaseInc = voice.frequency / static_cast<float>(mSampleRate);
+          const float sine = std::sin(voice.phase * twoPi);
+
+          sample = sine * voice.envelope;
+
+          // Add slight noise for attack
+          sample += nextNoise() * voice.envelope * voice.envelope * 0.1f;
+
+          voice.phase += phaseInc;
+          if (voice.phase >= 1.0f)
+            voice.phase -= 1.0f;
+
+          voice.pitchEnvelope *= voice.pitchDecayCoef;
+          break;
+        }
       }
 
-      // Apply volume and decay
-      sample *= volume;
-      voice.envelope *= decayCoef;
+      // Apply velocity and master volume
+      sample *= voice.velocity * volume;
+
+      // Apply main envelope decay
+      voice.envelope *= voice.decayCoef;
 
       // Output to dedicated bus
       outLeft.getSample(0, frame) += sample;
@@ -213,20 +377,17 @@ void MPlugDrumMachine::process(mplug::AudioInputsView, mplug::AudioOutputsView o
 
 double MPlugDrumMachine::getParameterValue(std::size_t index) const
 {
-  switch (index)
+  if (index < pCount)
   {
-    case 0: return mVolumeDb.load(std::memory_order_relaxed);
-    case 1: return mDecay.load(std::memory_order_relaxed);
-    default: return 0.0;
+    return mParams[index].load(std::memory_order_relaxed);
   }
+  return 0.0;
 }
 
 void MPlugDrumMachine::setParameterValue(std::size_t index, double value)
 {
-  switch (index)
+  if (index < pCount)
   {
-    case 0: mVolumeDb.store(value, std::memory_order_relaxed); break;
-    case 1: mDecay.store(value, std::memory_order_relaxed); break;
-    default: break;
+    mParams[index].store(value, std::memory_order_relaxed);
   }
 }
