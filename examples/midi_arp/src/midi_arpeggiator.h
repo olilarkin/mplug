@@ -52,14 +52,17 @@ public:
   void prepare(double sampleRate, int maxBlockSize);
   void reset();
 
-  void process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept;
+  // Processing with MIDI
+  void process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs, mplug::MidiEventsView midiEvents) noexcept;
 
-  // MIDI handling
-  void handleNoteOn(int channel, int note, float velocity);
-  void handleNoteOff(int channel, int note);
+  // Non-MIDI process for compatibility (required by Plugin concept)
+  void process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept
+  {
+    process(inputs, outputs, mplug::MidiEventsView{});
+  }
 
   // Interface for getting generated MIDI events (called by host/adapter)
-  struct MidiEvent
+  struct OutputMidiEvent
   {
     int offset;     // Sample offset within block
     uint8_t status;
@@ -67,7 +70,7 @@ public:
     uint8_t data2;
   };
 
-  const std::vector<MidiEvent>& getGeneratedMidi() const { return mOutputEvents; }
+  const std::vector<OutputMidiEvent>& getGeneratedMidi() const { return mOutputEvents; }
   void clearGeneratedMidi() { mOutputEvents.clear(); }
 
 private:
@@ -90,7 +93,7 @@ private:
   double mSampleRate = 44100.0;
   double mTempo = 120.0;  // BPM (would come from host in real implementation)
 
-  std::vector<MidiEvent> mOutputEvents;
+  std::vector<OutputMidiEvent> mOutputEvents;
 
   std::atomic<double> mRate{4.0};       // Notes per beat
   std::atomic<double> mOctaves{2.0};    // Octave range

@@ -26,7 +26,7 @@ float MPlugDrumMachine::nextNoise()
   return (static_cast<float>(mNoiseState) / static_cast<float>(0xFFFFFFFF)) * 2.0f - 1.0f;
 }
 
-void MPlugDrumMachine::handleNoteOn(int, int note, float velocity)
+void MPlugDrumMachine::handleNoteOn(int note, float velocity)
 {
   // Map MIDI notes to drum sounds
   // C1 (36) = Kick, D1 (38) = Snare, F#1 (42) = HiHat, C2-G2 (48-55) = Toms
@@ -99,13 +99,18 @@ void MPlugDrumMachine::handleNoteOn(int, int note, float velocity)
   }
 }
 
-void MPlugDrumMachine::handleNoteOff(int, int)
+void MPlugDrumMachine::process(mplug::AudioInputsView, mplug::AudioOutputsView outputs, mplug::MidiEventsView midiEvents) noexcept
 {
-  // Drums don't respond to note off (they decay naturally)
-}
+  // Process incoming MIDI events
+  for (const auto& event : midiEvents)
+  {
+    if (event.type == mplug::MidiEvent::Type::NoteOn)
+    {
+      handleNoteOn(event.note.note, event.note.velocity);
+    }
+    // Drums don't respond to note off (they decay naturally)
+  }
 
-void MPlugDrumMachine::process(mplug::AudioInputsView, mplug::AudioOutputsView outputs) noexcept
-{
   const auto volumeDb = mVolumeDb.load(std::memory_order_relaxed);
   const auto decay = mDecay.load(std::memory_order_relaxed);
 

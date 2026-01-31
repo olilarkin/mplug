@@ -143,34 +143,37 @@ int MPlugMidiArpeggiator::getNextArpNote()
   return note;
 }
 
-void MPlugMidiArpeggiator::handleNoteOn(int channel, int note, float velocity)
-{
-  mMidiChannel = channel;
-  mLastVelocity = velocity;
-  addHeldNote(note);
-}
-
-void MPlugMidiArpeggiator::handleNoteOff(int, int note)
-{
-  removeHeldNote(note);
-
-  // If no notes held, turn off last triggered note
-  if (mNumHeldNotes == 0 && mLastNote >= 0)
-  {
-    MidiEvent evt{};
-    evt.offset = 0;
-    evt.status = static_cast<uint8_t>(0x80 | mMidiChannel);  // Note Off
-    evt.data1 = static_cast<uint8_t>(mLastNote);
-    evt.data2 = 0;
-    mOutputEvents.push_back(evt);
-    mLastNote = -1;
-  }
-}
-
-void MPlugMidiArpeggiator::process(mplug::AudioInputsView, mplug::AudioOutputsView) noexcept
+void MPlugMidiArpeggiator::process(mplug::AudioInputsView, mplug::AudioOutputsView, mplug::MidiEventsView midiEvents) noexcept
 {
   // Clear previous output events
   mOutputEvents.clear();
+
+  // Process incoming MIDI events
+  for (const auto& event : midiEvents)
+  {
+    if (event.type == mplug::MidiEvent::Type::NoteOn)
+    {
+      mMidiChannel = event.note.channel;
+      mLastVelocity = event.note.velocity;
+      addHeldNote(event.note.note);
+    }
+    else if (event.type == mplug::MidiEvent::Type::NoteOff)
+    {
+      removeHeldNote(event.note.note);
+
+      // If no notes held, turn off last triggered note
+      if (mNumHeldNotes == 0 && mLastNote >= 0)
+      {
+        OutputMidiEvent evt{};
+        evt.offset = 0;
+        evt.status = static_cast<uint8_t>(0x80 | mMidiChannel);  // Note Off
+        evt.data1 = static_cast<uint8_t>(mLastNote);
+        evt.data2 = 0;
+        mOutputEvents.push_back(evt);
+        mLastNote = -1;
+      }
+    }
+  }
 
   if (mNumHeldNotes == 0) return;
 
@@ -190,7 +193,7 @@ void MPlugMidiArpeggiator::process(mplug::AudioInputsView, mplug::AudioOutputsVi
     // Send note off for previous note
     if (mLastNote >= 0)
     {
-      MidiEvent noteOff{};
+      OutputMidiEvent noteOff{};
       noteOff.offset = 0;
       noteOff.status = static_cast<uint8_t>(0x80 | mMidiChannel);
       noteOff.data1 = static_cast<uint8_t>(mLastNote);
@@ -202,7 +205,7 @@ void MPlugMidiArpeggiator::process(mplug::AudioInputsView, mplug::AudioOutputsVi
     const int note = getNextArpNote();
     if (note >= 0 && note < 128)
     {
-      MidiEvent noteOn{};
+      OutputMidiEvent noteOn{};
       noteOn.offset = 0;
       noteOn.status = static_cast<uint8_t>(0x90 | mMidiChannel);
       noteOn.data1 = static_cast<uint8_t>(note);

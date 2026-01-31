@@ -156,6 +156,36 @@
       font-size: 13px;
       color: #fff;
     }
+    .param-select {
+      flex: 1;
+      padding: 8px 12px;
+      background: rgba(255, 255, 255, 0.1);
+      color: #e0e0e0;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 6px;
+      font-size: 13px;
+      cursor: pointer;
+      outline: none;
+      -webkit-appearance: none;
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23808080' d='M6 8L2 4h8z'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 12px center;
+      padding-right: 32px;
+    }
+    .param-select:hover {
+      background-color: rgba(255, 255, 255, 0.15);
+      border-color: rgba(255, 255, 255, 0.25);
+    }
+    .param-select:focus {
+      border-color: #4a9eff;
+      box-shadow: 0 0 0 2px rgba(74, 158, 255, 0.2);
+    }
+    .param-select option {
+      background: #1a1a2e;
+      color: #e0e0e0;
+      padding: 8px;
+    }
 
     /* Audio source toggle */
     .source-toggle {
@@ -176,6 +206,106 @@
     }
     .source-toggle-btn:hover {
       background: rgba(74, 158, 255, 0.3);
+    }
+
+    /* Trigger Button (for bells/percussion) */
+    .trigger-container {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      padding: 12px;
+      margin-top: 10px;
+    }
+    .trigger-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .trigger-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: #a0a0a0;
+    }
+    .trigger-controls {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .trigger-label {
+      font-size: 11px;
+      color: #808080;
+    }
+    .trigger-select {
+      padding: 4px 8px;
+      background: rgba(255, 255, 255, 0.1);
+      color: #e0e0e0;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 4px;
+      font-size: 12px;
+    }
+    .trigger-btn {
+      width: 100%;
+      padding: 24px;
+      font-size: 18px;
+      font-weight: 600;
+      background: linear-gradient(to bottom, #4a9eff 0%, #3a7edf 100%);
+      color: white;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.1s ease;
+      box-shadow: 0 4px 12px rgba(74, 158, 255, 0.3);
+    }
+    .trigger-btn:hover {
+      background: linear-gradient(to bottom, #5aaeFF 0%, #4a8eef 100%);
+      box-shadow: 0 6px 16px rgba(74, 158, 255, 0.4);
+    }
+    .trigger-btn:active, .trigger-btn.active {
+      background: linear-gradient(to bottom, #3a7edf 0%, #2a6ecf 100%);
+      box-shadow: 0 2px 6px rgba(74, 158, 255, 0.2);
+      transform: scale(0.98);
+    }
+
+    /* Drum Pads */
+    .drum-pads {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .drum-pad {
+      aspect-ratio: 1;
+      min-height: 80px;
+      font-size: 14px;
+      font-weight: 600;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.1s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .drum-pad:active, .drum-pad.active {
+      transform: scale(0.95);
+      filter: brightness(0.8);
+    }
+    .drum-pad.kick {
+      background: linear-gradient(to bottom, #e74c3c 0%, #c0392b 100%);
+      box-shadow: 0 4px 12px rgba(231, 76, 60, 0.4);
+    }
+    .drum-pad.snare {
+      background: linear-gradient(to bottom, #3498db 0%, #2980b9 100%);
+      box-shadow: 0 4px 12px rgba(52, 152, 219, 0.4);
+    }
+    .drum-pad.hihat {
+      background: linear-gradient(to bottom, #f39c12 0%, #d68910 100%);
+      box-shadow: 0 4px 12px rgba(243, 156, 18, 0.4);
+    }
+    .drum-pad.tom {
+      background: linear-gradient(to bottom, #9b59b6 0%, #8e44ad 100%);
+      box-shadow: 0 4px 12px rgba(155, 89, 182, 0.4);
     }
 
     /* Virtual Keyboard */
@@ -309,6 +439,20 @@
 
     <div id="source-toggle" class="source-toggle" style="display: none;">
       <button id="source-toggle-btn" class="source-toggle-btn">Use Microphone</button>
+    </div>
+
+    <div id="trigger-container" class="trigger-container" style="display: none;">
+      <div class="trigger-header">
+        <span class="trigger-title">Trigger</span>
+        <div class="trigger-controls">
+          <div class="velocity-container">
+            <span class="velocity-label">Vel:</span>
+            <input type="range" class="velocity-slider" id="velocity-slider-trigger" min="0" max="1" step="0.01" value="0.8">
+          </div>
+        </div>
+      </div>
+      <div id="drum-pads" class="drum-pads" style="display: none;"></div>
+      <button id="trigger-btn" class="trigger-btn">Strike</button>
     </div>
 
     <div id="keyboard-container" class="keyboard-container">

@@ -56,11 +56,14 @@ public:
   void prepare(double sampleRate, int maxBlockSize);
   void reset();
 
-  void process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept;
+  // Processing with MIDI
+  void process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs, mplug::MidiEventsView midiEvents) noexcept;
 
-  // MIDI handling
-  void handleNoteOn(int channel, int note, float velocity);
-  void handleNoteOff(int channel, int note);
+  // Non-MIDI process for compatibility (required by Plugin concept)
+  void process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept
+  {
+    process(inputs, outputs, mplug::MidiEventsView{});
+  }
 
 private:
   // Simple synthesized drum voice
@@ -86,4 +89,7 @@ private:
   // Noise generator state for snare/hihat
   uint32_t mNoiseState = 12345;
   float nextNoise();
+
+  // MIDI note handling
+  void handleNoteOn(int note, float velocity);
 };

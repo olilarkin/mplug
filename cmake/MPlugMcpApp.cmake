@@ -14,9 +14,9 @@ set(MCP_APP_SOURCE_DIR "${CMAKE_SOURCE_DIR}/src/formats/mcp_app")
 
 function(mplug_add_mcp_app target_name)
   cmake_parse_arguments(MCP_APP
-    ""
+    "TRIGGER_MODE"
     "WCLAP_TARGET;PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;PLUGIN_NAME;DESCRIPTION"
-    "FEATURES;INCLUDE_DIRS;COMPILE_DEFINITIONS"
+    "FEATURES;INCLUDE_DIRS;COMPILE_DEFINITIONS;TRIGGER_PADS"
     ${ARGN}
   )
 
@@ -55,8 +55,43 @@ function(mplug_add_mcp_app target_name)
     endforeach()
   endif()
 
+  # Check if trigger mode is enabled (single button instead of keyboard)
+  set(IS_TRIGGER_MODE "false")
+  if(MCP_APP_TRIGGER_MODE)
+    set(IS_TRIGGER_MODE "true")
+  endif()
+
+  # Convert TRIGGER_PADS to JSON array
+  # Format: "Label:note" or "Label:note:color"
+  set(TRIGGER_PADS_JSON "[]")
+  if(MCP_APP_TRIGGER_PADS)
+    set(PADS_LIST "")
+    foreach(pad ${MCP_APP_TRIGGER_PADS})
+      # Parse "Label:note" or "Label:note:color"
+      string(REPLACE ":" ";" pad_parts "${pad}")
+      list(LENGTH pad_parts pad_parts_len)
+      list(GET pad_parts 0 pad_label)
+      list(GET pad_parts 1 pad_note)
+      if(pad_parts_len GREATER 2)
+        list(GET pad_parts 2 pad_color)
+      else()
+        set(pad_color "")
+      endif()
+      if(PADS_LIST)
+        set(PADS_LIST "${PADS_LIST},")
+      endif()
+      # Use escaped quotes for JSON strings
+      if(pad_color)
+        set(PADS_LIST "${PADS_LIST}{\\\"label\\\":\\\"${pad_label}\\\",\\\"note\\\":${pad_note},\\\"color\\\":\\\"${pad_color}\\\"}")
+      else()
+        set(PADS_LIST "${PADS_LIST}{\\\"label\\\":\\\"${pad_label}\\\",\\\"note\\\":${pad_note}}")
+      endif()
+    endforeach()
+    set(TRIGGER_PADS_JSON "[${PADS_LIST}]")
+  endif()
+
   # Output directory for the MCP App bundle
-  set(OUTPUT_DIR "${CMAKE_BINARY_DIR}/out/${MCP_APP_PLUGIN_CLASS}.mcp-app")
+  set(OUTPUT_DIR "${CMAKE_BINARY_DIR}/out/mcp_app/${MCP_APP_PLUGIN_CLASS}.mcp-app")
 
   # Generate a C++ program to extract parameter info at build time
   set(PARAM_GENERATOR_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/${target_name}_param_gen.cpp")
@@ -102,7 +137,23 @@ int main()
     printf(\"    \\\"defaultValue\\\": %g,\\n\", info.defaultValue);
     printf(\"    \\\"unit\\\": \\\"%s\\\",\\n\", unitToString(info.unit));
     printf(\"    \\\"isStepped\\\": %s,\\n\", info.isStepped() ? \"true\" : \"false\");
-    printf(\"    \\\"isHidden\\\": %s\\n\", info.isHidden() ? \"true\" : \"false\");
+    printf(\"    \\\"isHidden\\\": %s,\\n\", info.isHidden() ? \"true\" : \"false\");
+    // Output menu items for enum parameters
+    if (info.hasValueStrings())
+    {
+      printf(\"    \\\"menuItems\\\": [\\n\");
+      for (std::size_t j = 0; j < info.valueStringCount; ++j)
+      {
+        if (j > 0) printf(\",\\n\");
+        printf(\"      {\\\"label\\\": \\\"%.*s\\\", \\\"value\\\": %zu}\",
+               static_cast<int>(info.valueStrings[j].size()), info.valueStrings[j].data(), j);
+      }
+      printf(\"\\n    ]\\n\");
+    }
+    else
+    {
+      printf(\"    \\\"menuItems\\\": null\\n\");
+    }
     printf(\"  }\");
   }
   printf(\"\\n]\\n\");
@@ -191,6 +242,8 @@ int main()
       -DPLUGIN_ID="${MCP_APP_PLUGIN_ID}"
       -DPLUGIN_DESCRIPTION="${MCP_APP_DESCRIPTION}"
       -DIS_INSTRUMENT="${IS_INSTRUMENT}"
+      -DIS_TRIGGER_MODE="${IS_TRIGGER_MODE}"
+      -DTRIGGER_PADS_JSON="${TRIGGER_PADS_JSON}"
       -DPARAM_JSON_FILE="${PARAM_JSON_FILE}"
       -DWCLAP_FILE="${WCLAP_FILE}"
       -DOUTPUT_FILE="${OUTPUT_DIR}/app/plugin-config.js"

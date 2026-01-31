@@ -97,6 +97,23 @@ wclap-release:
 	emcmake cmake -B build/wclap-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DMPLUG_BUILD_WCLAP=ON -DMPLUG_BUILD_EXAMPLES=ON -DMPLUG_BUILD_TESTS=OFF
 	cmake --build build/wclap-release
 
+# MCP App builds (requires Emscripten)
+.PHONY: mcpapp mcpapp-debug mcpapp-release
+
+mcpapp: mcpapp-release
+
+mcpapp-debug:
+	emcmake cmake -B build/mcpapp-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+		-DMPLUG_BUILD_WCLAP=ON -DMPLUG_BUILD_MCP_APP=ON \
+		-DMPLUG_BUILD_EXAMPLES=ON -DMPLUG_BUILD_TESTS=OFF
+	cmake --build build/mcpapp-debug
+
+mcpapp-release:
+	emcmake cmake -B build/mcpapp-release -G Ninja -DCMAKE_BUILD_TYPE=Release \
+		-DMPLUG_BUILD_WCLAP=ON -DMPLUG_BUILD_MCP_APP=ON \
+		-DMPLUG_BUILD_EXAMPLES=ON -DMPLUG_BUILD_TESTS=OFF
+	cmake --build build/mcpapp-release
+
 # AUv3 builds (requires Xcode generator, macOS only)
 .PHONY: auv3 auv3-ios auv3-deploy auv3-configure
 
@@ -159,7 +176,7 @@ test-rtsan-standalone: rtsan-standalone
 	ctest --preset rtsan-standalone
 
 # Clean targets
-.PHONY: clean clean-debug clean-release clean-sanitizers clean-web clean-wclap clean-auv3 clean-all
+.PHONY: clean clean-debug clean-release clean-sanitizers clean-web clean-wclap clean-mcpapp clean-auv3 clean-all
 
 clean: clean-debug
 
@@ -177,6 +194,9 @@ clean-web:
 
 clean-wclap:
 	rm -rf build/wclap-debug build/wclap-release
+
+clean-mcpapp:
+	rm -rf build/mcpapp-debug build/mcpapp-release
 
 clean-auv3:
 	rm -rf build-xcode
@@ -214,6 +234,11 @@ help:
 	@echo "    make wclap-debug    - WCLAP (WebAssembly CLAP) debug"
 	@echo "    make wclap-release  - WCLAP (WebAssembly CLAP) release"
 	@echo ""
+	@echo "  MCP App builds (requires Emscripten):"
+	@echo "    make mcpapp         - MCP App release (default)"
+	@echo "    make mcpapp-debug   - MCP App debug"
+	@echo "    make mcpapp-release - MCP App release"
+	@echo ""
 	@echo "  AUv3 builds (macOS only, requires Xcode):"
 	@echo "    make auv3              - Build all AUv3 examples for macOS"
 	@echo "    make auv3-ios          - Build all AUv3 examples for iOS"
@@ -234,5 +259,6 @@ help:
 	@echo "    make clean-sanitizers - Clean sanitizer builds"
 	@echo "    make clean-web      - Clean web builds"
 	@echo "    make clean-wclap    - Clean WCLAP builds"
+	@echo "    make clean-mcpapp   - Clean MCP App builds"
 	@echo "    make clean-auv3     - Clean AUv3 builds"
 	@echo "    make clean-all      - Clean everything"

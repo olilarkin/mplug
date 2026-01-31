@@ -22,16 +22,72 @@ import { processorCode } from "virtual:wclap-processor";
 import "./plugin-config.js";
 
 // Plugin configuration is set on window by plugin-config.js
+interface TriggerPad {
+  label: string;
+  note: number;
+  color?: string;
+}
+
 declare global {
   interface Window {
     PLUGIN_WASM_BASE64?: string;
     PLUGIN_NAME?: string;
     PLUGIN_ID?: string;
+    PLUGIN_IS_TRIGGER_MODE?: boolean;
+    PLUGIN_TRIGGER_PADS?: TriggerPad[];
+    PLUGIN_PARAMETERS?: PluginConfigParameter[];
   }
 }
 
 const PLUGIN_WASM_BASE64 = (window as Window).PLUGIN_WASM_BASE64 || "";
 const PLUGIN_NAME = (window as Window).PLUGIN_NAME || "MPlug Plugin";
+const PLUGIN_IS_TRIGGER_MODE = (window as Window).PLUGIN_IS_TRIGGER_MODE || false;
+const PLUGIN_TRIGGER_PADS = (window as Window).PLUGIN_TRIGGER_PADS || [];
+
+// Menu items loaded from plugin-config.json
+interface PluginConfigParameter {
+  id: number;
+  name: string;
+  menuItems: { label: string; value: number }[] | null;
+}
+
+interface PluginConfig {
+  parameters: PluginConfigParameter[];
+}
+
+// Cache for menu items from config
+let parameterMenuItems: Map<number, { label: string; value: number }[]> = new Map();
+
+// Load menu items from embedded config or plugin-config.json
+async function loadPluginConfig(): Promise<void> {
+  // First, try to use embedded parameters from window (works in MCP context)
+  const embeddedParams = (window as Window).PLUGIN_PARAMETERS;
+  if (embeddedParams && Array.isArray(embeddedParams)) {
+    for (const param of embeddedParams) {
+      if (param.menuItems && param.menuItems.length > 0) {
+        parameterMenuItems.set(param.id, param.menuItems);
+      }
+    }
+    console.info("Loaded embedded plugin config with", parameterMenuItems.size, "parameters with menu items");
+    return;
+  }
+
+  // Fallback: try to fetch from file (works in standalone dev mode)
+  try {
+    const response = await fetch("../plugin-config.json");
+    if (response.ok) {
+      const config: PluginConfig = await response.json();
+      for (const param of config.parameters) {
+        if (param.menuItems && param.menuItems.length > 0) {
+          parameterMenuItems.set(param.id, param.menuItems);
+        }
+      }
+      console.info("Loaded plugin config with", parameterMenuItems.size, "parameters with menu items");
+    }
+  } catch (error) {
+    console.warn("Could not load plugin-config.json:", error);
+  }
+}
 
 // Audio state
 let audioContext: AudioContext | null = null;
@@ -165,6 +221,14 @@ function handleWorkletMessage(event: MessageEvent): void {
       hasNoteInput = message.hasNoteInput;
       inputChannels = message.inputChannels;
       outputChannels = message.outputChannels;
+
+      // Merge menu items from config into parameters
+      for (const param of pluginParameters) {
+        const menuItems = parameterMenuItems.get(param.id);
+        if (menuItems) {
+          param.menuItems = menuItems;
+        }
+      }
 
       // Update UI
       updatePluginUI();
@@ -355,28 +419,54 @@ function updatePluginUI(): void {
       const rowDiv = document.createElement("div");
       rowDiv.className = "param-row";
 
-      const slider = document.createElement("input");
-      slider.type = "range";
-      slider.id = `param_${param.id}`;
-      slider.min = String(param.minValue);
-      slider.max = String(param.maxValue);
-      slider.value = String(param.defaultValue);
-      slider.step = param.isStepped ? "1" : "any";
-      slider.addEventListener("input", () => {
-        const value = parseFloat(slider.value);
-        setParameter(param.id, value);
-        const valueDisplay = document.getElementById(`value_${param.id}`);
-        if (valueDisplay) {
-          valueDisplay.textContent = formatParameterValue(param, value);
-        }
-      });
-      rowDiv.appendChild(slider);
+      // Check if this is an enumerated parameter with menu items
+      if (param.menuItems && param.menuItems.length > 0) {
+        // Create dropdown for enum parameters
+        const select = document.createElement("select");
+        select.id = `param_${param.id}`;
+        select.className = "param-select";
 
-      const valueSpan = document.createElement("span");
-      valueSpan.className = "param-value";
-      valueSpan.id = `value_${param.id}`;
-      valueSpan.textContent = formatParameterValue(param, param.defaultValue);
-      rowDiv.appendChild(valueSpan);
+        for (const item of param.menuItems) {
+          const option = document.createElement("option");
+          option.value = String(item.value);
+          option.textContent = item.label;
+          if (item.value === param.defaultValue) {
+            option.selected = true;
+          }
+          select.appendChild(option);
+        }
+
+        select.addEventListener("change", () => {
+          const value = parseFloat(select.value);
+          setParameter(param.id, value);
+          // No separate value display for dropdowns - the label is the value
+        });
+        rowDiv.appendChild(select);
+      } else {
+        // Create slider for continuous parameters
+        const slider = document.createElement("input");
+        slider.type = "range";
+        slider.id = `param_${param.id}`;
+        slider.min = String(param.minValue);
+        slider.max = String(param.maxValue);
+        slider.value = String(param.defaultValue);
+        slider.step = param.isStepped ? "1" : "any";
+        slider.addEventListener("input", () => {
+          const value = parseFloat(slider.value);
+          setParameter(param.id, value);
+          const valueDisplay = document.getElementById(`value_${param.id}`);
+          if (valueDisplay) {
+            valueDisplay.textContent = formatParameterValue(param, value);
+          }
+        });
+        rowDiv.appendChild(slider);
+
+        const valueSpan = document.createElement("span");
+        valueSpan.className = "param-value";
+        valueSpan.id = `value_${param.id}`;
+        valueSpan.textContent = formatParameterValue(param, param.defaultValue);
+        rowDiv.appendChild(valueSpan);
+      }
 
       paramDiv.appendChild(rowDiv);
       paramsContainer.appendChild(paramDiv);
@@ -395,14 +485,29 @@ function updatePluginUI(): void {
     sourceToggle.style.display = inputChannels > 0 ? "block" : "none";
   }
 
-  // Show keyboard for instrument plugins (no audio input, has MIDI input)
+  // Show keyboard or trigger button for instrument plugins (no audio input, has MIDI input)
   const keyboardContainer = document.getElementById("keyboard-container");
-  if (keyboardContainer) {
-    keyboardContainer.style.display =
-      hasNoteInput && inputChannels === 0 ? "block" : "none";
-    if (hasNoteInput && inputChannels === 0) {
-      buildKeyboard();
+  const triggerContainer = document.getElementById("trigger-container");
+
+  if (hasNoteInput && inputChannels === 0) {
+    if (PLUGIN_IS_TRIGGER_MODE) {
+      // Show trigger button instead of keyboard
+      if (keyboardContainer) keyboardContainer.style.display = "none";
+      if (triggerContainer) {
+        triggerContainer.style.display = "block";
+        buildTriggerUI();
+      }
+    } else {
+      // Show full keyboard
+      if (triggerContainer) triggerContainer.style.display = "none";
+      if (keyboardContainer) {
+        keyboardContainer.style.display = "block";
+        buildKeyboard();
+      }
     }
+  } else {
+    if (keyboardContainer) keyboardContainer.style.display = "none";
+    if (triggerContainer) triggerContainer.style.display = "none";
   }
 }
 
@@ -477,6 +582,132 @@ function buildKeyboard(): void {
   updateOctaveDisplay();
 }
 
+// Default colors for trigger pads (used when color not specified)
+const DEFAULT_PAD_COLORS = [
+  "#e74c3c", // red
+  "#3498db", // blue
+  "#f39c12", // orange
+  "#9b59b6", // purple
+  "#2ecc71", // green
+  "#e91e63", // pink
+  "#00bcd4", // cyan
+  "#ff5722", // deep orange
+];
+
+/**
+ * Build the trigger button UI (for instruments like bells that don't need a keyboard)
+ */
+function buildTriggerUI(): void {
+  const triggerBtn = document.getElementById("trigger-btn") as HTMLButtonElement;
+  const drumPadsContainer = document.getElementById("drum-pads");
+
+  // If we have configured trigger pads, generate them dynamically
+  if (PLUGIN_TRIGGER_PADS.length > 0 && drumPadsContainer) {
+    // Clear any existing pads
+    drumPadsContainer.innerHTML = "";
+
+    // Generate pads from config
+    PLUGIN_TRIGGER_PADS.forEach((pad, index) => {
+      const button = document.createElement("button");
+      button.className = "drum-pad";
+      button.dataset.note = String(pad.note);
+      button.textContent = pad.label;
+
+      // Apply color
+      const color = pad.color || DEFAULT_PAD_COLORS[index % DEFAULT_PAD_COLORS.length];
+      button.style.background = `linear-gradient(to bottom, ${color} 0%, ${adjustColor(color, -20)} 100%)`;
+      button.style.boxShadow = `0 4px 12px ${color}66`;
+
+      // Wire up events
+      button.addEventListener("mousedown", handleDrumPadDown);
+      button.addEventListener("mouseup", handleDrumPadUp);
+      button.addEventListener("mouseleave", handleDrumPadUp);
+      button.addEventListener("touchstart", handleDrumPadDown);
+      button.addEventListener("touchend", handleDrumPadUp);
+
+      drumPadsContainer.appendChild(button);
+    });
+
+    // Show pads, hide single trigger button
+    drumPadsContainer.style.display = "grid";
+    if (triggerBtn) triggerBtn.style.display = "none";
+    return;
+  }
+
+  // Fallback to single trigger button
+  if (triggerBtn) {
+    triggerBtn.addEventListener("mousedown", handleTriggerDown);
+    triggerBtn.addEventListener("mouseup", handleTriggerUp);
+    triggerBtn.addEventListener("mouseleave", handleTriggerUp);
+    triggerBtn.addEventListener("touchstart", handleTriggerDown);
+    triggerBtn.addEventListener("touchend", handleTriggerUp);
+  }
+}
+
+/**
+ * Adjust a hex color by a percentage (negative = darker, positive = lighter)
+ */
+function adjustColor(hex: string, percent: number): string {
+  const num = parseInt(hex.replace("#", ""), 16);
+  const amt = Math.round(2.55 * percent);
+  const R = Math.max(0, Math.min(255, (num >> 16) + amt));
+  const G = Math.max(0, Math.min(255, ((num >> 8) & 0x00ff) + amt));
+  const B = Math.max(0, Math.min(255, (num & 0x0000ff) + amt));
+  return `#${((1 << 24) | (R << 16) | (G << 8) | B).toString(16).slice(1)}`;
+}
+
+// Track active drum pads
+const activeDrumPads = new Map<HTMLElement, number>();
+
+function handleDrumPadDown(e: Event): void {
+  e.preventDefault();
+  const target = e.target as HTMLElement;
+  const note = parseInt(target.dataset.note || "36");
+
+  if (!activeDrumPads.has(target)) {
+    activeDrumPads.set(target, note);
+    target.classList.add("active");
+    sendMidiNoteOn(0, note, getVelocity());
+  }
+}
+
+function handleDrumPadUp(e: Event): void {
+  e.preventDefault();
+  const target = e.target as HTMLElement;
+  const note = activeDrumPads.get(target);
+
+  if (note !== undefined) {
+    activeDrumPads.delete(target);
+    target.classList.remove("active");
+    sendMidiNoteOff(0, note);
+  }
+}
+
+let triggerNote = 36; // Default C3 (kick drum)
+let isTriggerActive = false;
+
+function handleTriggerDown(e: Event): void {
+  e.preventDefault();
+  if (isTriggerActive) return;
+
+  isTriggerActive = true;
+  const triggerBtn = document.getElementById("trigger-btn");
+  if (triggerBtn) triggerBtn.classList.add("active");
+
+  sendMidiNoteOn(0, triggerNote, getVelocity());
+}
+
+function handleTriggerUp(e: Event): void {
+  e.preventDefault();
+  if (!isTriggerActive) return;
+
+  isTriggerActive = false;
+  const triggerBtn = document.getElementById("trigger-btn");
+  if (triggerBtn) triggerBtn.classList.remove("active");
+
+  sendMidiNoteOff(0, triggerNote);
+}
+
 function handleKeyDown(e: Event): void {
   e.preventDefault();
   const target = e.target as HTMLElement;
@@ -543,7 +774,9 @@ document.addEventListener("mouseleave", () => {
 });
 
 function getVelocity(): number {
-  const slider = document.getElementById("velocity-slider") as HTMLInputElement;
+  // Check both keyboard and trigger velocity sliders
+  const slider = document.getElementById("velocity-slider") as HTMLInputElement ||
+                 document.getElementById("velocity-slider-trigger") as HTMLInputElement;
   return slider ? parseFloat(slider.value) : 0.8;
 }
 
@@ -628,16 +861,27 @@ function updateFromToolInput(params: Record<string, unknown>): void {
       console.info(`Setting parameter "${param.name}" (id=${param.id}) to ${clampedValue}`);
       setParameter(param.id, clampedValue);
 
-      // Update UI
-      const slider = document.getElementById(`param_${param.id}`) as HTMLInputElement;
+      // Update UI - check if it's a select (dropdown) or slider
+      const element = document.getElementById(`param_${param.id}`) as HTMLInputElement | HTMLSelectElement;
       const valueDisplay = document.getElementById(`value_${param.id}`);
-      console.info(`Updating UI: slider=${!!slider}, valueDisplay=${!!valueDisplay}`);
-      if (slider) {
-        slider.value = String(clampedValue);
-        // Flash the slider to indicate it was updated
-        slider.style.transition = "opacity 0.1s";
-        slider.style.opacity = "0.5";
-        setTimeout(() => { slider.style.opacity = "1"; }, 100);
+      console.info(`Updating UI: element=${!!element}, isSelect=${element?.tagName === 'SELECT'}, valueDisplay=${!!valueDisplay}`);
+
+      if (element) {
+        if (element.tagName === 'SELECT') {
+          // For dropdowns, set the selected option
+          (element as HTMLSelectElement).value = String(clampedValue);
+          // Flash the select to indicate it was updated
+          element.style.transition = "background 0.2s";
+          element.style.background = "rgba(74, 158, 255, 0.3)";
+          setTimeout(() => { element.style.background = ""; }, 300);
+        } else {
+          // For sliders
+          element.value = String(clampedValue);
+          // Flash the slider to indicate it was updated
+          element.style.transition = "opacity 0.1s";
+          element.style.opacity = "0.5";
+          setTimeout(() => { element.style.opacity = "1"; }, 100);
+        }
       }
       if (valueDisplay) {
         valueDisplay.textContent = formatParameterValue(param, clampedValue);
@@ -717,6 +961,9 @@ app.onhostcontextchanged = handleHostContextChanged;
 
 // Initialize when DOM is ready
 document.addEventListener("DOMContentLoaded", async () => {
+  // Load plugin configuration (for menu items)
+  await loadPluginConfig();
+
   // Wire up octave buttons
   const octaveDownBtn = document.getElementById("octave-down-btn");
   const octaveUpBtn = document.getElementById("octave-up-btn");
