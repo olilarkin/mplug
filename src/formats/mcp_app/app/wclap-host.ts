@@ -203,6 +203,13 @@ export class WClapHost {
     this.wasmMemory = this.wasmInstance.exports.memory as WebAssembly.Memory || memory;
     this.funcTable = this.wasmInstance.exports.__indirect_function_table as WebAssembly.Table;
 
+    // Call _initialize to run global constructors (static initialization)
+    // This is required for WASM modules compiled with Emscripten
+    const initializeFn = this.wasmInstance.exports._initialize as (() => void) | undefined;
+    if (initializeFn) {
+      initializeFn();
+    }
+
     // Initialize the CLAP entry point
     await this.initializeClapEntry();
   }

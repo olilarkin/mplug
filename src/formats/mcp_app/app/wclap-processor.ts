@@ -196,6 +196,13 @@ class WorkletWClapHost {
     this.wasmInstance = await WebAssembly.instantiate(wasmModule, imports);
     this.wasmMemory = this.wasmInstance.exports.memory as WebAssembly.Memory;
 
+    // Call _initialize to run global constructors (static initialization)
+    // This is required for proper initialization of static data in the plugin
+    const initializeFn = this.wasmInstance.exports._initialize as (() => void) | undefined;
+    if (initializeFn) {
+      initializeFn();
+    }
+
     await this.initializeClapEntry();
 
     // Activate with worklet's typical block size

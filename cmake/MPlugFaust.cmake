@@ -547,3 +547,146 @@ function(_mplug_faust_production_mode target_name)
     endif()
   endforeach()
 endfunction()
+
+# mplug_add_faust_wclap - Creates a WCLAP target from a Faust DSP file
+#
+# This function compiles Faust DSP to C++ and then builds it as a WCLAP
+# (WebAssembly CLAP) plugin. Requires Emscripten toolchain.
+#
+# Usage:
+#   mplug_add_faust_wclap(FaustSynthWClap
+#     DSP_FILE src/faust_synth.dsp
+#     PLUGIN_ID "com.mplug.faustsynth"
+#     PLUGIN_NAME "Faust Synth"
+#     DESCRIPTION "A Faust-based synthesizer"
+#     FEATURES "instrument" "synthesizer"
+#   )
+#
+function(mplug_add_faust_wclap target_name)
+  cmake_parse_arguments(FWCLAP
+    ""
+    "DSP_FILE;PLUGIN_ID;PLUGIN_NAME;DESCRIPTION;VENDOR;VERSION;MAX_PARAMETERS"
+    "FEATURES;LIBRARY_PATHS"
+    ${ARGN}
+  )
+
+  # Validate required arguments
+  if(NOT FWCLAP_DSP_FILE)
+    message(FATAL_ERROR "mplug_add_faust_wclap: DSP_FILE is required")
+  endif()
+
+  if(NOT FWCLAP_PLUGIN_ID)
+    message(FATAL_ERROR "mplug_add_faust_wclap: PLUGIN_ID is required")
+  endif()
+
+  # Set defaults
+  if(NOT FWCLAP_PLUGIN_NAME)
+    set(FWCLAP_PLUGIN_NAME "${target_name}")
+  endif()
+
+  if(NOT FWCLAP_VENDOR)
+    set(FWCLAP_VENDOR "MPlug")
+  endif()
+
+  if(NOT FWCLAP_VERSION)
+    set(FWCLAP_VERSION "1.0.0")
+  endif()
+
+  if(NOT FWCLAP_MAX_PARAMETERS)
+    set(FWCLAP_MAX_PARAMETERS 64)
+  endif()
+
+  if(NOT FWCLAP_FEATURES)
+    set(FWCLAP_FEATURES "audio-effect")
+  endif()
+
+  # Add default Faust library path
+  if(FAUST_LIBRARY_PATH)
+    list(APPEND FWCLAP_LIBRARY_PATHS "${FAUST_LIBRARY_PATH}")
+  endif()
+
+  # Resolve DSP file path
+  if(NOT IS_ABSOLUTE "${FWCLAP_DSP_FILE}")
+    set(FWCLAP_DSP_FILE "${CMAKE_CURRENT_SOURCE_DIR}/${FWCLAP_DSP_FILE}")
+  endif()
+
+  # Check DSP file exists
+  if(NOT EXISTS "${FWCLAP_DSP_FILE}")
+    message(FATAL_ERROR "mplug_add_faust_wclap: DSP_FILE not found: ${FWCLAP_DSP_FILE}")
+  endif()
+
+  # Require Faust compiler
+  if(NOT FAUST_EXECUTABLE)
+    message(FATAL_ERROR "mplug_add_faust_wclap: Faust compiler not found. Install Faust.")
+  endif()
+
+  # Output paths for generated files
+  set(GENERATED_CPP "${CMAKE_CURRENT_BINARY_DIR}/${target_name}_faust_generated.cpp")
+  set(GENERATED_HEADER "${CMAKE_CURRENT_BINARY_DIR}/${target_name}_faust.h")
+
+  # Build library path arguments for Faust compiler
+  set(LIB_ARGS "")
+  foreach(lib_path ${FWCLAP_LIBRARY_PATHS})
+    list(APPEND LIB_ARGS "-I" "${lib_path}")
+  endforeach()
+
+  # Architecture file path
+  set(ARCH_FILE "${MPLUG_SOURCE_DIR}/cmake/templates/mplug_faust_arch.cpp")
+
+  # Custom command to compile DSP to C++
+  add_custom_command(
+    OUTPUT ${GENERATED_CPP} ${GENERATED_HEADER}
+    COMMAND ${FAUST_EXECUTABLE}
+      -a "${ARCH_FILE}"
+      -o "${GENERATED_CPP}"
+      ${LIB_ARGS}
+      "${FWCLAP_DSP_FILE}"
+    COMMAND ${CMAKE_COMMAND} -E echo "// Generated header for ${target_name}" > "${GENERATED_HEADER}"
+    COMMAND ${CMAKE_COMMAND} -E cat "${GENERATED_CPP}" >> "${GENERATED_HEADER}"
+    DEPENDS "${FWCLAP_DSP_FILE}" "${ARCH_FILE}"
+    COMMENT "Compiling Faust DSP to C++ for WCLAP: ${FWCLAP_DSP_FILE}"
+    VERBATIM
+  )
+
+  # Mark generated files as GENERATED
+  set_source_files_properties(
+    ${GENERATED_CPP}
+    ${GENERATED_HEADER}
+    PROPERTIES GENERATED TRUE
+  )
+
+  # Include WCLAP module and create target
+  include(MPlugWClap)
+
+  # Extract target base name without WClap suffix for the class name
+  string(REGEX REPLACE "WClap$" "" FAUST_CLASS_NAME "${target_name}")
+
+  mplug_add_wclap(${target_name}
+    PLUGIN_CLASS "${FAUST_CLASS_NAME}"
+    PLUGIN_HEADER "${GENERATED_HEADER}"
+    PLUGIN_ID "${FWCLAP_PLUGIN_ID}"
+    VENDOR "${FWCLAP_VENDOR}"
+    VERSION "${FWCLAP_VERSION}"
+    DESCRIPTION "${FWCLAP_DESCRIPTION}"
+    FEATURES ${FWCLAP_FEATURES}
+    SOURCES
+      ${GENERATED_CPP}
+      ${GENERATED_HEADER}
+  )
+
+  # Add Faust compile definitions
+  target_compile_definitions(${target_name}
+    PRIVATE
+      MPLUG_FAUST_COMPILED=1
+      FAUST_CLASS_NAME=${FAUST_CLASS_NAME}
+      FAUST_MAX_PARAMETERS=${FWCLAP_MAX_PARAMETERS}
+  )
+
+  # Add Faust include directory if available
+  if(FAUST_INCLUDE_DIR)
+    target_include_directories(${target_name}
+      PRIVATE
+        ${FAUST_INCLUDE_DIR}
+    )
+  endif()
+endfunction()

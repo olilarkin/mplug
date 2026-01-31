@@ -16,7 +16,7 @@ function(mplug_add_mcp_app target_name)
   cmake_parse_arguments(MCP_APP
     ""
     "WCLAP_TARGET;PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;PLUGIN_NAME;DESCRIPTION"
-    "FEATURES"
+    "FEATURES;INCLUDE_DIRS;COMPILE_DEFINITIONS"
     ${ARGN}
   )
 
@@ -127,13 +127,29 @@ int main()
     set(NATIVE_CXX_COMPILER "c++")
   endif()
 
+  # Build include directory arguments
+  set(INCLUDE_ARGS
+    -I${CMAKE_SOURCE_DIR}/include
+    -I${CMAKE_SOURCE_DIR}/modules/choc
+    -I${CMAKE_CURRENT_SOURCE_DIR}
+    -I${CMAKE_CURRENT_BINARY_DIR}
+  )
+  foreach(inc_dir ${MCP_APP_INCLUDE_DIRS})
+    list(APPEND INCLUDE_ARGS -I${inc_dir})
+  endforeach()
+
+  # Build compile definition arguments
+  set(DEFINE_ARGS "")
+  foreach(def ${MCP_APP_COMPILE_DEFINITIONS})
+    list(APPEND DEFINE_ARGS -D${def})
+  endforeach()
+
   add_custom_command(
     OUTPUT "${PARAM_JSON_FILE}"
     COMMAND ${NATIVE_CXX_COMPILER}
       -std=c++20
-      -I${CMAKE_SOURCE_DIR}/include
-      -I${CMAKE_SOURCE_DIR}/modules/choc
-      -I${CMAKE_CURRENT_SOURCE_DIR}
+      ${INCLUDE_ARGS}
+      ${DEFINE_ARGS}
       "${PARAM_GENERATOR_SOURCE}"
       -o "${PARAM_GENERATOR_EXE}"
     COMMAND "${PARAM_GENERATOR_EXE}" > "${PARAM_JSON_FILE}"

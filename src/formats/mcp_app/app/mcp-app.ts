@@ -508,6 +508,40 @@ function handleTouchEnd(e: Event): void {
   handleKeyUp(e);
 }
 
+/**
+ * Release all currently active notes.
+ * Called when mouse is released anywhere on the document to prevent stuck notes.
+ */
+function releaseAllNotes(): void {
+  for (const [note] of activeNotes) {
+    sendMidiNoteOff(0, note);
+    const keyEl = document.querySelector(`[data-note="${note}"]`);
+    if (keyEl) keyEl.classList.remove("active");
+  }
+  activeNotes.clear();
+}
+
+// Global mouseup handler to release notes when mouse is released anywhere
+document.addEventListener("mouseup", () => {
+  if (activeNotes.size > 0) {
+    releaseAllNotes();
+  }
+});
+
+// Global touchend handler for touch devices
+document.addEventListener("touchend", () => {
+  if (activeNotes.size > 0) {
+    releaseAllNotes();
+  }
+});
+
+// Release notes if pointer leaves the window entirely
+document.addEventListener("mouseleave", () => {
+  if (activeNotes.size > 0) {
+    releaseAllNotes();
+  }
+});
+
 function getVelocity(): number {
   const slider = document.getElementById("velocity-slider") as HTMLInputElement;
   return slider ? parseFloat(slider.value) : 0.8;

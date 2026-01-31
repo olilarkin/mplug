@@ -259,6 +259,57 @@ struct FaustVoice
   }
 };
 
+// Helper to initialize static parameter info at program start
+struct StaticParamInit
+{
+  StaticParamInit()
+  {
+    mydsp dsp;
+    ParameterCollector<FAUST_MAX_PARAMETERS> collector;
+    dsp.buildUserInterface(&collector);
+
+    std::size_t paramIdx = 0;
+    for (std::size_t i = 0; i < collector.count && paramIdx < FAUST_MAX_PARAMETERS; ++i)
+    {
+      const auto& p = collector.params[i];
+      if (!isPolyParam(p.name))
+      {
+        infos[paramIdx] = mplug::ParameterInfo{
+            .name = extractShortName(p.name),
+            .shortName = extractShortName(p.name),
+            .minValue = p.min,
+            .maxValue = p.max,
+            .defaultValue = p.init,
+            .flags = p.isButton ? (mplug::ParameterFlags::Automatable | mplug::ParameterFlags::Stepped) : mplug::ParameterFlags::Automatable,
+            .unit = mplug::ParameterUnit::Generic};
+        faustParamMapping[paramIdx] = i;
+        ++paramIdx;
+      }
+    }
+    count = paramIdx;
+
+    // Mark remaining as hidden
+    for (std::size_t i = paramIdx; i < FAUST_MAX_PARAMETERS; ++i)
+    {
+      infos[i] = mplug::ParameterInfo{
+          .name = "",
+          .shortName = "",
+          .minValue = 0.0,
+          .maxValue = 1.0,
+          .defaultValue = 0.0,
+          .flags = mplug::ParameterFlags::Hidden,
+          .unit = mplug::ParameterUnit::Generic};
+    }
+  }
+
+  std::array<mplug::ParameterInfo, FAUST_MAX_PARAMETERS> infos;
+  std::array<std::size_t, FAUST_MAX_PARAMETERS> faustParamMapping{};
+  std::size_t count = 0;
+};
+
+// Static instance initialized at program start
+static StaticParamInit sStaticParams;
+
 // MPlug plugin class wrapping polyphonic Faust DSP
 class FAUST_CLASS_NAME
 {
@@ -271,19 +322,12 @@ public:
     // Build UI from first voice to get parameter info
     mVoices[0].dsp.buildUserInterface(&mParamCollector);
 
-    // Count non-poly parameters
-    mParamCount = 0;
-    for (std::size_t i = 0; i < mParamCollector.count; ++i)
+    // Copy static param mapping
+    mParamCount = sStaticParams.count;
+    for (std::size_t i = 0; i < mParamCount; ++i)
     {
-      if (!isPolyParam(mParamCollector.params[i].name))
-      {
-        if (mParamCount < kMaxParameters)
-        {
-          mParamMapping[mParamCount] = i;
-          mParameterValues[mParamCount].store(mParamCollector.params[i].init, std::memory_order_relaxed);
-          ++mParamCount;
-        }
-      }
+      mParamMapping[i] = sStaticParams.faustParamMapping[i];
+      mParameterValues[i].store(sStaticParams.infos[i].defaultValue, std::memory_order_relaxed);
     }
   }
 
@@ -316,9 +360,10 @@ public:
 
   static mplug::ParameterInfo parameterInfo(std::size_t index)
   {
-    if (index < sParamCount)
+    // Use statically-initialized parameter info
+    if (index < sStaticParams.count)
     {
-      return sParamInfos[index];
+      return sStaticParams.infos[index];
     }
     return mplug::ParameterInfo{
         .name = "",
@@ -340,39 +385,6 @@ public:
     for (auto& voice : mVoices)
     {
       voice.init(mSampleRate);
-    }
-
-    // Update static parameter infos (only non-poly params)
-    std::size_t paramIdx = 0;
-    for (std::size_t i = 0; i < mParamCollector.count && paramIdx < kMaxParameters; ++i)
-    {
-      const auto& p = mParamCollector.params[i];
-      if (!isPolyParam(p.name))
-      {
-        sParamInfos[paramIdx] = mplug::ParameterInfo{
-            .name = extractShortName(p.name),
-            .shortName = extractShortName(p.name),
-            .minValue = p.min,
-            .maxValue = p.max,
-            .defaultValue = p.init,
-            .flags = p.isButton ? (mplug::ParameterFlags::Automatable | mplug::ParameterFlags::Stepped) : mplug::ParameterFlags::Automatable,
-            .unit = mplug::ParameterUnit::Generic};
-        ++paramIdx;
-      }
-    }
-    sParamCount = paramIdx;
-
-    // Mark remaining as hidden
-    for (std::size_t i = paramIdx; i < kMaxParameters; ++i)
-    {
-      sParamInfos[i] = mplug::ParameterInfo{
-          .name = "",
-          .shortName = "",
-          .minValue = 0.0,
-          .maxValue = 1.0,
-          .defaultValue = 0.0,
-          .flags = mplug::ParameterFlags::Hidden,
-          .unit = mplug::ParameterUnit::Generic};
     }
 
     // Resize mix buffer
@@ -429,7 +441,27 @@ public:
     }
   }
 
+  // Main process function with MIDI events (used by WCLAP and other MIDI-aware hosts)
+  void process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs, mplug::MidiEventsView midiEvents) noexcept
+  {
+    // Process MIDI events
+    for (const auto& event : midiEvents)
+    {
+      handleMidiEvent(event);
+    }
+
+    // Process audio
+    processAudio(inputs, outputs);
+  }
+
+  // Compatibility overload without MIDI (calls the main function with empty MIDI)
   void process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept
+  {
+    process(inputs, outputs, mplug::MidiEventsView{});
+  }
+
+private:
+  void processAudio(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept
   {
     const auto numFrames = static_cast<int>(outputs.getNumFrames());
     const auto numOutputChannels = outputs.getNumChannels();
@@ -477,6 +509,8 @@ public:
       }
     }
   }
+
+public:
 
   double getParameterValue(std::size_t index) const
   {
@@ -539,10 +573,6 @@ private:
   std::vector<float*> mOutputPtrs;
   std::vector<std::vector<float>> mMixBuffer;
   int mSampleRate = 44100;
-
-  // Static storage for parameter info (shared across instances)
-  static inline std::array<mplug::ParameterInfo, kMaxParameters> sParamInfos;
-  static inline std::size_t sParamCount = 0;
 };
 
 // Verify concept satisfaction

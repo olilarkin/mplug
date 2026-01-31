@@ -120,10 +120,13 @@ export async function createServerAsync(): Promise<McpServer> {
     parameters: z.record(z.string(), z.number()),
   });
 
+  // Generate a short tool name from the plugin name (e.g., "Faust Synth" → "faust-synth")
+  const toolName = config.name.toLowerCase().replace(/\s+/g, "-");
+
   // Register the main tool for controlling the plugin
   registerAppTool(
     server,
-    `control-${config.id.replace(/\./g, "-")}`,
+    toolName,
     {
       title: `Control ${config.name}`,
       description: config.description ||
