@@ -39,8 +39,8 @@ class AudioUnitAdapter : public MPlugAUEditorHost
 public:
   explicit AudioUnitAdapter(AudioComponentInstance instance,
                             OSType componentType = 'aufx',
-                            OSType componentSubtype = '????',
-                            OSType componentManufacturer = '????',
+                            OSType componentSubtype = 0x3F3F3F3F,
+                            OSType componentManufacturer = 0x3F3F3F3F,
                             const char* bundleID = nullptr,
                             const char* viewClassName = nullptr)
     : mInstance(instance)
