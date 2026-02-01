@@ -25,6 +25,11 @@ if(NOT wclap-bridge_POPULATED)
     WCLAP_BRIDGE_CMAKE "${WCLAP_BRIDGE_CMAKE}")
   file(WRITE "${wclap-bridge_SOURCE_DIR}/CMakeLists.txt" "${WCLAP_BRIDGE_CMAKE}")
 
+  # Apply struct padding fix for params_get_info (handles WASM32/native64 layout mismatch)
+  # Read the patched version and overwrite the original
+  file(READ "${CMAKE_CURRENT_SOURCE_DIR}/patches/wclap-plugin-patched.h" PATCHED_CONTENT)
+  file(WRITE "${wclap-bridge_SOURCE_DIR}/source/_generic/wclap-plugin.h" "${PATCHED_CONTENT}")
+
   add_subdirectory(${wclap-bridge_SOURCE_DIR} ${wclap-bridge_BINARY_DIR})
 endif()
 
