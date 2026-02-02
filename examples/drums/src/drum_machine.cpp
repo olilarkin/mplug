@@ -194,10 +194,9 @@ void MPlugDrumMachine::process(mplug::AudioInputsView, mplug::AudioOutputsView o
     // Drums don't respond to note off (they decay naturally)
   }
 
+  const auto numFrames = outputs.getNumFrames();
   const auto volumeDb = getParam(pVolume);
   const auto volume = static_cast<float>(std::pow(10.0, volumeDb / 20.0));
-
-  const auto numFrames = outputs.getNumFrames();
   const auto numChannels = outputs.getNumChannels();
 
   // Clear all output channels
