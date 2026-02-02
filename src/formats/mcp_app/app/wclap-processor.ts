@@ -85,13 +85,28 @@ interface GetDescriptorMessage {
   type: "get-descriptor";
 }
 
+interface SetPatternMessage {
+  type: "set-pattern";
+  drum: "kick" | "snare" | "hihat" | "tom";
+  pattern: boolean[]; // 16 steps, true = hit
+}
+
+interface SetSequencerMessage {
+  type: "set-sequencer";
+  tempo?: number;
+  playing?: boolean;
+  swing?: number;
+}
+
 type ProcessorMessage =
   | InitMessage
   | SetParameterMessage
   | NoteOnMessage
   | NoteOffMessage
   | GetParametersMessage
-  | GetDescriptorMessage;
+  | GetDescriptorMessage
+  | SetPatternMessage
+  | SetSequencerMessage;
 
 // Message types from processor to main thread
 interface InitializedMessage {
@@ -674,7 +689,7 @@ class WorkletWClapHost {
     for (let i = 0; i < this.noteEventCount; i++) {
       const note = this.pendingNoteEvents[i];
       const ptr = this.eventBufferPtr + eventOffset;
-      view.setUint32(ptr, 40, true);
+      view.setUint32(ptr, 48, true);  // Use 48-byte stride to match param events
       view.setUint32(ptr + 4, 0, true);
       view.setUint16(ptr + 8, 0, true);
       view.setUint16(ptr + 10, note.type === "on" ? 0 : 1, true);
@@ -745,6 +760,14 @@ class WorkletWClapHost {
   }
 }
 
+// MIDI note numbers for drum sounds
+const DRUM_NOTES = {
+  kick: 36,
+  snare: 38,
+  hihat: 42,
+  tom: 48,
+} as const;
+
 /**
  * AudioWorkletProcessor for WCLAP plugins
  *
@@ -754,6 +777,19 @@ class WorkletWClapHost {
 class WClapProcessor extends AudioWorkletProcessor {
   private host: WorkletWClapHost | null = null;
   private initialized = false;
+
+  // Sequencer state
+  private seqTempo = 120;
+  private seqPlaying = true;
+  private seqSwing = 0;
+  private seqPhase = 0; // Phase in beats (0.0 - 4.0)
+  private seqCurrentStep = -1;
+  private seqPatterns: Record<keyof typeof DRUM_NOTES, boolean[]> = {
+    kick: [true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false],
+    snare: [false, false, false, false, true, false, false, false, false, false, false, false, true, false, false, false],
+    hihat: [true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false],
+    tom: [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false],
+  };
 
   constructor() {
     super();
@@ -826,6 +862,32 @@ class WClapProcessor extends AudioWorkletProcessor {
           this.port.postMessage(response);
         }
         break;
+
+      case "set-pattern":
+        if (message.drum in this.seqPatterns) {
+          // Ensure pattern is exactly 16 steps
+          this.seqPatterns[message.drum] = message.pattern.slice(0, 16);
+          while (this.seqPatterns[message.drum].length < 16) {
+            this.seqPatterns[message.drum].push(false);
+          }
+        }
+        break;
+
+      case "set-sequencer":
+        if (message.tempo !== undefined) {
+          this.seqTempo = Math.max(60, Math.min(240, message.tempo));
+        }
+        if (message.playing !== undefined) {
+          this.seqPlaying = message.playing;
+          if (!message.playing) {
+            this.seqPhase = 0;
+            this.seqCurrentStep = -1;
+          }
+        }
+        if (message.swing !== undefined) {
+          this.seqSwing = Math.max(0, Math.min(100, message.swing));
+        }
+        break;
     }
   }
 
@@ -846,9 +908,36 @@ class WClapProcessor extends AudioWorkletProcessor {
 
     const inputChannels = inputs[0] || [];
     const outputChannels = outputs[0] || [];
+    const frameCount = outputChannels.length > 0 ? outputChannels[0].length : 128;
+
+    // Run sequencer
+    if (this.seqPlaying) {
+      const beatsPerSample = this.seqTempo / (60.0 * sampleRate);
+
+      for (let frame = 0; frame < frameCount; frame++) {
+        // Calculate current step (16 steps = 4 beats)
+        const step = Math.floor(this.seqPhase * 4) % 16;
+
+        if (step !== this.seqCurrentStep) {
+          this.seqCurrentStep = step;
+
+          // Trigger drums based on patterns
+          for (const [drum, pattern] of Object.entries(this.seqPatterns)) {
+            if (pattern[step]) {
+              const note = DRUM_NOTES[drum as keyof typeof DRUM_NOTES];
+              this.host.noteOn(0, note, 0.9);
+            }
+          }
+        }
+
+        this.seqPhase += beatsPerSample;
+        if (this.seqPhase >= 4.0) {
+          this.seqPhase -= 4.0;
+        }
+      }
+    }
 
     if (outputChannels.length > 0) {
-      const frameCount = outputChannels[0].length;
       this.host.process(inputChannels, outputChannels, frameCount);
     }
 

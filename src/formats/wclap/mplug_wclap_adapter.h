@@ -250,21 +250,35 @@ private:
     return nullptr;
   }
 
-  // Process input events using the standard CLAP callback interface
+  // WCLAP uses a simple memory-based event layout instead of callbacks:
+  // Offset 0: event count (uint32)
+  // Offset 4: pointer to event buffer (uint32)
+  // Events are stored contiguously in the buffer, each starting with clap_event_header
   void processInputEvents(const clap_input_events* events)
   {
-    if (!events || !events->size || !events->get)
+    if (!events)
     {
       return;
     }
 
-    const uint32_t eventCount = events->size(events);
+    // Read event count and buffer pointer from simple layout
+    const auto* eventData = reinterpret_cast<const uint32_t*>(events);
+    const auto eventCount = eventData[0];
+    const auto* eventBuffer = reinterpret_cast<const uint8_t*>(eventData[1]);
 
+    if (eventCount == 0 || !eventBuffer)
+    {
+      return;
+    }
+
+    // Iterate through contiguous events in buffer
+    const uint8_t* ptr = eventBuffer;
     for (uint32_t i = 0; i < eventCount; ++i)
     {
-      const auto* header = events->get(events, i);
+      const auto* header = reinterpret_cast<const clap_event_header*>(ptr);
       if (!header || header->space_id != CLAP_CORE_EVENT_SPACE_ID)
       {
+        ptr += header ? header->size : 48;  // Skip unknown events
         continue;
       }
 
@@ -294,6 +308,8 @@ private:
           0.0f,
           static_cast<int32_t>(header->time)));
       }
+
+      ptr += header->size;
     }
   }
 
