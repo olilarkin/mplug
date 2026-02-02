@@ -67,6 +67,62 @@ async function loadPluginConfig(): Promise<PluginConfig> {
   }
 }
 
+// Tool schema field definition from tool-schema.json
+interface ToolSchemaField {
+  type: "number" | "string" | "boolean";
+  min?: number;
+  max?: number;
+  description?: string;
+}
+
+interface ToolSchema {
+  fields: Record<string, ToolSchemaField>;
+}
+
+// Load optional tool schema extensions
+async function loadToolSchema(): Promise<ToolSchema | null> {
+  const schemaPath = path.join(DIST_DIR, "tool-schema.json");
+  try {
+    const content = await fs.readFile(schemaPath, "utf-8");
+    return JSON.parse(content) as ToolSchema;
+  } catch {
+    return null;
+  }
+}
+
+// Convert a tool schema field to a Zod schema
+function fieldToZod(field: ToolSchemaField): z.ZodTypeAny {
+  let schema: z.ZodTypeAny;
+
+  switch (field.type) {
+    case "number": {
+      let numSchema = z.number();
+      if (field.min !== undefined) {
+        numSchema = numSchema.min(field.min);
+      }
+      if (field.max !== undefined) {
+        numSchema = numSchema.max(field.max);
+      }
+      schema = numSchema;
+      break;
+    }
+    case "string":
+      schema = z.string();
+      break;
+    case "boolean":
+      schema = z.boolean();
+      break;
+    default:
+      schema = z.any();
+  }
+
+  if (field.description) {
+    schema = schema.describe(field.description);
+  }
+
+  return schema.optional();
+}
+
 /**
  * Create a Zod schema for the plugin's parameters
  */
@@ -103,6 +159,7 @@ function createParameterSchema(
  */
 export async function createServerAsync(): Promise<McpServer> {
   const config = await loadPluginConfig();
+  const toolSchema = await loadToolSchema();
 
   const server = new McpServer({
     name: config.name,
@@ -117,10 +174,7 @@ export async function createServerAsync(): Promise<McpServer> {
   const shortName = config.name.replace(/^MPlug\s+/i, "");
   const toolName = shortName.toLowerCase().replace(/\s+/g, "-");
 
-  // Check if this is a drum machine (has note input and is an instrument)
-  const isDrumMachine = config.isInstrument && config.name.toLowerCase().includes("drum");
-
-  // Build the input schema - include sequencer fields for drum machines
+  // Build the input schema from plugin parameters and optional tool schema
   const schemaFields: Record<string, z.ZodTypeAny> = {};
 
   // Add plugin parameters
@@ -140,24 +194,20 @@ export async function createServerAsync(): Promise<McpServer> {
     schemaFields[param.name] = numSchema.optional().describe(description);
   }
 
-  // Add sequencer fields for drum machines
-  if (isDrumMachine) {
-    schemaFields.tempo = z.number().min(60).max(240).optional().describe("Tempo in BPM (60-240)");
-    schemaFields.swing = z.number().min(0).max(100).optional().describe("Swing amount (0-100%)");
-    schemaFields.playing = z.boolean().optional().describe("Start/stop the sequencer");
-    schemaFields.kick = z.string().optional().describe("16-step pattern, 'x' for hit, '.' for rest. Example: 'x...x...x...x...'");
-    schemaFields.snare = z.string().optional().describe("16-step pattern, 'x' for hit, '.' for rest. Example: '....x.......x...'");
-    schemaFields.hihat = z.string().optional().describe("16-step pattern, 'x' for hit, '.' for rest. Example: 'x.x.x.x.x.x.x.x.'");
-    schemaFields.tom = z.string().optional().describe("16-step pattern, 'x' for hit, '.' for rest");
+  // Merge in custom schema fields from tool-schema.json if present
+  const customFieldNames: string[] = [];
+  if (toolSchema?.fields) {
+    for (const [name, field] of Object.entries(toolSchema.fields)) {
+      schemaFields[name] = fieldToZod(field);
+      customFieldNames.push(name);
+    }
   }
 
   const inputSchema = z.object(schemaFields);
 
   // Build description
   let toolDescription = config.description || `Control the ${config.name} audio plugin.`;
-  if (isDrumMachine) {
-    toolDescription += " Set patterns using 'x' for hits and '.' for rests (16 steps per pattern).";
-  } else if (config.isInstrument) {
+  if (config.isInstrument) {
     toolDescription += " This is an instrument plugin - use the virtual keyboard in the UI to play notes.";
   } else {
     toolDescription += " This is an audio effect plugin - audio will be processed through it.";
@@ -176,16 +226,16 @@ export async function createServerAsync(): Promise<McpServer> {
     async (args): Promise<CallToolResult> => {
       const params = args as Record<string, unknown>;
 
-      // Separate plugin parameters from sequencer settings
+      // Separate plugin parameters from custom schema fields
       const setParams: Record<string, number> = {};
-      const seqSettings: Record<string, unknown> = {};
+      const customSettings: Record<string, unknown> = {};
 
       for (const [key, value] of Object.entries(params)) {
         if (value === undefined) continue;
 
-        // Check if it's a sequencer field
-        if (["tempo", "swing", "playing", "kick", "snare", "hihat", "tom"].includes(key)) {
-          seqSettings[key] = value;
+        // Check if it's a custom schema field
+        if (customFieldNames.includes(key)) {
+          customSettings[key] = value;
         } else {
           // It's a plugin parameter
           const param = config.parameters.find((p) => p.name === key);
@@ -206,30 +256,12 @@ export async function createServerAsync(): Promise<McpServer> {
         }
       }
 
-      // Report sequencer changes
-      if (seqSettings.tempo !== undefined) {
-        text += `- Tempo: ${seqSettings.tempo} BPM\n`;
-      }
-      if (seqSettings.swing !== undefined) {
-        text += `- Swing: ${seqSettings.swing}%\n`;
-      }
-      if (seqSettings.playing !== undefined) {
-        text += `- Playing: ${seqSettings.playing ? "started" : "stopped"}\n`;
-      }
-      if (seqSettings.kick !== undefined) {
-        text += `- Kick: ${seqSettings.kick}\n`;
-      }
-      if (seqSettings.snare !== undefined) {
-        text += `- Snare: ${seqSettings.snare}\n`;
-      }
-      if (seqSettings.hihat !== undefined) {
-        text += `- HiHat: ${seqSettings.hihat}\n`;
-      }
-      if (seqSettings.tom !== undefined) {
-        text += `- Tom: ${seqSettings.tom}\n`;
+      // Report custom field changes
+      for (const [name, value] of Object.entries(customSettings)) {
+        text += `- ${name}: ${value}\n`;
       }
 
-      if (Object.keys(setParams).length === 0 && Object.keys(seqSettings).length === 0) {
+      if (Object.keys(setParams).length === 0 && Object.keys(customSettings).length === 0) {
         text = `${config.name} opened with default settings.`;
       }
 
@@ -238,7 +270,7 @@ export async function createServerAsync(): Promise<McpServer> {
         structuredContent: {
           pluginName: config.name,
           parameters: setParams,
-          ...seqSettings,
+          ...customSettings,
         },
       };
     }

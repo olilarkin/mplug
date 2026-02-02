@@ -1,0 +1,36 @@
+{
+  "fields": {
+    "tempo": {
+      "type": "number",
+      "min": 60,
+      "max": 240,
+      "description": "Tempo in BPM (60-240)"
+    },
+    "swing": {
+      "type": "number",
+      "min": 0,
+      "max": 100,
+      "description": "Swing amount (0-100%)"
+    },
+    "playing": {
+      "type": "boolean",
+      "description": "Start/stop the sequencer"
+    },
+    "kick": {
+      "type": "string",
+      "description": "16-step pattern, 'x' for hit, '.' for rest. Example: 'x...x...x...x...'"
+    },
+    "snare": {
+      "type": "string",
+      "description": "16-step pattern, 'x' for hit, '.' for rest. Example: '....x.......x...'"
+    },
+    "hihat": {
+      "type": "string",
+      "description": "16-step pattern, 'x' for hit, '.' for rest. Example: 'x.x.x.x.x.x.x.x.'"
+    },
+    "tom": {
+      "type": "string",
+      "description": "16-step pattern, 'x' for hit, '.' for rest"
+    }
+  }
+}

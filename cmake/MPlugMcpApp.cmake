@@ -252,6 +252,13 @@ int main()
         )
       endif()
     endforeach()
+    # Copy tool-schema.json if it exists (for custom tool fields)
+    if(EXISTS "${CUSTOM_UI_PATH}/tool-schema.json")
+      list(APPEND COPY_COMMANDS
+        COMMAND ${CMAKE_COMMAND} -E copy "${CUSTOM_UI_PATH}/tool-schema.json" "${OUTPUT_DIR}/dist/tool-schema.json"
+      )
+      message(STATUS "MCP App ${target_name}: Found custom tool schema")
+    endif()
     message(STATUS "MCP App ${target_name}: Using custom UI from ${MCP_APP_CUSTOM_UI_DIR}")
   else()
     # Default UI: copy from MCP_APP_SOURCE_DIR/app
