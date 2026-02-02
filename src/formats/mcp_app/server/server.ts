@@ -175,6 +175,102 @@ export async function createServerAsync(): Promise<McpServer> {
     }
   );
 
+  // Register sequencer tool for drum machine
+  // Only register if this is a drum machine (has note input and is an instrument)
+  const isDrumMachine = config.isInstrument && config.name.toLowerCase().includes("drum");
+  if (isDrumMachine) {
+    const seqSchema = z.object({
+      tempo: z
+        .number()
+        .min(60)
+        .max(240)
+        .optional()
+        .describe("Tempo in BPM (60-240)"),
+      swing: z
+        .number()
+        .min(0)
+        .max(100)
+        .optional()
+        .describe("Swing amount (0-100%)"),
+      playing: z.boolean().optional().describe("Start/stop the sequencer"),
+      kick: z
+        .string()
+        .optional()
+        .describe("16-step pattern, 'x' for hit, '.' for rest"),
+      snare: z
+        .string()
+        .optional()
+        .describe("16-step pattern, 'x' for hit, '.' for rest"),
+      hihat: z
+        .string()
+        .optional()
+        .describe("16-step pattern, 'x' for hit, '.' for rest"),
+      tom: z
+        .string()
+        .optional()
+        .describe("16-step pattern, 'x' for hit, '.' for rest"),
+    });
+
+    registerAppTool(
+      server,
+      `${toolName}-sequencer`,
+      {
+        title: `${config.name} Sequencer`,
+        description: `Control the drum sequencer. Patterns use 'x' for hits and '.' for rests. Example: "x...x...x...x..." for a basic four-on-the-floor kick pattern.`,
+        inputSchema: seqSchema,
+        _meta: { ui: { resourceUri } },
+      },
+      async (args): Promise<CallToolResult> => {
+        const params = args as {
+          tempo?: number;
+          swing?: number;
+          playing?: boolean;
+          kick?: string;
+          snare?: string;
+          hihat?: string;
+          tom?: string;
+        };
+
+        // Build response text
+        let text = `${config.name} sequencer updated:\n`;
+        if (params.tempo !== undefined) {
+          text += `- Tempo: ${params.tempo} BPM\n`;
+        }
+        if (params.swing !== undefined) {
+          text += `- Swing: ${params.swing}%\n`;
+        }
+        if (params.playing !== undefined) {
+          text += `- Playing: ${params.playing ? "started" : "stopped"}\n`;
+        }
+        if (params.kick !== undefined) {
+          text += `- Kick: ${params.kick}\n`;
+        }
+        if (params.snare !== undefined) {
+          text += `- Snare: ${params.snare}\n`;
+        }
+        if (params.hihat !== undefined) {
+          text += `- HiHat: ${params.hihat}\n`;
+        }
+        if (params.tom !== undefined) {
+          text += `- Tom: ${params.tom}\n`;
+        }
+
+        if (Object.keys(params).length === 0) {
+          text = `${config.name} sequencer opened with current settings.`;
+        }
+
+        // Pass pattern strings directly - the client will parse them
+        return {
+          content: [{ type: "text", text }],
+          structuredContent: {
+            pluginName: config.name,
+            ...params,  // Pass tempo, swing, playing, kick, snare, hihat, tom directly
+          },
+        };
+      }
+    );
+  }
+
   // Register the resource for the bundled app HTML
   registerAppResource(
     server,

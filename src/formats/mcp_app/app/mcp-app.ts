@@ -480,28 +480,58 @@ function updateKnobVisual(paramId: number, value: number, min: number, max: numb
   }
 }
 
+// Track the element that has pointer capture
+let capturedElement: HTMLElement | null = null;
+
 /**
- * Initialize knob drag handlers
+ * Initialize knob drag handlers using pointer events for better cross-iframe behavior
  */
 function initKnobDrag(): void {
-  document.addEventListener("mousedown", onKnobMouseDown);
-  document.addEventListener("mousemove", onKnobMouseMove);
-  document.addEventListener("mouseup", onKnobEnd);
+  // Use pointer events with capture for reliable drag across iframe boundaries
+  document.addEventListener("pointerdown", onKnobPointerDown);
+  document.addEventListener("pointermove", onKnobPointerMove);
+  document.addEventListener("pointerup", onKnobPointerEnd);
+  document.addEventListener("pointercancel", onKnobPointerEnd);
+  // Touch events as fallback
   document.addEventListener("touchstart", onKnobTouchStart, { passive: false });
   document.addEventListener("touchmove", onKnobTouchMove, { passive: false });
   document.addEventListener("touchend", onKnobEnd);
 }
 
-function onKnobMouseDown(e: MouseEvent): void {
+function onKnobPointerDown(e: PointerEvent): void {
   const knob = (e.target as HTMLElement).closest(".knob-container") as HTMLElement;
   if (knob) {
     e.preventDefault();
     activeKnob = knob;
     knobStartY = e.clientY;
     knobStartValue = parseFloat(knob.dataset.value!);
+
+    // Capture pointer to receive events even when pointer leaves the iframe
+    capturedElement = e.target as HTMLElement;
+    capturedElement.setPointerCapture(e.pointerId);
   }
 }
 
+function onKnobPointerMove(e: PointerEvent): void {
+  if (!activeKnob) return;
+  const paramId = parseInt(activeKnob.dataset.paramId!);
+  const min = parseFloat(activeKnob.dataset.min!);
+  const max = parseFloat(activeKnob.dataset.max!);
+  const delta = (knobStartY - e.clientY) / 150;
+  const newValue = Math.max(min, Math.min(max, knobStartValue + delta * (max - min)));
+  updateKnobVisual(paramId, newValue, min, max);
+  setParameter(paramId, newValue);
+}
+
+function onKnobPointerEnd(e: PointerEvent): void {
+  if (capturedElement) {
+    capturedElement.releasePointerCapture(e.pointerId);
+    capturedElement = null;
+  }
+  onKnobEnd();
+}
+
+// Keep old mouse handlers for compatibility (they'll work alongside pointer events)
 function onKnobMouseMove(e: MouseEvent): void {
   if (!activeKnob) return;
   const paramId = parseInt(activeKnob.dataset.paramId!);
@@ -536,6 +566,14 @@ function onKnobTouchMove(e: TouchEvent): void {
 }
 
 function onKnobEnd(): void {
+  if (activeKnob) {
+    const paramId = parseInt(activeKnob.dataset.paramId!);
+    const value = parseFloat(activeKnob.dataset.value!);
+    const param = pluginParameters.find(p => p.id === paramId);
+    if (param) {
+      reportParameterChange(param.name, value, param);
+    }
+  }
   activeKnob = null;
 }
 
@@ -586,6 +624,7 @@ function updatePluginUI(): void {
         select.addEventListener("change", () => {
           const value = parseFloat(select.value);
           setParameter(param.id, value);
+          reportParameterChange(param.name, value, param);
         });
         paramDiv.appendChild(select);
         paramsContainer.appendChild(paramDiv);
@@ -983,6 +1022,93 @@ function showError(message: string): void {
   }
 }
 
+// Track parameter changes for reporting to LLM
+const changedParameters: Map<string, { value: number; formatted: string }> = new Map();
+let reportTimeout: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Report a parameter change to the LLM via updateModelContext.
+ * Changes are batched and sent after a short delay to avoid spam.
+ */
+function reportParameterChange(name: string, value: number, param: WClapParameterInfo): void {
+  // Temporarily disabled to debug audio issue
+  return;
+
+  // Skip hidden parameters (like pattern bitmasks)
+  if (param.isHidden) return;
+
+  const formatted = formatParameterValue(param, value);
+  changedParameters.set(name, { value, formatted });
+
+  // Debounce: wait for user to stop tweaking before reporting
+  if (reportTimeout) {
+    clearTimeout(reportTimeout);
+  }
+  reportTimeout = setTimeout(() => {
+    sendParameterChangesToLLM();
+  }, 500);
+}
+
+/**
+ * Send batched parameter changes to the LLM
+ */
+function sendParameterChangesToLLM(): void {
+  // Temporarily disabled to debug audio issue
+  return;
+
+  if (changedParameters.size === 0) return;
+
+  const changes = Array.from(changedParameters.entries())
+    .map(([name, { formatted }]) => `${name}: ${formatted}`)
+    .join(", ");
+
+  const text = `User adjusted: ${changes}`;
+  console.info("Reporting to LLM:", text);
+
+  app.updateModelContext({
+    content: [{ type: "text", text }]
+  }).catch(err => {
+    console.warn("Failed to update model context:", err);
+  });
+
+  changedParameters.clear();
+  reportTimeout = null;
+}
+
+/**
+ * Parse a 16-step pattern string into a boolean array.
+ * 'x', '1', '*', 'o' = hit, '.' or other = rest
+ */
+function parsePattern(pattern: string): boolean[] {
+  const normalized = pattern.toLowerCase().padEnd(16, ".").slice(0, 16);
+  return Array.from(normalized).map(ch => ["x", "1", "*", "o"].includes(ch));
+}
+
+/**
+ * Send a pattern to the worklet sequencer
+ */
+function setPattern(drum: "kick" | "snare" | "hihat" | "tom", pattern: boolean[]): void {
+  if (workletNode) {
+    workletNode.port.postMessage({
+      type: "set-pattern",
+      drum,
+      pattern,
+    });
+  }
+}
+
+/**
+ * Update sequencer settings (tempo, playing, swing)
+ */
+function setSequencer(settings: { tempo?: number; playing?: boolean; swing?: number }): void {
+  if (workletNode) {
+    workletNode.port.postMessage({
+      type: "set-sequencer",
+      ...settings,
+    });
+  }
+}
+
 /**
  * Update UI from tool call parameters
  */
@@ -992,6 +1118,38 @@ function updateFromToolInput(params: Record<string, unknown>): void {
     pendingToolParams = { ...pendingToolParams, ...params };
     console.info("Audio not initialized yet, storing parameters for later:", params);
     return;
+  }
+
+  // Handle pattern strings from sequencer tool - send as messages
+  const drumNames = ["kick", "snare", "hihat", "tom"] as const;
+  for (const drum of drumNames) {
+    if (typeof params[drum] === "string") {
+      const pattern = parsePattern(params[drum] as string);
+      console.info(`Setting ${drum} pattern:`, params[drum]);
+      setPattern(drum, pattern);
+      delete params[drum];
+    }
+  }
+
+  // Handle sequencer settings
+  const seqSettings: { tempo?: number; playing?: boolean; swing?: number } = {};
+  if (typeof params["playing"] === "boolean") {
+    seqSettings.playing = params["playing"];
+    console.info(`Setting playing: ${seqSettings.playing}`);
+    delete params["playing"];
+  }
+  if (typeof params["tempo"] === "number") {
+    seqSettings.tempo = params["tempo"];
+    console.info(`Setting tempo: ${seqSettings.tempo}`);
+    delete params["tempo"];
+  }
+  if (typeof params["swing"] === "number") {
+    seqSettings.swing = params["swing"];
+    console.info(`Setting swing: ${seqSettings.swing}`);
+    delete params["swing"];
+  }
+  if (Object.keys(seqSettings).length > 0) {
+    setSequencer(seqSettings);
   }
 
   // Handle parameter updates from LLM
@@ -1013,23 +1171,15 @@ function updateFromToolInput(params: Record<string, unknown>): void {
       if (selectElement && selectElement.tagName === "SELECT") {
         // For dropdowns, set the selected option
         selectElement.value = String(clampedValue);
-        // Flash the select to indicate it was updated
-        selectElement.style.transition = "background 0.2s";
-        selectElement.style.background = "rgba(74, 158, 255, 0.3)";
-        setTimeout(() => { selectElement.style.background = ""; }, 300);
       } else if (knobContainer) {
         // For knobs, update the visual
         updateKnobVisual(param.id, clampedValue, param.minValue, param.maxValue);
-        // Flash the value display
-        const valueDisplay = document.getElementById(`value_${param.id}`);
-        if (valueDisplay) {
-          valueDisplay.style.transition = "color 0.2s";
-          valueDisplay.style.color = "#4a9eff";
-          setTimeout(() => { valueDisplay.style.color = "#fff"; }, 300);
-        }
       }
+    } else if (typeof value !== "number") {
+      // Skip non-numeric values that we've already handled (patterns, playing)
+      console.info(`Skipping non-numeric parameter: key="${key}", value=${value}`);
     } else {
-      console.warn(`Parameter not found or invalid value: key="${key}", value=${value}, found=${!!param}`);
+      console.warn(`Parameter not found: key="${key}", value=${value}`);
     }
   }
 }
