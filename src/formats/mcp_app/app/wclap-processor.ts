@@ -98,6 +98,10 @@ interface SetSequencerMessage {
   swing?: number;
 }
 
+interface GetPatternsMessage {
+  type: "get-patterns";
+}
+
 type ProcessorMessage =
   | InitMessage
   | SetParameterMessage
@@ -106,7 +110,8 @@ type ProcessorMessage =
   | GetParametersMessage
   | GetDescriptorMessage
   | SetPatternMessage
-  | SetSequencerMessage;
+  | SetSequencerMessage
+  | GetPatternsMessage;
 
 // Message types from processor to main thread
 interface InitializedMessage {
@@ -133,11 +138,25 @@ interface DescriptorMessage {
   descriptor: WClapPluginDescriptor | null;
 }
 
+interface StepUpdateMessage {
+  type: "step-update";
+  step: number;
+}
+
+interface PatternsMessage {
+  type: "patterns";
+  patterns: Record<string, boolean[]>;
+  tempo: number;
+  playing: boolean;
+}
+
 type ProcessorOutputMessage =
   | InitializedMessage
   | ErrorMessage
   | ParametersMessage
-  | DescriptorMessage;
+  | DescriptorMessage
+  | StepUpdateMessage
+  | PatternsMessage;
 
 /**
  * Minimal WCLAP host for AudioWorklet context
@@ -784,6 +803,7 @@ class WClapProcessor extends AudioWorkletProcessor {
   private seqSwing = 0;
   private seqPhase = 0; // Phase in beats (0.0 - 4.0)
   private seqCurrentStep = -1;
+  private seqLastReportedStep = -1; // For UI updates (rate-limited)
   private seqPatterns: Record<keyof typeof DRUM_NOTES, boolean[]> = {
     kick: [true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false],
     snare: [false, false, false, false, true, false, false, false, false, false, false, false, true, false, false, false],
@@ -882,10 +902,23 @@ class WClapProcessor extends AudioWorkletProcessor {
           if (!message.playing) {
             this.seqPhase = 0;
             this.seqCurrentStep = -1;
+            this.seqLastReportedStep = -1;
           }
         }
         if (message.swing !== undefined) {
           this.seqSwing = Math.max(0, Math.min(100, message.swing));
+        }
+        break;
+
+      case "get-patterns":
+        {
+          const response: PatternsMessage = {
+            type: "patterns",
+            patterns: { ...this.seqPatterns },
+            tempo: this.seqTempo,
+            playing: this.seqPlaying,
+          };
+          this.port.postMessage(response);
         }
         break;
     }
@@ -927,6 +960,12 @@ class WClapProcessor extends AudioWorkletProcessor {
               const note = DRUM_NOTES[drum as keyof typeof DRUM_NOTES];
               this.host.noteOn(0, note, 0.9);
             }
+          }
+
+          // Send step update to UI (rate-limited - only when step changes)
+          if (step !== this.seqLastReportedStep) {
+            this.seqLastReportedStep = step;
+            this.port.postMessage({ type: "step-update", step });
           }
         }
 

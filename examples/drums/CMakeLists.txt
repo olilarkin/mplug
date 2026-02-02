@@ -41,19 +41,14 @@ if(MPLUG_BUILD_WCLAP)
     include(MPlugMcpApp)
 
     mplug_add_mcp_app(MPlugDrumMachineMcpApp
-      TRIGGER_MODE
       WCLAP_TARGET MPlugDrumMachineWClap
       PLUGIN_CLASS MPlugDrumMachine
       PLUGIN_HEADER src/drum_machine.h
       PLUGIN_ID "com.mplug.drum-machine"
       PLUGIN_NAME "MPlug Drum Machine"
-      DESCRIPTION "A drum machine instrument with synthesized percussion sounds. Trigger drum hits using the pads."
+      DESCRIPTION "A drum machine instrument with a 16-step pattern sequencer. Create beats by clicking the grid cells."
       FEATURES "instrument" "drum-machine" "stereo"
-      TRIGGER_PADS
-        "Kick:36:#e74c3c"
-        "Snare:38:#3498db"
-        "HiHat:42:#f39c12"
-        "Tom:48:#9b59b6"
+      CUSTOM_UI_DIR ui
     )
   endif()
 endif()

@@ -25,8 +25,10 @@ file(WRITE "${OUTPUT_FILE}"
     \"build\": \"npm run build:app && npm run build:server\",
     \"build:app\": \"cross-env INPUT=app/mcp-app.html vite build\",
     \"build:server\": \"bun build server/server.ts --outdir dist --target node && bun build server/main.ts --outfile dist/index.js --target node --external \\\"./server.js\\\" --banner \\\"#!/usr/bin/env node\\\"\",
+    \"watch\": \"cross-env INPUT=app/mcp-app.html vite build --watch\",
     \"serve\": \"node dist/index.js\",
-    \"serve:stdio\": \"node dist/index.js --stdio\"
+    \"serve:stdio\": \"node dist/index.js --stdio\",
+    \"dev\": \"cross-env INPUT=app/mcp-app.html vite\"
   },
   \"dependencies\": {
     \"@modelcontextprotocol/ext-apps\": \"^1.0.0\",

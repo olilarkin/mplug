@@ -15,7 +15,7 @@ set(MCP_APP_SOURCE_DIR "${CMAKE_SOURCE_DIR}/src/formats/mcp_app")
 function(mplug_add_mcp_app target_name)
   cmake_parse_arguments(MCP_APP
     "TRIGGER_MODE"
-    "WCLAP_TARGET;PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;PLUGIN_NAME;DESCRIPTION"
+    "WCLAP_TARGET;PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;PLUGIN_NAME;DESCRIPTION;CUSTOM_UI_DIR"
     "FEATURES;INCLUDE_DIRS;COMPILE_DEFINITIONS;TRIGGER_PADS"
     ${ARGN}
   )
@@ -215,20 +215,57 @@ int main()
   # Create the output directory stamp file
   set(OUTPUT_STAMP "${CMAKE_CURRENT_BINARY_DIR}/${target_name}.stamp")
 
-  # Custom command to generate the MCP App bundle
-  add_custom_command(
-    OUTPUT "${OUTPUT_STAMP}"
-    DEPENDS ${MCP_APP_WCLAP_TARGET} "${PARAM_JSON_FILE}"
+  # Build list of copy commands for custom command
+  # Always copy: server, config files, base module, wclap-host.ts, wclap-processor.ts
+  set(COPY_COMMANDS
     COMMAND ${CMAKE_COMMAND} -E make_directory "${OUTPUT_DIR}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${OUTPUT_DIR}/app"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${OUTPUT_DIR}/app/base"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${OUTPUT_DIR}/server"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${OUTPUT_DIR}/dist"
-    # Copy TypeScript sources
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${MCP_APP_SOURCE_DIR}/app" "${OUTPUT_DIR}/app"
+    # Always copy server and config files
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${MCP_APP_SOURCE_DIR}/server" "${OUTPUT_DIR}/server"
     COMMAND ${CMAKE_COMMAND} -E copy "${MCP_APP_SOURCE_DIR}/tsconfig.json" "${OUTPUT_DIR}/tsconfig.json"
     COMMAND ${CMAKE_COMMAND} -E copy "${MCP_APP_SOURCE_DIR}/tsconfig.server.json" "${OUTPUT_DIR}/tsconfig.server.json"
     COMMAND ${CMAKE_COMMAND} -E copy "${MCP_APP_SOURCE_DIR}/vite.config.ts" "${OUTPUT_DIR}/vite.config.ts"
+    # Always copy base module and WCLAP host files
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${MCP_APP_SOURCE_DIR}/app/base" "${OUTPUT_DIR}/app/base"
+    COMMAND ${CMAKE_COMMAND} -E copy "${MCP_APP_SOURCE_DIR}/app/wclap-host.ts" "${OUTPUT_DIR}/app/wclap-host.ts"
+    COMMAND ${CMAKE_COMMAND} -E copy "${MCP_APP_SOURCE_DIR}/app/wclap-processor.ts" "${OUTPUT_DIR}/app/wclap-processor.ts"
+  )
+
+  # Copy UI files: either from CUSTOM_UI_DIR or default
+  if(MCP_APP_CUSTOM_UI_DIR)
+    # Custom UI: copy from plugin's ui directory
+    set(CUSTOM_UI_PATH "${CMAKE_CURRENT_SOURCE_DIR}/${MCP_APP_CUSTOM_UI_DIR}")
+    list(APPEND COPY_COMMANDS
+      COMMAND ${CMAKE_COMMAND} -E copy "${CUSTOM_UI_PATH}/mcp-app.html" "${OUTPUT_DIR}/app/mcp-app.html"
+      COMMAND ${CMAKE_COMMAND} -E copy "${CUSTOM_UI_PATH}/mcp-app.ts" "${OUTPUT_DIR}/app/mcp-app.ts"
+    )
+    # Copy any additional TS files from custom UI directory (like drum-grid.ts)
+    file(GLOB CUSTOM_UI_EXTRA_FILES "${CUSTOM_UI_PATH}/*.ts")
+    foreach(extra_file ${CUSTOM_UI_EXTRA_FILES})
+      get_filename_component(extra_filename ${extra_file} NAME)
+      if(NOT extra_filename STREQUAL "mcp-app.ts")
+        list(APPEND COPY_COMMANDS
+          COMMAND ${CMAKE_COMMAND} -E copy "${extra_file}" "${OUTPUT_DIR}/app/${extra_filename}"
+        )
+      endif()
+    endforeach()
+    message(STATUS "MCP App ${target_name}: Using custom UI from ${MCP_APP_CUSTOM_UI_DIR}")
+  else()
+    # Default UI: copy from MCP_APP_SOURCE_DIR/app
+    list(APPEND COPY_COMMANDS
+      COMMAND ${CMAKE_COMMAND} -E copy "${MCP_APP_SOURCE_DIR}/app/mcp-app.html" "${OUTPUT_DIR}/app/mcp-app.html"
+      COMMAND ${CMAKE_COMMAND} -E copy "${MCP_APP_SOURCE_DIR}/app/mcp-app.ts" "${OUTPUT_DIR}/app/mcp-app.ts"
+    )
+  endif()
+
+  # Custom command to generate the MCP App bundle
+  add_custom_command(
+    OUTPUT "${OUTPUT_STAMP}"
+    DEPENDS ${MCP_APP_WCLAP_TARGET} "${PARAM_JSON_FILE}"
+    ${COPY_COMMANDS}
     # Generate plugin-specific package.json
     COMMAND ${CMAKE_COMMAND}
       -DPLUGIN_NAME="${MCP_APP_PLUGIN_NAME}"

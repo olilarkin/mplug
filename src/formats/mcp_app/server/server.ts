@@ -105,55 +105,100 @@ export async function createServerAsync(): Promise<McpServer> {
   const config = await loadPluginConfig();
 
   const server = new McpServer({
-    name: `MPlug ${config.name}`,
+    name: config.name,
     version: "1.0.0",
   });
 
   // Resource URI for the plugin app
   const resourceUri = `ui://${config.id}/mcp-app.html`;
 
-  // Build parameter schema for tool input
-  const parameterSchema = createParameterSchema(config.parameters);
+  // Generate a short tool name - strip common prefixes for cleaner display
+  // "MPlug Drum Machine" → "drum-machine"
+  const shortName = config.name.replace(/^MPlug\s+/i, "");
+  const toolName = shortName.toLowerCase().replace(/\s+/g, "-");
 
-  // Create output schema
-  const outputSchema = z.object({
-    pluginName: z.string(),
-    parameters: z.record(z.string(), z.number()),
-  });
+  // Check if this is a drum machine (has note input and is an instrument)
+  const isDrumMachine = config.isInstrument && config.name.toLowerCase().includes("drum");
 
-  // Generate a short tool name from the plugin name (e.g., "Faust Synth" → "faust-synth")
-  const toolName = config.name.toLowerCase().replace(/\s+/g, "-");
+  // Build the input schema - include sequencer fields for drum machines
+  const schemaFields: Record<string, z.ZodTypeAny> = {};
 
-  // Register the main tool for controlling the plugin
+  // Add plugin parameters
+  for (const param of config.parameters) {
+    if (param.isHidden) continue;
+
+    let description = param.name;
+    if (param.unit) {
+      description += ` (${param.unit})`;
+    }
+    description += `. Range: ${param.minValue} to ${param.maxValue}, default: ${param.defaultValue}`;
+
+    let numSchema = z.number().min(param.minValue).max(param.maxValue);
+    if (param.isStepped) {
+      numSchema = numSchema.int();
+    }
+    schemaFields[param.name] = numSchema.optional().describe(description);
+  }
+
+  // Add sequencer fields for drum machines
+  if (isDrumMachine) {
+    schemaFields.tempo = z.number().min(60).max(240).optional().describe("Tempo in BPM (60-240)");
+    schemaFields.swing = z.number().min(0).max(100).optional().describe("Swing amount (0-100%)");
+    schemaFields.playing = z.boolean().optional().describe("Start/stop the sequencer");
+    schemaFields.kick = z.string().optional().describe("16-step pattern, 'x' for hit, '.' for rest. Example: 'x...x...x...x...'");
+    schemaFields.snare = z.string().optional().describe("16-step pattern, 'x' for hit, '.' for rest. Example: '....x.......x...'");
+    schemaFields.hihat = z.string().optional().describe("16-step pattern, 'x' for hit, '.' for rest. Example: 'x.x.x.x.x.x.x.x.'");
+    schemaFields.tom = z.string().optional().describe("16-step pattern, 'x' for hit, '.' for rest");
+  }
+
+  const inputSchema = z.object(schemaFields);
+
+  // Build description
+  let toolDescription = config.description || `Control the ${config.name} audio plugin.`;
+  if (isDrumMachine) {
+    toolDescription += " Set patterns using 'x' for hits and '.' for rests (16 steps per pattern).";
+  } else if (config.isInstrument) {
+    toolDescription += " This is an instrument plugin - use the virtual keyboard in the UI to play notes.";
+  } else {
+    toolDescription += " This is an audio effect plugin - audio will be processed through it.";
+  }
+
+  // Register the single unified tool
   registerAppTool(
     server,
     toolName,
     {
       title: `Control ${config.name}`,
-      description: config.description ||
-        `Control the ${config.name} audio plugin. ${
-          config.isInstrument
-            ? "This is an instrument plugin - use the virtual keyboard in the UI to play notes."
-            : "This is an audio effect plugin - audio will be processed through it."
-        }`,
-      inputSchema: parameterSchema,
-      outputSchema,
+      description: toolDescription,
+      inputSchema,
       _meta: { ui: { resourceUri } },
     },
     async (args): Promise<CallToolResult> => {
-      // Return the parameters that were set
-      const setParams: Record<string, number> = {};
-      const params = args as Record<string, number>;
+      const params = args as Record<string, unknown>;
 
-      for (const param of config.parameters) {
-        if (param.isHidden) continue;
-        if (params[param.name] !== undefined) {
-          setParams[param.name] = params[param.name];
+      // Separate plugin parameters from sequencer settings
+      const setParams: Record<string, number> = {};
+      const seqSettings: Record<string, unknown> = {};
+
+      for (const [key, value] of Object.entries(params)) {
+        if (value === undefined) continue;
+
+        // Check if it's a sequencer field
+        if (["tempo", "swing", "playing", "kick", "snare", "hihat", "tom"].includes(key)) {
+          seqSettings[key] = value;
+        } else {
+          // It's a plugin parameter
+          const param = config.parameters.find((p) => p.name === key);
+          if (param && typeof value === "number") {
+            setParams[key] = value;
+          }
         }
       }
 
       // Build response text
-      let text = `${config.name} parameters updated:\n`;
+      let text = `${config.name} updated:\n`;
+
+      // Report parameter changes
       for (const [name, value] of Object.entries(setParams)) {
         const param = config.parameters.find((p) => p.name === name);
         if (param) {
@@ -161,8 +206,31 @@ export async function createServerAsync(): Promise<McpServer> {
         }
       }
 
-      if (Object.keys(setParams).length === 0) {
-        text = `${config.name} opened with default parameters.`;
+      // Report sequencer changes
+      if (seqSettings.tempo !== undefined) {
+        text += `- Tempo: ${seqSettings.tempo} BPM\n`;
+      }
+      if (seqSettings.swing !== undefined) {
+        text += `- Swing: ${seqSettings.swing}%\n`;
+      }
+      if (seqSettings.playing !== undefined) {
+        text += `- Playing: ${seqSettings.playing ? "started" : "stopped"}\n`;
+      }
+      if (seqSettings.kick !== undefined) {
+        text += `- Kick: ${seqSettings.kick}\n`;
+      }
+      if (seqSettings.snare !== undefined) {
+        text += `- Snare: ${seqSettings.snare}\n`;
+      }
+      if (seqSettings.hihat !== undefined) {
+        text += `- HiHat: ${seqSettings.hihat}\n`;
+      }
+      if (seqSettings.tom !== undefined) {
+        text += `- Tom: ${seqSettings.tom}\n`;
+      }
+
+      if (Object.keys(setParams).length === 0 && Object.keys(seqSettings).length === 0) {
+        text = `${config.name} opened with default settings.`;
       }
 
       return {
@@ -170,106 +238,11 @@ export async function createServerAsync(): Promise<McpServer> {
         structuredContent: {
           pluginName: config.name,
           parameters: setParams,
+          ...seqSettings,
         },
       };
     }
   );
-
-  // Register sequencer tool for drum machine
-  // Only register if this is a drum machine (has note input and is an instrument)
-  const isDrumMachine = config.isInstrument && config.name.toLowerCase().includes("drum");
-  if (isDrumMachine) {
-    const seqSchema = z.object({
-      tempo: z
-        .number()
-        .min(60)
-        .max(240)
-        .optional()
-        .describe("Tempo in BPM (60-240)"),
-      swing: z
-        .number()
-        .min(0)
-        .max(100)
-        .optional()
-        .describe("Swing amount (0-100%)"),
-      playing: z.boolean().optional().describe("Start/stop the sequencer"),
-      kick: z
-        .string()
-        .optional()
-        .describe("16-step pattern, 'x' for hit, '.' for rest"),
-      snare: z
-        .string()
-        .optional()
-        .describe("16-step pattern, 'x' for hit, '.' for rest"),
-      hihat: z
-        .string()
-        .optional()
-        .describe("16-step pattern, 'x' for hit, '.' for rest"),
-      tom: z
-        .string()
-        .optional()
-        .describe("16-step pattern, 'x' for hit, '.' for rest"),
-    });
-
-    registerAppTool(
-      server,
-      `${toolName}-sequencer`,
-      {
-        title: `${config.name} Sequencer`,
-        description: `Control the drum sequencer. Patterns use 'x' for hits and '.' for rests. Example: "x...x...x...x..." for a basic four-on-the-floor kick pattern.`,
-        inputSchema: seqSchema,
-        _meta: { ui: { resourceUri } },
-      },
-      async (args): Promise<CallToolResult> => {
-        const params = args as {
-          tempo?: number;
-          swing?: number;
-          playing?: boolean;
-          kick?: string;
-          snare?: string;
-          hihat?: string;
-          tom?: string;
-        };
-
-        // Build response text
-        let text = `${config.name} sequencer updated:\n`;
-        if (params.tempo !== undefined) {
-          text += `- Tempo: ${params.tempo} BPM\n`;
-        }
-        if (params.swing !== undefined) {
-          text += `- Swing: ${params.swing}%\n`;
-        }
-        if (params.playing !== undefined) {
-          text += `- Playing: ${params.playing ? "started" : "stopped"}\n`;
-        }
-        if (params.kick !== undefined) {
-          text += `- Kick: ${params.kick}\n`;
-        }
-        if (params.snare !== undefined) {
-          text += `- Snare: ${params.snare}\n`;
-        }
-        if (params.hihat !== undefined) {
-          text += `- HiHat: ${params.hihat}\n`;
-        }
-        if (params.tom !== undefined) {
-          text += `- Tom: ${params.tom}\n`;
-        }
-
-        if (Object.keys(params).length === 0) {
-          text = `${config.name} sequencer opened with current settings.`;
-        }
-
-        // Pass pattern strings directly - the client will parse them
-        return {
-          content: [{ type: "text", text }],
-          structuredContent: {
-            pluginName: config.name,
-            ...params,  // Pass tempo, swing, playing, kick, snare, hihat, tom directly
-          },
-        };
-      }
-    );
-  }
 
   // Register the resource for the bundled app HTML
   registerAppResource(
