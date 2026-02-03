@@ -416,6 +416,11 @@ std::string generateAutoUI()
       slider.setProperty("value", std::to_string(info.defaultValue));
       slider.setProperty("step", info.isStepped() ? "1" : "any");
       slider.setProperty("oninput", "onParamChange(" + std::to_string(i) + ", this.value)");
+      // Also use onchange for stepped sliders (fires on release)
+      if (info.isStepped())
+      {
+        slider.setProperty("onchange", "onParamChange(" + std::to_string(i) + ", this.value)");
+      }
 
       auto& valueDisplay = row.addSpan("param-value");
       valueDisplay.setID("value_" + std::to_string(i));
@@ -549,8 +554,8 @@ std::string generateAutoUI()
       dropdown.classList.remove('open');
       openDropdown = null;
 
-      // Send parameter change
-      setParameter(index, value);
+      // Send parameter change - ensure value is a number
+      setParameter(index, Number(value));
     }
 
     // Close dropdown when clicking outside

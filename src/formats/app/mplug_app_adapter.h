@@ -709,7 +709,22 @@ private:
       if (args.isArray() && args.size() >= 2)
       {
         auto index = static_cast<std::size_t>(args[0].getInt64());
-        auto value = args[1].getFloat64();
+
+        // Handle value - could be int or float from JavaScript
+        double value = 0.0;
+        if (args[1].isFloat())
+        {
+          value = args[1].getFloat64();
+        }
+        else if (args[1].isInt())
+        {
+          value = static_cast<double>(args[1].getInt64());
+        }
+        else
+        {
+          // Try to get as float anyway (choc may auto-convert)
+          value = args[1].getFloat64();
+        }
 
         if (index < PluginType::parameterCount())
         {
