@@ -91,6 +91,11 @@ interface SetPatternMessage {
   pattern: boolean[]; // 16 steps, true = hit
 }
 
+interface SetBassPatternMessage {
+  type: "set-bass-pattern";
+  pattern: Array<{ note: number; velocity: number; slide: boolean } | null>; // 16 steps
+}
+
 interface SetSequencerMessage {
   type: "set-sequencer";
   tempo?: number;
@@ -110,6 +115,7 @@ type ProcessorMessage =
   | GetParametersMessage
   | GetDescriptorMessage
   | SetPatternMessage
+  | SetBassPatternMessage
   | SetSequencerMessage
   | GetPatternsMessage;
 
@@ -811,6 +817,10 @@ class WClapProcessor extends AudioWorkletProcessor {
     tom: [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false],
   };
 
+  // Bass sequencer state (for Chat303 style synths)
+  private bassPattern: Array<{ note: number; velocity: number; slide: boolean } | null> = new Array(16).fill(null);
+  private bassCurrentNote = -1; // Currently playing note (-1 = none)
+
   constructor() {
     super();
     this.port.onmessage = this.handleMessage.bind(this);
@@ -893,6 +903,14 @@ class WClapProcessor extends AudioWorkletProcessor {
         }
         break;
 
+      case "set-bass-pattern":
+        // Ensure pattern is exactly 16 steps
+        this.bassPattern = message.pattern.slice(0, 16);
+        while (this.bassPattern.length < 16) {
+          this.bassPattern.push(null);
+        }
+        break;
+
       case "set-sequencer":
         if (message.tempo !== undefined) {
           this.seqTempo = Math.max(60, Math.min(240, message.tempo));
@@ -959,6 +977,26 @@ class WClapProcessor extends AudioWorkletProcessor {
             if (pattern[step]) {
               const note = DRUM_NOTES[drum as keyof typeof DRUM_NOTES];
               this.host.noteOn(0, note, 0.9);
+            }
+          }
+
+          // Trigger bass based on pattern
+          const bassStep = this.bassPattern[step];
+          if (bassStep !== null) {
+            // Check if we need to send note-off for the previous note
+            // For slides, we keep the previous note on (the synth handles portamento)
+            if (this.bassCurrentNote !== -1 && !bassStep.slide) {
+              this.host.noteOff(0, this.bassCurrentNote);
+            }
+
+            // Send note-on with velocity (high velocity = accent)
+            this.host.noteOn(0, bassStep.note, bassStep.velocity);
+            this.bassCurrentNote = bassStep.note;
+          } else {
+            // Rest - turn off the current note
+            if (this.bassCurrentNote !== -1) {
+              this.host.noteOff(0, this.bassCurrentNote);
+              this.bassCurrentNote = -1;
             }
           }
 

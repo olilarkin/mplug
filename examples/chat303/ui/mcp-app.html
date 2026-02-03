@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chat303</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      background: transparent;
+      color: #333;
+      margin: 0;
+      padding: 4px;
+      -webkit-user-select: none;
+      user-select: none;
+      cursor: default;
+    }
+    @media (prefers-color-scheme: dark) {
+      body {
+        color: #e0e0e0;
+      }
+    }
+    .main {
+      width: 100%;
+      max-width: 420px;
+    }
+    h1 {
+      font-size: 13px;
+      font-weight: 600;
+      margin: 0 0 8px 0;
+      color: #333;
+    }
+    @media (prefers-color-scheme: dark) {
+      h1 {
+        color: #e0e0e0;
+      }
+    }
+
+    /* Start button */
+    .start-container {
+      text-align: center;
+      padding: 12px;
+    }
+    .start-btn {
+      padding: 10px 20px;
+      font-size: 14px;
+      background: #ff6b35;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    .start-btn:hover {
+      background: #e55a2b;
+    }
+
+    /* Error message */
+    .error-message {
+      display: none;
+      padding: 12px;
+      background: rgba(255, 100, 100, 0.2);
+      border: 1px solid rgba(255, 100, 100, 0.4);
+      border-radius: 8px;
+      color: #ff8888;
+      margin-bottom: 8px;
+    }
+
+    /* Transport controls */
+    .transport {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      padding: 6px;
+      background: rgba(128, 128, 128, 0.1);
+      border-radius: 6px;
+    }
+    .transport-btn {
+      width: 36px;
+      height: 36px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      transition: all 0.15s;
+    }
+    .play-btn {
+      background: #ff6b35;
+      color: white;
+    }
+    .play-btn:hover {
+      background: #e55a2b;
+    }
+    .play-btn.playing {
+      background: #e74c3c;
+    }
+    .play-btn.playing:hover {
+      background: #c0392b;
+    }
+    .tempo-container {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1;
+    }
+    .tempo-label {
+      font-size: 11px;
+      color: #808080;
+      min-width: 28px;
+    }
+    .tempo-slider {
+      flex: 1;
+      height: 4px;
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(128, 128, 128, 0.3);
+      border-radius: 2px;
+      outline: none;
+    }
+    .tempo-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 14px;
+      height: 14px;
+      background: #ff6b35;
+      border-radius: 50%;
+      cursor: pointer;
+    }
+    .tempo-value {
+      font-size: 12px;
+      font-family: 'SF Mono', Menlo, Monaco, Consolas, monospace;
+      color: #e0e0e0;
+      min-width: 45px;
+      text-align: right;
+    }
+
+    /* Bass grid container */
+    .bass-grid-container {
+      background: rgba(128, 128, 128, 0.1);
+      border: 1px solid rgba(128, 128, 128, 0.2);
+      border-radius: 6px;
+      padding: 8px;
+      margin-bottom: 8px;
+      width: fit-content;
+      min-width: 100%;
+      overflow-x: auto;
+    }
+
+    /* Bass grid */
+    .bass-grid {
+      display: grid;
+      grid-template-columns: 36px repeat(16, 1fr);
+      gap: 2px;
+    }
+
+    /* Row labels */
+    .row-label {
+      width: 36px;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 600;
+      color: #888;
+      border-radius: 3px;
+    }
+    .row-label.note { color: #ff6b35; }
+    .row-label.octave { color: #4a9eff; }
+    .row-label.accent { color: #f39c12; }
+    .row-label.slide { color: #2ecc71; }
+
+    /* Step cells */
+    .step-cell {
+      width: 100%;
+      min-width: 18px;
+      height: 24px;
+      border-radius: 3px;
+      cursor: pointer;
+      transition: all 0.1s;
+      border: 1px solid transparent;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 600;
+    }
+
+    /* Note cells */
+    .step-cell.note {
+      background: rgba(255, 107, 53, 0.2);
+      color: #ff6b35;
+    }
+    .step-cell.note.rest {
+      background: rgba(128, 128, 128, 0.15);
+      color: #666;
+    }
+    .step-cell.note.active {
+      background: rgba(255, 107, 53, 0.3);
+    }
+    .step-cell.note:hover {
+      border-color: rgba(255, 107, 53, 0.5);
+    }
+
+    /* Octave cells */
+    .step-cell.octave {
+      background: rgba(74, 158, 255, 0.15);
+      color: #4a9eff;
+    }
+    .step-cell.octave.rest {
+      background: rgba(128, 128, 128, 0.1);
+      color: transparent;
+    }
+    .step-cell.octave:hover {
+      border-color: rgba(74, 158, 255, 0.5);
+    }
+
+    /* Accent cells */
+    .step-cell.accent {
+      background: rgba(128, 128, 128, 0.15);
+    }
+    .step-cell.accent.on {
+      background: rgba(243, 156, 18, 0.4);
+    }
+    .step-cell.accent.on::after {
+      content: "A";
+      color: #f39c12;
+      font-size: 9px;
+      font-weight: 700;
+    }
+    .step-cell.accent:hover {
+      border-color: rgba(243, 156, 18, 0.5);
+    }
+
+    /* Slide cells */
+    .step-cell.slide {
+      background: rgba(128, 128, 128, 0.15);
+    }
+    .step-cell.slide.on {
+      background: rgba(46, 204, 113, 0.4);
+    }
+    .step-cell.slide.on::after {
+      content: "~";
+      color: #2ecc71;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .step-cell.slide:hover {
+      border-color: rgba(46, 204, 113, 0.5);
+    }
+
+    /* Rest styling for accent/slide */
+    .step-cell.accent.rest,
+    .step-cell.slide.rest {
+      background: rgba(128, 128, 128, 0.08);
+      cursor: default;
+    }
+    .step-cell.accent.rest:hover,
+    .step-cell.slide.rest:hover {
+      border-color: transparent;
+    }
+
+    /* Playhead */
+    .step-cell.playhead {
+      border-color: #fff !important;
+      border-width: 2px;
+    }
+
+    /* Beat squares (downbeats) - darker background */
+    .step-cell[data-step="0"],
+    .step-cell[data-step="4"],
+    .step-cell[data-step="8"],
+    .step-cell[data-step="12"] {
+      filter: brightness(0.85);
+    }
+
+    /* Parameters section - collapsible */
+    .parameters-section {
+      background: rgba(128, 128, 128, 0.1);
+      border: 1px solid rgba(128, 128, 128, 0.2);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .parameters-header {
+      padding: 6px 8px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: #808080;
+    }
+    .parameters-header:hover {
+      background: rgba(128, 128, 128, 0.1);
+    }
+    .parameters-toggle {
+      font-size: 10px;
+    }
+    .parameters {
+      display: none;
+      grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
+      gap: 6px;
+      padding: 6px;
+    }
+    .parameters.expanded {
+      display: grid;
+    }
+    .parameter {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+    .param-label {
+      font-size: 10px;
+      color: #555;
+      text-align: center;
+      max-width: 70px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .param-value {
+      font-size: 11px;
+      font-family: 'SF Mono', Menlo, Monaco, Consolas, monospace;
+      color: #333;
+      text-align: center;
+    }
+    @media (prefers-color-scheme: dark) {
+      .param-label { color: #888; }
+      .param-value { color: #fff; }
+    }
+    [data-theme="dark"] .param-label,
+    :root[data-theme="dark"] .param-label { color: #888; }
+    [data-theme="dark"] .param-value,
+    :root[data-theme="dark"] .param-value { color: #fff; }
+    [data-theme="light"] .param-label,
+    :root[data-theme="light"] .param-label { color: #555; }
+    [data-theme="light"] .param-value,
+    :root[data-theme="light"] .param-value { color: #333; }
+
+    /* Knob styles */
+    .knob-container {
+      position: relative;
+      width: 48px;
+      height: 48px;
+      cursor: pointer;
+      touch-action: none;
+    }
+    .knob-svg {
+      width: 100%;
+      height: 100%;
+    }
+    .knob-bg {
+      fill: none;
+      stroke: rgba(128, 128, 128, 0.3);
+      stroke-width: 4;
+      stroke-linecap: round;
+    }
+    .knob-value-arc {
+      fill: none;
+      stroke: #ff6b35;
+      stroke-width: 4;
+      stroke-linecap: round;
+    }
+    .knob-center {
+      fill: #e8e8e8;
+      stroke: rgba(128, 128, 128, 0.3);
+      stroke-width: 1;
+    }
+    @media (prefers-color-scheme: dark) {
+      .knob-center {
+        fill: #3a3a3a;
+        stroke: rgba(255, 255, 255, 0.15);
+      }
+      .knob-bg {
+        stroke: rgba(255, 255, 255, 0.15);
+      }
+    }
+    .knob-indicator {
+      fill: #ff6b35;
+    }
+
+    /* Dropdown select for enum parameters */
+    .param-select {
+      width: 100%;
+      max-width: 90px;
+      padding: 6px 8px;
+      background: rgba(255, 255, 255, 0.1);
+      color: #e0e0e0;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 6px;
+      font-size: 11px;
+      cursor: pointer;
+      outline: none;
+      -webkit-appearance: none;
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath fill='%23808080' d='M5 7L1 3h8z'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 6px center;
+      padding-right: 20px;
+    }
+    .param-select:hover {
+      background-color: rgba(255, 255, 255, 0.15);
+      border-color: rgba(255, 255, 255, 0.25);
+    }
+    .param-select:focus {
+      border-color: #ff6b35;
+      box-shadow: 0 0 0 2px rgba(255, 107, 53, 0.2);
+    }
+    .param-select option {
+      background: #1a1a2e;
+      color: #e0e0e0;
+      padding: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="main">
+    <h1 id="plugin-title">Chat303</h1>
+
+    <div id="error-message" class="error-message"></div>
+
+    <div id="start-container" class="start-container">
+      <button id="start-btn" class="start-btn">Start Audio</button>
+    </div>
+
+    <div id="synth-ui" style="display: none;">
+      <!-- Transport -->
+      <div class="transport">
+        <button id="play-btn" class="transport-btn play-btn" title="Play/Stop">
+          <span id="play-icon">&#9654;</span>
+        </button>
+        <div class="tempo-container">
+          <span class="tempo-label">BPM</span>
+          <input type="range" id="tempo-slider" class="tempo-slider" min="60" max="200" value="120">
+          <span id="tempo-value" class="tempo-value">120</span>
+        </div>
+      </div>
+
+      <!-- Bass Grid -->
+      <div class="bass-grid-container">
+        <div id="bass-grid" class="bass-grid">
+          <!-- Grid is built dynamically by bass-grid.ts -->
+        </div>
+      </div>
+
+      <!-- Collapsible Parameters -->
+      <div id="parameters-section" class="parameters-section" style="display: none;">
+        <div id="parameters-header" class="parameters-header">
+          <span>Sound Parameters</span>
+          <span class="parameters-toggle" id="parameters-toggle">&#9660;</span>
+        </div>
+        <div id="parameters" class="parameters"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./mcp-app.ts"></script>
+</body>
+</html>

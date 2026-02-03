@@ -410,6 +410,18 @@ export class McpAppBase {
   }
 
   /**
+   * Send a bass pattern to the worklet sequencer (for Chat303 style synths)
+   */
+  setBassPattern(pattern: Array<{ note: number; velocity: number; slide: boolean } | null>): void {
+    if (this.workletNode) {
+      this.workletNode.port.postMessage({
+        type: "set-bass-pattern",
+        pattern,
+      });
+    }
+  }
+
+  /**
    * Update sequencer settings
    */
   setSequencer(settings: { tempo?: number; playing?: boolean; swing?: number }): void {
