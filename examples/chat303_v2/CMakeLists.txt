@@ -1,5 +1,14 @@
-# Open303 DSP sources from submodule
-set(OPEN303_DIR ${CMAKE_SOURCE_DIR}/modules/open303/Source/DSPCode)
+# Fetch Open303 DSP library
+include(FetchContent)
+FetchContent_Declare(
+  open303
+  GIT_REPOSITORY https://github.com/RobinSchmidt/Open303.git
+  GIT_TAG        main
+  GIT_SHALLOW    TRUE
+)
+FetchContent_MakeAvailable(open303)
+
+set(OPEN303_DIR ${open303_SOURCE_DIR}/Source/DSPCode)
 
 # Collect all Open303 sources (including sequencer - needed for internal state)
 file(GLOB OPEN303_SOURCES ${OPEN303_DIR}/*.cpp)

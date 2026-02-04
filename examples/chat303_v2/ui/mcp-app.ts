@@ -395,15 +395,9 @@ mcpApp.on("initialized", () => {
     synthUiEl.style.display = "block";
   }
 
-  // Get sequencer parameter IDs for C++ sequencer mode
-  const stepParam = mcpApp.getParameterByName("Step");
+  // Get sequencer parameter IDs
   const tempoParam = mcpApp.getParameterByName("Tempo");
   const playingParam = mcpApp.getParameterByName("Playing");
-
-  if (stepParam && tempoParam && playingParam) {
-    // Enable C++ sequencer mode - the plugin handles sequencing internally
-    mcpApp.enableCppSequencer(stepParam.id, tempoParam.id, playingParam.id);
-  }
 
   // Create bass grid
   const gridContainer = document.getElementById("bass-grid");
