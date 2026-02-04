@@ -1,0 +1,31 @@
+{
+  "fields": {
+    "tempo": {
+      "type": "number",
+      "min": 60,
+      "max": 200,
+      "description": "Tempo in BPM (60-200)"
+    },
+    "playing": {
+      "type": "boolean",
+      "description": "Start/stop the sequencer"
+    },
+    "pattern": {
+      "type": "string",
+      "description": "16-step bass pattern. Each step is Note+Octave with optional modifiers: Note (C,C#,D,D#,E,F,F#,G,G#,A,A#,B or - for rest), Octave (0,1,2), 'a' for accent, 's' for slide. Steps separated by spaces. Example: 'C1 - E1a G1s C2as - - D1 - F1a - G1s - A1 - C2'"
+    },
+    "waveform": {
+      "type": "string",
+      "enum": ["saw", "square"],
+      "description": "Oscillator waveform: 'saw' or 'square'"
+    },
+    "distortion": {
+      "type": "boolean",
+      "description": "Enable/disable tanh distortion effect"
+    },
+    "delay": {
+      "type": "boolean",
+      "description": "Enable/disable stereo delay effect"
+    }
+  }
+}
