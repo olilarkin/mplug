@@ -173,6 +173,7 @@ Use the validation skills to test plugins for compatibility and correctness:
 | AudioUnit | pluginval | `.claude/skills/validate-pluginval/` |
 | CLAP | clap-validator | `.claude/skills/validate-clap/` |
 | VST3 UI | EditorHost | `.claude/skills/validate-vst3-editorhost/` |
+| All formats | RTSan | `.claude/skills/rtsan/` |
 
 **Recommended validation strategy:**
 - VST3: Run both Steinberg validator and pluginval
