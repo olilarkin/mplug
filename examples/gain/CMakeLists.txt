@@ -23,6 +23,10 @@ if(NOT EMSCRIPTEN)
     AU_SUBTYPE "gain"
     CLAP_DESCRIPTION "A simple stereo gain plugin"
     CLAP_FEATURES "audio-effect" "utility" "stereo"
+    AAX_MANUFACTURER_ID "MPlg"
+    AAX_PRODUCT_ID "MPGn"
+    AAX_TYPE_ID "gain"
+    AAX_CATEGORY "AAX_ePlugInCategory_None"
     APP_NAME "MPlug Gain"
     SOURCES
       src/mplug_gain.h

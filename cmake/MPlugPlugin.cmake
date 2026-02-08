@@ -1,6 +1,7 @@
 # MPlugPlugin.cmake
 # Unified macro for creating all plugin formats from a single definition
 
+include(MPlugAAX)
 include(MPlugApp)
 include(MPlugAudioUnit)
 include(MPlugAUv3)
@@ -56,7 +57,7 @@ include(MPlugVST3)
 function(mplug_add_plugin name_prefix)
   cmake_parse_arguments(PLUG
     ""
-    "PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;VERSION;VENDOR;AU_SUBTYPE;AUV3_SUBTYPE;AU_TYPE;AU_FACTORY;AU_MANUFACTURER;CLAP_DESCRIPTION;VST3_CATEGORY;APP_NAME;PYTHON_MODULE"
+    "PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;VERSION;VENDOR;AU_SUBTYPE;AUV3_SUBTYPE;AU_TYPE;AU_FACTORY;AU_MANUFACTURER;CLAP_DESCRIPTION;VST3_CATEGORY;AAX_CATEGORY;AAX_MANUFACTURER_ID;AAX_PRODUCT_ID;AAX_TYPE_ID;APP_NAME;PYTHON_MODULE"
     "SOURCES;CLAP_FEATURES;EDITOR_SOURCES;LINK_LIBRARIES"
     ${ARGN}
   )
@@ -113,6 +114,22 @@ function(mplug_add_plugin name_prefix)
 
   if(NOT PLUG_VST3_CATEGORY)
     set(PLUG_VST3_CATEGORY "Fx")
+  endif()
+
+  if(NOT PLUG_AAX_CATEGORY)
+    set(PLUG_AAX_CATEGORY "AAX_ePlugInCategory_None")
+  endif()
+
+  if(NOT PLUG_AAX_MANUFACTURER_ID)
+    set(PLUG_AAX_MANUFACTURER_ID "${PLUG_AU_MANUFACTURER}")
+  endif()
+
+  if(NOT PLUG_AAX_PRODUCT_ID)
+    set(PLUG_AAX_PRODUCT_ID "none")
+  endif()
+
+  if(NOT PLUG_AAX_TYPE_ID)
+    set(PLUG_AAX_TYPE_ID "none")
   endif()
 
   if(NOT PLUG_APP_NAME)
@@ -200,6 +217,23 @@ function(mplug_add_plugin name_prefix)
     target_link_libraries(${name_prefix}VST3 PRIVATE ${PLUG_LINK_LIBRARIES})
   endif()
 
+  # AAX (if SDK is available)
+  mplug_add_aax(${name_prefix}AAX
+    PLUGIN_CLASS ${PLUG_PLUGIN_CLASS}
+    PLUGIN_HEADER ${PLUG_PLUGIN_HEADER}
+    PLUGIN_ID "${PLUG_PLUGIN_ID}"
+    VENDOR "${PLUG_VENDOR}"
+    VERSION "${PLUG_VERSION}"
+    CATEGORY "${PLUG_AAX_CATEGORY}"
+    MANUFACTURER_ID "${PLUG_AAX_MANUFACTURER_ID}"
+    PRODUCT_ID "${PLUG_AAX_PRODUCT_ID}"
+    TYPE_ID "${PLUG_AAX_TYPE_ID}"
+    SOURCES ${GUI_SOURCES}
+  )
+  if(TARGET ${name_prefix}AAX AND PLUG_LINK_LIBRARIES)
+    target_link_libraries(${name_prefix}AAX PRIVATE ${PLUG_LINK_LIBRARIES})
+  endif()
+
   # Standalone App
   mplug_add_app(${name_prefix}App
     PLUGIN_CLASS ${PLUG_PLUGIN_CLASS}
@@ -236,8 +270,10 @@ function(mplug_add_plugin name_prefix)
 
   # Standalone RTSan instrumentation
   if(MPLUG_ENABLE_RTSAN_STANDALONE)
-    foreach(suffix AUv2 Clap VST3 App Cli)
-      mplug_enable_rtsan_standalone(${name_prefix}${suffix})
+    foreach(suffix AUv2 Clap VST3 AAX App Cli)
+      if(TARGET ${name_prefix}${suffix})
+        mplug_enable_rtsan_standalone(${name_prefix}${suffix})
+      endif()
     endforeach()
     if(MPLUG_BUILD_AUV3 AND TARGET ${name_prefix}AUv3Framework)
       mplug_enable_rtsan_standalone(${name_prefix}AUv3Framework)
