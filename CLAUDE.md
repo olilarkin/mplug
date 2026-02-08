@@ -221,3 +221,50 @@ rm aax_sdk_part_*.b64
 To test plugins in DAWs (Reaper, Logic, Ableton, etc.), use the deploy skill to symlink built plugins to system plugin directories.
 
 See `.claude/skills/deploy/` for full documentation.
+
+## MCP Apps
+
+MCP Apps are plugin UIs that run in Claude Desktop. They are built from WCLAP plugins.
+
+### Building MCP Apps
+
+```bash
+# Configure WCLAP + MCP App builds (requires Emscripten)
+source ~/Dev/MyWeb/emsdk/emsdk_env.sh
+emcmake cmake -B build/wasm -DMPLUG_BUILD_WCLAP=ON -DMPLUG_BUILD_MCP_APP=ON
+
+# Build a specific MCP App
+cmake --build build/wasm --target MPlugChat303V2McpApp
+
+# Install dependencies and build for production
+cd build/wasm/out/mcp_app/<AppName>.mcp-app
+npm install
+npm run build
+```
+
+### Deploying to Claude Desktop
+
+MCP Apps are deployed via symlinks in the `mcp-apps/` directory to ensure stable paths:
+
+```bash
+# Create symlink (already gitignored)
+ln -sfn build/wasm/out/mcp_app/<AppName>.mcp-app mcp-apps/<AppName>
+```
+
+Add to Claude Desktop config (`~/Library/Application Support/Claude/claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "AppName": {
+      "command": "node",
+      "args": [
+        "/Users/oli/Dev/MyPlug/mcp-apps/<AppName>/dist/index.js",
+        "--stdio"
+      ]
+    }
+  }
+}
+```
+
+**IMPORTANT**: Always use `build/wasm` as the build directory for WCLAP/MCP builds to keep symlinks working.
