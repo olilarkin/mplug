@@ -57,7 +57,7 @@ minsize:
 	$(call run_app,minsize)
 
 # Sanitizer builds
-.PHONY: asan tsan rtsan
+.PHONY: asan tsan rtsan rtsan-standalone
 
 asan:
 	$(CMAKE_CMD) --preset asan
@@ -70,6 +70,10 @@ tsan:
 rtsan:
 	$(CMAKE_CMD) --preset rtsan
 	$(CMAKE_CMD) --build --preset rtsan
+
+rtsan-standalone:
+	$(CMAKE_CMD) --preset rtsan-standalone
+	$(CMAKE_CMD) --build --preset rtsan-standalone
 
 # Web builds (Emscripten)
 .PHONY: web-debug web-release
@@ -132,7 +136,7 @@ auv3-deploy: auv3-configure
 	@ios-deploy --bundle "build-xcode/out/Debug-iphoneos/$(APP) AUv3.app" --debug
 
 # Test targets
-.PHONY: test test-debug test-release test-asan test-tsan test-rtsan
+.PHONY: test test-debug test-release test-asan test-tsan test-rtsan test-rtsan-standalone
 
 test: test-debug
 
@@ -151,6 +155,9 @@ test-tsan: tsan
 test-rtsan: rtsan
 	ctest --preset rtsan
 
+test-rtsan-standalone: rtsan-standalone
+	ctest --preset rtsan-standalone
+
 # Clean targets
 .PHONY: clean clean-debug clean-release clean-sanitizers clean-web clean-wclap clean-auv3 clean-all
 
@@ -163,7 +170,7 @@ clean-release:
 	rm -rf build/release build/relwithdebinfo build/minsize
 
 clean-sanitizers:
-	rm -rf build/asan build/tsan build/rtsan
+	rm -rf build/asan build/tsan build/rtsan build/rtsan-standalone
 
 clean-web:
 	rm -rf build/web-debug build/web-release
@@ -194,9 +201,10 @@ help:
 	@echo "                          Example: make debug RUN=1"
 	@echo ""
 	@echo "  Sanitizer builds:"
-	@echo "    make asan           - Address Sanitizer"
-	@echo "    make tsan           - Thread Sanitizer"
-	@echo "    make rtsan          - Real-Time Sanitizer"
+	@echo "    make asan             - Address Sanitizer"
+	@echo "    make tsan             - Thread Sanitizer"
+	@echo "    make rtsan            - Real-Time Sanitizer (compiler)"
+	@echo "    make rtsan-standalone - Real-Time Sanitizer (standalone library)"
 	@echo ""
 	@echo "  Web builds (requires Emscripten):"
 	@echo "    make web-debug      - WebAssembly debug"
@@ -218,6 +226,7 @@ help:
 	@echo "    make test-asan      - Run tests with ASan"
 	@echo "    make test-tsan      - Run tests with TSan"
 	@echo "    make test-rtsan     - Run tests with RTSan"
+	@echo "    make test-rtsan-standalone - Run tests with RTSan (standalone)"
 	@echo ""
 	@echo "  Clean targets:"
 	@echo "    make clean          - Clean debug build"

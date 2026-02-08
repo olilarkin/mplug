@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mplug/mplug_plugin.h>
+#include <mplug/mplug_rtsan.h>
 
 #include <pluginterfaces/base/ibstream.h>
 #include <pluginterfaces/gui/iplugview.h>
@@ -253,6 +254,8 @@ class Vst3Adapter : public Steinberg::Vst::SingleComponentEffect
 public:
   Vst3Adapter()
   {
+    MPLUG_RTSAN_INIT();
+
     // Initialize active channel counts to plugin defaults
     mActiveInputChannels.resize(PluginType::inputBusCount());
     for (std::size_t i = 0; i < PluginType::inputBusCount(); ++i)
@@ -741,6 +744,8 @@ public:
 
   Steinberg::tresult PLUGIN_API process(Steinberg::Vst::ProcessData& data) override
   {
+    MPLUG_RTSAN_SCOPED_REALTIME();
+
     // Process parameter changes
     if (data.inputParameterChanges)
     {

@@ -234,4 +234,14 @@ function(mplug_add_plugin name_prefix)
     target_link_libraries(${name_prefix}Python PRIVATE ${PLUG_LINK_LIBRARIES})
   endif()
 
+  # Standalone RTSan instrumentation
+  if(MPLUG_ENABLE_RTSAN_STANDALONE)
+    foreach(suffix AUv2 Clap VST3 App Cli)
+      mplug_enable_rtsan_standalone(${name_prefix}${suffix})
+    endforeach()
+    if(MPLUG_BUILD_AUV3 AND TARGET ${name_prefix}AUv3Framework)
+      mplug_enable_rtsan_standalone(${name_prefix}AUv3Framework)
+    endif()
+  endif()
+
 endfunction()

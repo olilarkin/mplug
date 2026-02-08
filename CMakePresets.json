@@ -89,6 +89,15 @@
       }
     },
     {
+      "name": "rtsan-standalone",
+      "displayName": "Real-Time Sanitizer (Standalone)",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "MPLUG_ENABLE_RTSAN_STANDALONE": "ON"
+      }
+    },
+    {
       "name": "windows-base",
       "hidden": true,
       "generator": "Visual Studio 17 2022",
@@ -212,6 +221,10 @@
       "configurePreset": "rtsan"
     },
     {
+      "name": "rtsan-standalone",
+      "configurePreset": "rtsan-standalone"
+    },
+    {
       "name": "windows-x64",
       "configurePreset": "windows-x64",
       "configuration": "Debug"
@@ -286,6 +299,13 @@
     {
       "name": "rtsan",
       "configurePreset": "rtsan",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "rtsan-standalone",
+      "configurePreset": "rtsan-standalone",
       "output": {
         "outputOnFailure": true
       }

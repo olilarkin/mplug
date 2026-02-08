@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mplug/mplug_plugin.h>
+#include <mplug/mplug_rtsan.h>
 
 #include <AudioToolbox/AudioComponent.h>
 #include <AudioUnit/AudioUnit.h>
@@ -49,6 +50,8 @@ public:
     , mBundleID(bundleID ? bundleID : "")
     , mViewClassName(viewClassName ? viewClassName : "")
   {
+    MPLUG_RTSAN_INIT();
+
     // Pre-allocate scratch buffer for both input and output channels
     const auto inputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
     const auto outputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
@@ -1073,6 +1076,8 @@ public:
                   UInt32 frameCount,
                   AudioBufferList* bufferList)
   {
+    MPLUG_RTSAN_SCOPED_REALTIME();
+
     if (!mInitialized)
     {
       return kAudioUnitErr_Uninitialized;

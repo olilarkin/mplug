@@ -20,9 +20,10 @@ cmake --build --preset debug --target MPlugGain
 ctest --preset debug
 
 # Sanitizer builds
-cmake --preset asan && cmake --build --preset asan    # Address Sanitizer
-cmake --preset tsan && cmake --build --preset tsan    # Thread Sanitizer
-cmake --preset rtsan && cmake --build --preset rtsan  # Real-Time Sanitizer
+cmake --preset asan && cmake --build --preset asan                        # Address Sanitizer
+cmake --preset tsan && cmake --build --preset tsan                        # Thread Sanitizer
+cmake --preset rtsan && cmake --build --preset rtsan                      # Real-Time Sanitizer (compiler)
+cmake --preset rtsan-standalone && cmake --build --preset rtsan-standalone # Real-Time Sanitizer (standalone library)
 
 # AUv3 builds (requires Xcode generator)
 cmake -G Xcode -B build-xcode -DMPLUG_BUILD_AUV3=ON
@@ -67,6 +68,7 @@ examples/
 - **vst3sdk**: Steinberg VST3 SDK
 - **audiounitsdk**: Apple AudioUnit SDK
 - **libremidi**: MIDI handling
+- **rtsan-libs-cmake**: Standalone RTSan library (pre-built binaries)
 
 ## Target Platforms
 
@@ -118,6 +120,26 @@ examples/
 - **AudioUnit subtype IDs**: Before choosing an AU_SUBTYPE for a new plugin, scan the system with `auval -a` to avoid conflicts with existing plugins (e.g., "dist" conflicts with Apple's built-in AUDistortion). Use unique 4-character codes.
 
 - **AUv2 vs AUv3 testing on macOS**: During development, consider using different AU_SUBTYPE values for AUv2 and AUv3 builds so both can be registered and tested independently on macOS. The system uses the subtype as part of the unique identifier, so identical subtypes will conflict.
+
+## Real-Time Safety Testing (RTSan)
+
+MPLUG has two complementary approaches for detecting real-time safety violations (malloc, mutex, I/O, etc. on the audio thread):
+
+**Compiler RTSan** (`rtsan` preset) uses `-fsanitize=realtime` to instrument all code at compile time. Every function call is checked automatically. Requires Clang 18+ with RTSan support. Best for development builds where you control the compiler.
+
+**Standalone RTSan** (`rtsan-standalone` preset) links pre-built RTSan binaries into plugin targets via the `rtsan-libs-cmake` submodule. Only the format adapter process callbacks are marked as real-time contexts (via `MPLUG_RTSAN_SCOPED_REALTIME()`). Works with any compiler and -- critically -- when plugins are loaded inside DAWs, since the RTSan runtime is embedded in the plugin binary.
+
+| | Compiler RTSan | Standalone RTSan |
+|---|---|---|
+| Preset | `rtsan` | `rtsan-standalone` |
+| Instrumentation | Automatic (all code) | Manual (process callbacks) |
+| Compiler requirement | Clang 18+ | Any |
+| Works in DAWs | No | Yes |
+| CMake option | N/A | `MPLUG_ENABLE_RTSAN_STANDALONE=ON` |
+
+The convenience header `include/mplug/mplug_rtsan.h` provides macros that compile to no-ops when standalone RTSan is not enabled:
+- `MPLUG_RTSAN_INIT()` -- called once in each adapter constructor
+- `MPLUG_RTSAN_SCOPED_REALTIME()` -- marks the current scope as a real-time context
 
 ## UI Screenshots
 

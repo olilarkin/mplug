@@ -49,6 +49,7 @@ option(MPLUG_BUILD_WCLAP "Build WCLAP (WebAssembly) plugins" OFF)
 option(MPLUG_BUILD_WCLAP_HOST "Build WCLAP host example (requires Wasmtime)" OFF)
 option(MPLUG_BUILD_AUV3 "Build AudioUnit v3 app extensions (requires Xcode generator)" OFF)
 option(MPLUG_ENABLE_FAUST "Enable Faust DSP support (requires libfaust for development mode)" OFF)
+option(MPLUG_ENABLE_RTSAN_STANDALONE "Enable standalone RTSan library for real-time safety validation" OFF)
 
 # WCLAP requires Emscripten
 if(MPLUG_BUILD_WCLAP)
@@ -61,6 +62,11 @@ endif()
 # Faust DSP support
 if(MPLUG_ENABLE_FAUST)
   include(MPlugFaust)
+endif()
+
+# Standalone RTSan library
+if(MPLUG_ENABLE_RTSAN_STANDALONE)
+  include(MPlugRTSanStandalone)
 endif()
 
 # Dependencies (skip if already provided by consumer via FetchContent)

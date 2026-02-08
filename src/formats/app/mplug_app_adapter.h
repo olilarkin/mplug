@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mplug/mplug_plugin.h>
+#include <mplug/mplug_rtsan.h>
 
 #include "mplug_app_capture.h"
 #include "mplug_app_midi.h"
@@ -257,6 +258,8 @@ public:
     : mOptions(options)
     , mMidiSettings(midiSettings)
   {
+    MPLUG_RTSAN_INIT();
+
     // Apply initial parameter values
     for (const auto& [index, value] : options.initialParameters)
     {
@@ -433,6 +436,8 @@ public:
 
   void processSubBlock(const choc::audio::AudioMIDIBlockDispatcher::Block& block, bool replaceOutput) override
   {
+    MPLUG_RTSAN_SCOPED_REALTIME();
+
     const auto frameCount = block.audioOutput.getNumFrames();
 
     // Process pending parameter changes from UI

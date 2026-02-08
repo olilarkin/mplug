@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mplug/mplug_plugin.h>
+#include <mplug/mplug_rtsan.h>
 
 #include <clap/ext/gui.h>
 #include <clap/helpers/plugin.hh>
@@ -24,6 +25,8 @@ public:
   ClapAdapter(const clap_plugin_descriptor* descriptor, const clap_host* host)
     : Base(descriptor, host)
   {
+    MPLUG_RTSAN_INIT();
+
     // Pre-allocate channel pointer arrays for maximum configuration
     const auto maxInputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
     const auto maxOutputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
@@ -80,6 +83,8 @@ protected:
 
   clap_process_status process(const clap_process* processContext) noexcept override
   {
+    MPLUG_RTSAN_SCOPED_REALTIME();
+
     // Process input events (parameter changes)
     processInputEvents(processContext->in_events);
 

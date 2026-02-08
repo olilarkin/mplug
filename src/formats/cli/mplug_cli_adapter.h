@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mplug/mplug_plugin.h>
+#include <mplug/mplug_rtsan.h>
 
 #include <choc/audio/choc_AudioFileFormat.h>
 #include <choc/audio/choc_AudioFileFormat_WAV.h>
@@ -47,6 +48,7 @@ public:
   explicit CliAdapter(const Options& options = {})
     : mOptions(options)
   {
+    MPLUG_RTSAN_INIT();
   }
 
   ~CliAdapter()
@@ -478,6 +480,8 @@ public:
 
   void processSubBlock(const choc::audio::AudioMIDIBlockDispatcher::Block& block, bool replaceOutput) override
   {
+    MPLUG_RTSAN_SCOPED_REALTIME();
+
     const auto frameCount = block.audioOutput.getNumFrames();
 
     // Calculate block duration in seconds

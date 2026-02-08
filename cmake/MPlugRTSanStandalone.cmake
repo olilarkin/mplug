@@ -1,0 +1,10 @@
+include_guard()
+add_subdirectory(${MPLUG_SOURCE_DIR}/modules/rtsan-libs-cmake ${CMAKE_BINARY_DIR}/_deps/rtsan-libs-cmake)
+
+function(mplug_enable_rtsan_standalone target_name)
+  if(NOT TARGET ${target_name})
+    return()
+  endif()
+  rtsan_libs_enable(TARGET ${target_name})
+  target_compile_definitions(${target_name} PRIVATE MPLUG_RTSAN_STANDALONE=1)
+endfunction()

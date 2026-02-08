@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mplug/mplug_plugin.h>
+#include <mplug/mplug_rtsan.h>
 
 #include <AudioToolbox/AudioToolbox.h>
 #include <AVFAudio/AVFAudio.h>
@@ -115,7 +116,10 @@ template<Plugin PluginType>
 class AUv3Adapter
 {
 public:
-  AUv3Adapter() = default;
+  AUv3Adapter()
+  {
+    MPLUG_RTSAN_INIT();
+  }
   ~AUv3Adapter() = default;
 
   // Non-copyable
@@ -148,6 +152,8 @@ public:
                          AudioBufferList* inputBufferList,
                          AudioBufferList* outputBufferList)
   {
+    MPLUG_RTSAN_SCOPED_REALTIME();
+
     // Process events (parameters and MIDI)
     for (const AURenderEvent* event = eventListHead; event != nullptr; event = event->head.next)
     {
