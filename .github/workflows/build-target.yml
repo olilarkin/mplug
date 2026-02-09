@@ -1,0 +1,97 @@
+name: Build Target
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Runner to use'
+        required: true
+        type: choice
+        options:
+          - macos-15
+          - ubuntu-24.04
+          - windows-latest
+      preset:
+        description: 'CMake preset'
+        required: true
+        type: choice
+        options:
+          - debug
+          - release
+          - minsize
+          - asan
+          - tsan
+          - rtsan
+          - rtsan-standalone
+          - windows-x64
+          - windows-x64-release
+          - windows-arm64
+          - windows-arm64-release
+          - windows-arm64ec
+          - windows-arm64ec-release
+          - windows-x86
+      target:
+        description: 'CMake target (leave empty for all)'
+        required: false
+        type: string
+        default: ''
+      run_tests:
+        description: 'Run tests after build'
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  build:
+    name: '${{ inputs.preset }}${{ inputs.target && format('' → {0}'', inputs.target) || '''' }}'
+    runs-on: ${{ inputs.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Init submodules
+        shell: bash
+        run: |
+          git submodule update --init --depth 1 \
+            modules/catch2 modules/clap modules/clap-helpers modules/choc modules/libremidi modules/benchmark
+          git submodule update --init --depth 1 modules/vst3sdk
+          cd modules/vst3sdk && git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+      - name: Init AudioUnit SDK
+        if: startsWith(inputs.runner, 'macos')
+        run: git submodule update --init --depth 1 modules/audiounitsdk
+      - name: Init RTSan libs
+        if: contains(inputs.preset, 'rtsan')
+        run: git submodule update --init --depth 1 modules/rtsan-libs-cmake
+
+      - name: Install dependencies (macOS)
+        if: startsWith(inputs.runner, 'macos')
+        run: brew install ccache
+
+      - name: Install dependencies (Linux)
+        if: startsWith(inputs.runner, 'ubuntu')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev
+          if [[ "${{ inputs.preset }}" == "rtsan" ]]; then
+            sudo apt-get install -y clang-18
+          fi
+
+      - name: Setup MSVC
+        if: startsWith(inputs.runner, 'windows')
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: manual-${{ inputs.preset }}
+          variant: ${{ startsWith(inputs.runner, 'windows') && 'sccache' || '' }}
+
+      - name: Configure
+        run: cmake --preset ${{ inputs.preset }}
+        env:
+          CC: ${{ inputs.preset == 'rtsan' && 'clang-18' || '' }}
+          CXX: ${{ inputs.preset == 'rtsan' && 'clang++-18' || '' }}
+
+      - name: Build
+        run: cmake --build --preset ${{ inputs.preset }} ${{ inputs.target && format('--target {0}', inputs.target) || '' }}
+
+      - name: Test
+        if: inputs.run_tests
+        run: ctest --preset ${{ inputs.preset }}

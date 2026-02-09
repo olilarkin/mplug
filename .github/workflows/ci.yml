@@ -1,56 +1,402 @@
 name: CI
 
-# Disabled - manual trigger only
 on:
   workflow_dispatch:
-  # Uncomment to enable automatic CI:
-  # push:
-  #   branches: [main]
-  # pull_request:
-  #   branches: [main]
+    inputs:
+      tier:
+        description: 'Maximum tier to run (1=core, 2=release, 3=sanitizers, 4=all platforms)'
+        required: true
+        default: '1'
+        type: choice
+        options:
+          - '1'
+          - '2'
+          - '3'
+          - '4'
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  macos:
-    name: macOS
-    runs-on: macos-latest
+  # ---------------------------------------------------------------------------
+  # Change detection - skip builds for docs-only changes
+  # ---------------------------------------------------------------------------
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
     steps:
       - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
         with:
-          submodules: recursive
+          filters: |
+            code:
+              - 'src/**'
+              - 'include/**'
+              - 'cmake/**'
+              - 'examples/**'
+              - 'tests/**'
+              - 'modules/**'
+              - 'CMakeLists.txt'
+              - 'CMakePresets.json'
+              - '.github/workflows/**'
 
+  # ---------------------------------------------------------------------------
+  # Tier 1 - Every PR (fast feedback)
+  # ---------------------------------------------------------------------------
+  macos-debug:
+    name: 'T1: macOS Debug'
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Init submodules
+        run: |
+          git submodule update --init --depth 1 \
+            modules/catch2 modules/clap modules/clap-helpers modules/choc modules/libremidi modules/benchmark
+          git submodule update --init --depth 1 modules/vst3sdk
+          cd modules/vst3sdk && git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+          cd "$GITHUB_WORKSPACE"
+          git submodule update --init --depth 1 modules/audiounitsdk
       - name: Install dependencies
-        run: brew install ninja ccache
-
-      - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1
+        run: brew install ccache
+      - uses: hendrikmuhs/ccache-action@v1
         with:
-          key: macos
+          key: macos-debug
+      - name: Configure
+        run: cmake --preset debug
+      - name: Build
+        run: cmake --build --preset debug
+      - name: Test
+        run: ctest --preset debug
 
+  linux-debug:
+    name: 'T1: Linux Debug'
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Init submodules
+        run: |
+          git submodule update --init --depth 1 \
+            modules/catch2 modules/clap modules/clap-helpers modules/choc modules/libremidi modules/benchmark
+          git submodule update --init --depth 1 modules/vst3sdk
+          cd modules/vst3sdk && git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev
+      - uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: linux-debug
+      - name: Configure
+        run: cmake --preset debug
+      - name: Build
+        run: cmake --build --preset debug
+      - name: Test
+        run: ctest --preset debug
+
+  windows-x64:
+    name: 'T1: Windows x64'
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Init submodules
+        run: |
+          git submodule update --init --depth 1 `
+            modules/catch2 modules/clap modules/clap-helpers modules/choc modules/libremidi modules/benchmark
+          git submodule update --init --depth 1 modules/vst3sdk
+          cd modules/vst3sdk
+          git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: windows-x64
+          variant: sccache
+      - name: Configure
+        run: cmake --preset windows-x64
+      - name: Build
+        run: cmake --build --preset windows-x64
+      - name: Test
+        run: ctest --preset windows-x64
+
+  # ---------------------------------------------------------------------------
+  # Tier 2 - Main push + ci:full label
+  # ---------------------------------------------------------------------------
+  macos-release:
+    name: 'T2: macOS Release'
+    needs: changes
+    if: >-
+      needs.changes.outputs.code == 'true' && (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.tier >= '2') ||
+        contains(github.event.pull_request.labels.*.name, 'ci:full')
+      )
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Init submodules
+        run: |
+          git submodule update --init --depth 1 \
+            modules/catch2 modules/clap modules/clap-helpers modules/choc modules/libremidi modules/benchmark
+          git submodule update --init --depth 1 modules/vst3sdk
+          cd modules/vst3sdk && git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+          cd "$GITHUB_WORKSPACE"
+          git submodule update --init --depth 1 modules/audiounitsdk
+      - name: Install dependencies
+        run: brew install ccache
+      - uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: macos-release
       - name: Configure
         run: cmake --preset release
-
       - name: Build
         run: cmake --build --preset release
-
       - name: Test
         run: ctest --preset release
 
-  ios:
-    name: iOS
-    runs-on: macos-latest
+  macos-minsize:
+    name: 'T2: macOS MinSize (LTO)'
+    needs: changes
+    if: >-
+      needs.changes.outputs.code == 'true' && (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.tier >= '2') ||
+        contains(github.event.pull_request.labels.*.name, 'ci:full')
+      )
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
+      - name: Init submodules
+        run: |
+          git submodule update --init --depth 1 \
+            modules/catch2 modules/clap modules/clap-helpers modules/choc modules/libremidi modules/benchmark
+          git submodule update --init --depth 1 modules/vst3sdk
+          cd modules/vst3sdk && git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+          cd "$GITHUB_WORKSPACE"
+          git submodule update --init --depth 1 modules/audiounitsdk
       - name: Install dependencies
-        run: brew install ninja ccache
+        run: brew install ccache
+      - uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: macos-minsize
+      - name: Configure
+        run: cmake --preset minsize
+      - name: Build
+        run: cmake --build --preset minsize
+      - name: Test
+        run: ctest --preset minsize
 
-      - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1
+  linux-release:
+    name: 'T2: Linux Release'
+    needs: changes
+    if: >-
+      needs.changes.outputs.code == 'true' && (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.tier >= '2') ||
+        contains(github.event.pull_request.labels.*.name, 'ci:full')
+      )
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Init submodules
+        run: |
+          git submodule update --init --depth 1 \
+            modules/catch2 modules/clap modules/clap-helpers modules/choc modules/libremidi modules/benchmark
+          git submodule update --init --depth 1 modules/vst3sdk
+          cd modules/vst3sdk && git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev
+      - uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: linux-release
+      - name: Configure
+        run: cmake --preset release
+      - name: Build
+        run: cmake --build --preset release
+      - name: Test
+        run: ctest --preset release
+
+  windows-x64-release:
+    name: 'T2: Windows x64 Release'
+    needs: changes
+    if: >-
+      needs.changes.outputs.code == 'true' && (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.tier >= '2') ||
+        contains(github.event.pull_request.labels.*.name, 'ci:full')
+      )
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Init submodules
+        run: |
+          git submodule update --init --depth 1 `
+            modules/catch2 modules/clap modules/clap-helpers modules/choc modules/libremidi modules/benchmark
+          git submodule update --init --depth 1 modules/vst3sdk
+          cd modules/vst3sdk
+          git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: windows-x64-release
+          variant: sccache
+      - name: Configure
+        run: cmake --preset windows-x64-release
+      - name: Build
+        run: cmake --build --preset windows-x64-release
+      - name: Test
+        run: ctest --preset windows-x64-release
+
+  # ---------------------------------------------------------------------------
+  # Tier 3 - Main push + ci:sanitizers label
+  # ---------------------------------------------------------------------------
+  macos-sanitizers:
+    name: 'T3: macOS ${{ matrix.preset }}'
+    needs: changes
+    if: >-
+      needs.changes.outputs.code == 'true' && (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.tier >= '3') ||
+        contains(github.event.pull_request.labels.*.name, 'ci:sanitizers')
+      )
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [asan, tsan, rtsan-standalone]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Init submodules
+        run: |
+          git submodule update --init --depth 1 \
+            modules/catch2 modules/clap modules/clap-helpers modules/choc modules/libremidi modules/benchmark
+          git submodule update --init --depth 1 modules/vst3sdk
+          cd modules/vst3sdk && git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+          cd "$GITHUB_WORKSPACE"
+          git submodule update --init --depth 1 modules/audiounitsdk
+          git submodule update --init --depth 1 modules/rtsan-libs-cmake
+      - name: Install dependencies
+        run: brew install ccache
+      - uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: macos-${{ matrix.preset }}
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }}
+
+  linux-sanitizers:
+    name: 'T3: Linux ${{ matrix.preset }}'
+    needs: changes
+    if: >-
+      needs.changes.outputs.code == 'true' && (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.tier >= '3') ||
+        contains(github.event.pull_request.labels.*.name, 'ci:sanitizers')
+      )
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [asan, tsan, rtsan-standalone]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Init submodules
+        run: |
+          git submodule update --init --depth 1 \
+            modules/catch2 modules/clap modules/clap-helpers modules/choc modules/libremidi modules/benchmark
+          git submodule update --init --depth 1 modules/vst3sdk
+          cd modules/vst3sdk && git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+          cd "$GITHUB_WORKSPACE"
+          git submodule update --init --depth 1 modules/rtsan-libs-cmake
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev
+      - uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: linux-${{ matrix.preset }}
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }}
+
+  linux-rtsan-compiler:
+    name: 'T3: Linux RTSan (compiler)'
+    needs: changes
+    if: >-
+      needs.changes.outputs.code == 'true' && (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.tier >= '3') ||
+        contains(github.event.pull_request.labels.*.name, 'ci:sanitizers')
+      )
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Init submodules
+        run: |
+          git submodule update --init --depth 1 \
+            modules/catch2 modules/clap modules/clap-helpers modules/choc modules/libremidi modules/benchmark
+          git submodule update --init --depth 1 modules/vst3sdk
+          cd modules/vst3sdk && git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build ccache libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev clang-18
+      - uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: linux-rtsan-compiler
+      - name: Configure
+        run: cmake --preset rtsan
+        env:
+          CC: clang-18
+          CXX: clang++-18
+      - name: Build
+        run: cmake --build --preset rtsan
+      - name: Test
+        run: ctest --preset rtsan
+
+  # ---------------------------------------------------------------------------
+  # Tier 4 - Main push + specific labels
+  # ---------------------------------------------------------------------------
+  ios:
+    name: 'T4: iOS'
+    needs: changes
+    if: >-
+      needs.changes.outputs.code == 'true' && (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.tier >= '4') ||
+        contains(github.event.pull_request.labels.*.name, 'ci:apple-embedded')
+      )
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Init submodules
+        run: |
+          git submodule update --init --depth 1 \
+            modules/clap modules/clap-helpers modules/choc modules/libremidi
+          git submodule update --init --depth 1 modules/vst3sdk
+          cd modules/vst3sdk && git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+          cd "$GITHUB_WORKSPACE"
+          git submodule update --init --depth 1 modules/audiounitsdk
+      - name: Install dependencies
+        run: brew install ccache
+      - uses: hendrikmuhs/ccache-action@v1
         with:
           key: ios
-
       - name: Configure
         run: |
           cmake -B build/ios -G Ninja \
@@ -59,27 +405,37 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DMPLUG_BUILD_TESTS=OFF \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
       - name: Build
         run: cmake --build build/ios
 
   visionos:
-    name: visionOS
-    runs-on: macos-latest
+    name: 'T4: visionOS'
+    needs: changes
+    if: >-
+      needs.changes.outputs.code == 'true' && (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.tier >= '4') ||
+        contains(github.event.pull_request.labels.*.name, 'ci:apple-embedded')
+      )
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
+      - name: Init submodules
+        run: |
+          git submodule update --init --depth 1 \
+            modules/clap modules/clap-helpers modules/choc modules/libremidi
+          git submodule update --init --depth 1 modules/vst3sdk
+          cd modules/vst3sdk && git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+          cd "$GITHUB_WORKSPACE"
+          git submodule update --init --depth 1 modules/audiounitsdk
       - name: Install dependencies
-        run: brew install ninja ccache
-
-      - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1
+        run: brew install ccache
+      - uses: hendrikmuhs/ccache-action@v1
         with:
           key: visionos
-
       - name: Configure
         run: |
           cmake -B build/visionos -G Ninja \
@@ -88,92 +444,102 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DMPLUG_BUILD_TESTS=OFF \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
       - name: Build
         run: cmake --build build/visionos
 
-  windows:
-    name: Windows
-    runs-on: windows-latest
+  auv3:
+    name: 'T4: AUv3 (Xcode)'
+    needs: changes
+    if: >-
+      needs.changes.outputs.code == 'true' && (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.tier >= '4') ||
+        contains(github.event.pull_request.labels.*.name, 'ci:auv3')
+      )
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      - name: Setup MSVC
-        uses: ilammy/msvc-dev-cmd@v1
-
-      - name: Install Ninja
-        run: choco install ninja
-
-      - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1
-        with:
-          key: windows
-          variant: sccache
-
-      - name: Configure
+      - name: Init submodules
         run: |
-          cmake -B build/release -G Ninja `
-            -DCMAKE_BUILD_TYPE=Release `
-            -DCMAKE_C_COMPILER_LAUNCHER=sccache `
-            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
-
-      - name: Build
-        run: cmake --build build/release
-
-      - name: Test
-        run: ctest --test-dir build/release --output-on-failure
-
-  linux:
-    name: Linux
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build ccache libasound2-dev
-
-      - name: Setup ccache
-        uses: hendrikmuhs/ccache-action@v1
-        with:
-          key: linux
-
+          git submodule update --init --depth 1 \
+            modules/clap modules/clap-helpers modules/choc modules/libremidi
+          git submodule update --init --depth 1 modules/vst3sdk
+          cd modules/vst3sdk && git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+          cd "$GITHUB_WORKSPACE"
+          git submodule update --init --depth 1 modules/audiounitsdk
       - name: Configure
-        run: cmake --preset release
-
+        run: cmake -G Xcode -B build-xcode -DMPLUG_BUILD_AUV3=ON
       - name: Build
-        run: cmake --build --preset release
-
-      - name: Test
-        run: ctest --preset release
+        run: |
+          xcodebuild -project build-xcode/mplug.xcodeproj \
+            -scheme ALL_BUILD \
+            -destination 'generic/platform=macOS' \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO \
+            build
 
   wasm:
-    name: WebAssembly
-    runs-on: ubuntu-latest
+    name: 'T4: WebAssembly'
+    needs: changes
+    if: >-
+      needs.changes.outputs.code == 'true' && (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.tier >= '4') ||
+        contains(github.event.pull_request.labels.*.name, 'ci:wasm')
+      )
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
+      - name: Init submodules
+        run: |
+          git submodule update --init --depth 1 \
+            modules/clap modules/clap-helpers modules/choc
       - name: Setup Emscripten
         uses: mymindstorm/setup-emsdk@v14
         with:
-          version: latest
-
+          version: 3.1.51
+          actions-cache-folder: emsdk-cache
       - name: Install Ninja
         run: sudo apt-get install -y ninja-build
-
       - name: Configure
         run: |
           emcmake cmake -B build/wasm -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DMPLUG_BUILD_TESTS=OFF
-
       - name: Build
         run: cmake --build build/wasm
+
+  windows-extra:
+    name: 'T4: Windows ${{ matrix.preset }}'
+    needs: changes
+    if: >-
+      needs.changes.outputs.code == 'true' && (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.tier >= '4') ||
+        contains(github.event.pull_request.labels.*.name, 'ci:windows-all')
+      )
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [windows-arm64, windows-arm64ec, windows-x86]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Init submodules
+        run: |
+          git submodule update --init --depth 1 `
+            modules/catch2 modules/clap modules/clap-helpers modules/choc modules/libremidi modules/benchmark
+          git submodule update --init --depth 1 modules/vst3sdk
+          cd modules/vst3sdk
+          git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: windows-${{ matrix.preset }}
+          variant: sccache
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }}
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }}

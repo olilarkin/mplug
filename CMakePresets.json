@@ -319,6 +319,14 @@
       }
     },
     {
+      "name": "windows-x64-release",
+      "configurePreset": "windows-x64-release",
+      "configuration": "Release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
       "name": "windows-arm64",
       "configurePreset": "windows-arm64",
       "configuration": "Debug",
