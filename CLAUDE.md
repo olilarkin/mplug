@@ -99,6 +99,15 @@ examples/
 - Run `clang-format` before committing
 - mPrefix members pPointers sStatics.
 
+### C++20 Features
+
+The framework uses these C++20 features throughout -- prefer them over older alternatives:
+
+- **Concepts and requires clauses** - `Plugin`, `Voice`, `MidiCapablePlugin` concepts define the plugin API contract; `if constexpr (requires { ... })` for compile-time feature detection of optional plugin methods
+- **Designated initializers** - `ParameterInfo{.name = "Gain", .defaultValue = 0.5, ...}` is the standard pattern for declaring parameters
+- **`std::span`** - used for audio buffer and MIDI event views instead of raw pointer + size pairs
+- **`std::string::starts_with`/`ends_with`** - preferred over manual substring comparisons
+
 ## Branching Strategy
 
 - **Feature branches**: `feature/<name>` - for new functionality
