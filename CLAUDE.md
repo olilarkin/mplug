@@ -183,6 +183,7 @@ Use the validation skills to test plugins for compatibility and correctness:
 | CLAP | clap-validator | `.claude/skills/validate-clap/` |
 | VST3 UI | EditorHost | `.claude/skills/validate-vst3-editorhost/` |
 | All formats | RTSan | `.claude/skills/rtsan/` |
+| All formats | DAW debugging | `.claude/skills/debug-daw/` |
 
 **Recommended validation strategy:**
 - VST3: Run both Steinberg validator and pluginval
@@ -190,6 +191,30 @@ Use the validation skills to test plugins for compatibility and correctness:
 - CLAP: Run clap-validator (pluginval does not support CLAP)
 
 **Note:** pluginval may crash on multi-bus VST3 plugins. If this happens, use the official Steinberg validator instead.
+
+## AAX SDK in CI
+
+The AAX SDK is proprietary (Avid) and cannot be committed to a public repo. CI builds decode the SDK from base64-encoded GitHub Actions secrets at build time.
+
+**How it works:** The minimal SDK (~346KB base64) is split into 45KB chunks stored as secrets `AAX_SDK_B64_1` through `AAX_SDK_B64_N`. The CI workflow concatenates all parts, base64-decodes, and extracts the xz tarball into `AAX/aax-sdk-2-9-0/`. Without secrets, AAX steps are silently skipped.
+
+**Setup (one-time):**
+```bash
+# 1. Encode the SDK into base64 chunks
+./scripts/encode-aax-sdk.sh
+
+# 2. Upload each chunk as a GitHub secret
+gh secret set AAX_SDK_B64_1 < aax_sdk_part_1.b64
+gh secret set AAX_SDK_B64_2 < aax_sdk_part_2.b64
+# ... for each part (script prints exact commands)
+
+# 3. Clean up local files
+rm aax_sdk_part_*.b64
+```
+
+**Re-encoding after SDK updates:** If the AAX SDK version changes or the minimal file list changes, re-run the encode script and update the secrets. The workflow supports up to 20 chunks; unused slots are harmless.
+
+**Which CI jobs build AAX:** macOS Debug (T1), Windows x64 (T1), macOS Release (T2), Windows x64 Release (T2). Linux and other platforms skip AAX (not supported by Avid).
 
 ## DAW Testing
 

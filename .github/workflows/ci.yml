@@ -51,6 +51,27 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: macos-15
+    env:
+      AAX_SDK_B64_1: ${{ secrets.AAX_SDK_B64_1 }}
+      AAX_SDK_B64_2: ${{ secrets.AAX_SDK_B64_2 }}
+      AAX_SDK_B64_3: ${{ secrets.AAX_SDK_B64_3 }}
+      AAX_SDK_B64_4: ${{ secrets.AAX_SDK_B64_4 }}
+      AAX_SDK_B64_5: ${{ secrets.AAX_SDK_B64_5 }}
+      AAX_SDK_B64_6: ${{ secrets.AAX_SDK_B64_6 }}
+      AAX_SDK_B64_7: ${{ secrets.AAX_SDK_B64_7 }}
+      AAX_SDK_B64_8: ${{ secrets.AAX_SDK_B64_8 }}
+      AAX_SDK_B64_9: ${{ secrets.AAX_SDK_B64_9 }}
+      AAX_SDK_B64_10: ${{ secrets.AAX_SDK_B64_10 }}
+      AAX_SDK_B64_11: ${{ secrets.AAX_SDK_B64_11 }}
+      AAX_SDK_B64_12: ${{ secrets.AAX_SDK_B64_12 }}
+      AAX_SDK_B64_13: ${{ secrets.AAX_SDK_B64_13 }}
+      AAX_SDK_B64_14: ${{ secrets.AAX_SDK_B64_14 }}
+      AAX_SDK_B64_15: ${{ secrets.AAX_SDK_B64_15 }}
+      AAX_SDK_B64_16: ${{ secrets.AAX_SDK_B64_16 }}
+      AAX_SDK_B64_17: ${{ secrets.AAX_SDK_B64_17 }}
+      AAX_SDK_B64_18: ${{ secrets.AAX_SDK_B64_18 }}
+      AAX_SDK_B64_19: ${{ secrets.AAX_SDK_B64_19 }}
+      AAX_SDK_B64_20: ${{ secrets.AAX_SDK_B64_20 }}
     steps:
       - uses: actions/checkout@v4
       - name: Init submodules
@@ -61,13 +82,22 @@ jobs:
           cd modules/vst3sdk && git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
           cd "$GITHUB_WORKSPACE"
           git submodule update --init --depth 1 modules/audiounitsdk
+      - name: Decode AAX SDK
+        if: env.AAX_SDK_B64_1 != ''
+        run: |
+          mkdir -p AAX
+          echo -n "${AAX_SDK_B64_1}${AAX_SDK_B64_2}${AAX_SDK_B64_3}${AAX_SDK_B64_4}${AAX_SDK_B64_5}${AAX_SDK_B64_6}${AAX_SDK_B64_7}${AAX_SDK_B64_8}${AAX_SDK_B64_9}${AAX_SDK_B64_10}${AAX_SDK_B64_11}${AAX_SDK_B64_12}${AAX_SDK_B64_13}${AAX_SDK_B64_14}${AAX_SDK_B64_15}${AAX_SDK_B64_16}${AAX_SDK_B64_17}${AAX_SDK_B64_18}${AAX_SDK_B64_19}${AAX_SDK_B64_20}" \
+            | base64 -d | tar xJf - -C AAX
+          echo "AAX SDK decoded to AAX/aax-sdk-2-9-0"
       - name: Install dependencies
         run: brew install ccache
       - uses: hendrikmuhs/ccache-action@v1
         with:
           key: macos-debug
       - name: Configure
-        run: cmake --preset debug
+        run: >-
+          cmake --preset debug
+          ${{ env.AAX_SDK_B64_1 != '' && '-DMPLUG_AAX_SDK_DIR=AAX/aax-sdk-2-9-0' || '' }}
       - name: Build
         run: cmake --build --preset debug
       - name: Test
@@ -105,6 +135,27 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
+    env:
+      AAX_SDK_B64_1: ${{ secrets.AAX_SDK_B64_1 }}
+      AAX_SDK_B64_2: ${{ secrets.AAX_SDK_B64_2 }}
+      AAX_SDK_B64_3: ${{ secrets.AAX_SDK_B64_3 }}
+      AAX_SDK_B64_4: ${{ secrets.AAX_SDK_B64_4 }}
+      AAX_SDK_B64_5: ${{ secrets.AAX_SDK_B64_5 }}
+      AAX_SDK_B64_6: ${{ secrets.AAX_SDK_B64_6 }}
+      AAX_SDK_B64_7: ${{ secrets.AAX_SDK_B64_7 }}
+      AAX_SDK_B64_8: ${{ secrets.AAX_SDK_B64_8 }}
+      AAX_SDK_B64_9: ${{ secrets.AAX_SDK_B64_9 }}
+      AAX_SDK_B64_10: ${{ secrets.AAX_SDK_B64_10 }}
+      AAX_SDK_B64_11: ${{ secrets.AAX_SDK_B64_11 }}
+      AAX_SDK_B64_12: ${{ secrets.AAX_SDK_B64_12 }}
+      AAX_SDK_B64_13: ${{ secrets.AAX_SDK_B64_13 }}
+      AAX_SDK_B64_14: ${{ secrets.AAX_SDK_B64_14 }}
+      AAX_SDK_B64_15: ${{ secrets.AAX_SDK_B64_15 }}
+      AAX_SDK_B64_16: ${{ secrets.AAX_SDK_B64_16 }}
+      AAX_SDK_B64_17: ${{ secrets.AAX_SDK_B64_17 }}
+      AAX_SDK_B64_18: ${{ secrets.AAX_SDK_B64_18 }}
+      AAX_SDK_B64_19: ${{ secrets.AAX_SDK_B64_19 }}
+      AAX_SDK_B64_20: ${{ secrets.AAX_SDK_B64_20 }}
     steps:
       - uses: actions/checkout@v4
       - name: Init submodules
@@ -114,13 +165,23 @@ jobs:
           git submodule update --init --depth 1 modules/vst3sdk
           cd modules/vst3sdk
           git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+      - name: Decode AAX SDK
+        if: env.AAX_SDK_B64_1 != ''
+        shell: bash
+        run: |
+          mkdir -p AAX
+          echo -n "${AAX_SDK_B64_1}${AAX_SDK_B64_2}${AAX_SDK_B64_3}${AAX_SDK_B64_4}${AAX_SDK_B64_5}${AAX_SDK_B64_6}${AAX_SDK_B64_7}${AAX_SDK_B64_8}${AAX_SDK_B64_9}${AAX_SDK_B64_10}${AAX_SDK_B64_11}${AAX_SDK_B64_12}${AAX_SDK_B64_13}${AAX_SDK_B64_14}${AAX_SDK_B64_15}${AAX_SDK_B64_16}${AAX_SDK_B64_17}${AAX_SDK_B64_18}${AAX_SDK_B64_19}${AAX_SDK_B64_20}" \
+            | base64 -d | tar xJf - -C AAX
+          echo "AAX SDK decoded to AAX/aax-sdk-2-9-0"
       - uses: ilammy/msvc-dev-cmd@v1
       - uses: hendrikmuhs/ccache-action@v1
         with:
           key: windows-x64
           variant: sccache
       - name: Configure
-        run: cmake --preset windows-x64
+        run: >-
+          cmake --preset windows-x64
+          ${{ env.AAX_SDK_B64_1 != '' && '-DMPLUG_AAX_SDK_DIR=AAX/aax-sdk-2-9-0' || '' }}
       - name: Build
         run: cmake --build --preset windows-x64
       - name: Test
@@ -139,6 +200,27 @@ jobs:
         contains(github.event.pull_request.labels.*.name, 'ci:full')
       )
     runs-on: macos-15
+    env:
+      AAX_SDK_B64_1: ${{ secrets.AAX_SDK_B64_1 }}
+      AAX_SDK_B64_2: ${{ secrets.AAX_SDK_B64_2 }}
+      AAX_SDK_B64_3: ${{ secrets.AAX_SDK_B64_3 }}
+      AAX_SDK_B64_4: ${{ secrets.AAX_SDK_B64_4 }}
+      AAX_SDK_B64_5: ${{ secrets.AAX_SDK_B64_5 }}
+      AAX_SDK_B64_6: ${{ secrets.AAX_SDK_B64_6 }}
+      AAX_SDK_B64_7: ${{ secrets.AAX_SDK_B64_7 }}
+      AAX_SDK_B64_8: ${{ secrets.AAX_SDK_B64_8 }}
+      AAX_SDK_B64_9: ${{ secrets.AAX_SDK_B64_9 }}
+      AAX_SDK_B64_10: ${{ secrets.AAX_SDK_B64_10 }}
+      AAX_SDK_B64_11: ${{ secrets.AAX_SDK_B64_11 }}
+      AAX_SDK_B64_12: ${{ secrets.AAX_SDK_B64_12 }}
+      AAX_SDK_B64_13: ${{ secrets.AAX_SDK_B64_13 }}
+      AAX_SDK_B64_14: ${{ secrets.AAX_SDK_B64_14 }}
+      AAX_SDK_B64_15: ${{ secrets.AAX_SDK_B64_15 }}
+      AAX_SDK_B64_16: ${{ secrets.AAX_SDK_B64_16 }}
+      AAX_SDK_B64_17: ${{ secrets.AAX_SDK_B64_17 }}
+      AAX_SDK_B64_18: ${{ secrets.AAX_SDK_B64_18 }}
+      AAX_SDK_B64_19: ${{ secrets.AAX_SDK_B64_19 }}
+      AAX_SDK_B64_20: ${{ secrets.AAX_SDK_B64_20 }}
     steps:
       - uses: actions/checkout@v4
       - name: Init submodules
@@ -149,13 +231,22 @@ jobs:
           cd modules/vst3sdk && git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
           cd "$GITHUB_WORKSPACE"
           git submodule update --init --depth 1 modules/audiounitsdk
+      - name: Decode AAX SDK
+        if: env.AAX_SDK_B64_1 != ''
+        run: |
+          mkdir -p AAX
+          echo -n "${AAX_SDK_B64_1}${AAX_SDK_B64_2}${AAX_SDK_B64_3}${AAX_SDK_B64_4}${AAX_SDK_B64_5}${AAX_SDK_B64_6}${AAX_SDK_B64_7}${AAX_SDK_B64_8}${AAX_SDK_B64_9}${AAX_SDK_B64_10}${AAX_SDK_B64_11}${AAX_SDK_B64_12}${AAX_SDK_B64_13}${AAX_SDK_B64_14}${AAX_SDK_B64_15}${AAX_SDK_B64_16}${AAX_SDK_B64_17}${AAX_SDK_B64_18}${AAX_SDK_B64_19}${AAX_SDK_B64_20}" \
+            | base64 -d | tar xJf - -C AAX
+          echo "AAX SDK decoded to AAX/aax-sdk-2-9-0"
       - name: Install dependencies
         run: brew install ccache
       - uses: hendrikmuhs/ccache-action@v1
         with:
           key: macos-release
       - name: Configure
-        run: cmake --preset release
+        run: >-
+          cmake --preset release
+          ${{ env.AAX_SDK_B64_1 != '' && '-DMPLUG_AAX_SDK_DIR=AAX/aax-sdk-2-9-0' || '' }}
       - name: Build
         run: cmake --build --preset release
       - name: Test
@@ -235,6 +326,27 @@ jobs:
         contains(github.event.pull_request.labels.*.name, 'ci:full')
       )
     runs-on: windows-latest
+    env:
+      AAX_SDK_B64_1: ${{ secrets.AAX_SDK_B64_1 }}
+      AAX_SDK_B64_2: ${{ secrets.AAX_SDK_B64_2 }}
+      AAX_SDK_B64_3: ${{ secrets.AAX_SDK_B64_3 }}
+      AAX_SDK_B64_4: ${{ secrets.AAX_SDK_B64_4 }}
+      AAX_SDK_B64_5: ${{ secrets.AAX_SDK_B64_5 }}
+      AAX_SDK_B64_6: ${{ secrets.AAX_SDK_B64_6 }}
+      AAX_SDK_B64_7: ${{ secrets.AAX_SDK_B64_7 }}
+      AAX_SDK_B64_8: ${{ secrets.AAX_SDK_B64_8 }}
+      AAX_SDK_B64_9: ${{ secrets.AAX_SDK_B64_9 }}
+      AAX_SDK_B64_10: ${{ secrets.AAX_SDK_B64_10 }}
+      AAX_SDK_B64_11: ${{ secrets.AAX_SDK_B64_11 }}
+      AAX_SDK_B64_12: ${{ secrets.AAX_SDK_B64_12 }}
+      AAX_SDK_B64_13: ${{ secrets.AAX_SDK_B64_13 }}
+      AAX_SDK_B64_14: ${{ secrets.AAX_SDK_B64_14 }}
+      AAX_SDK_B64_15: ${{ secrets.AAX_SDK_B64_15 }}
+      AAX_SDK_B64_16: ${{ secrets.AAX_SDK_B64_16 }}
+      AAX_SDK_B64_17: ${{ secrets.AAX_SDK_B64_17 }}
+      AAX_SDK_B64_18: ${{ secrets.AAX_SDK_B64_18 }}
+      AAX_SDK_B64_19: ${{ secrets.AAX_SDK_B64_19 }}
+      AAX_SDK_B64_20: ${{ secrets.AAX_SDK_B64_20 }}
     steps:
       - uses: actions/checkout@v4
       - name: Init submodules
@@ -244,13 +356,23 @@ jobs:
           git submodule update --init --depth 1 modules/vst3sdk
           cd modules/vst3sdk
           git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+      - name: Decode AAX SDK
+        if: env.AAX_SDK_B64_1 != ''
+        shell: bash
+        run: |
+          mkdir -p AAX
+          echo -n "${AAX_SDK_B64_1}${AAX_SDK_B64_2}${AAX_SDK_B64_3}${AAX_SDK_B64_4}${AAX_SDK_B64_5}${AAX_SDK_B64_6}${AAX_SDK_B64_7}${AAX_SDK_B64_8}${AAX_SDK_B64_9}${AAX_SDK_B64_10}${AAX_SDK_B64_11}${AAX_SDK_B64_12}${AAX_SDK_B64_13}${AAX_SDK_B64_14}${AAX_SDK_B64_15}${AAX_SDK_B64_16}${AAX_SDK_B64_17}${AAX_SDK_B64_18}${AAX_SDK_B64_19}${AAX_SDK_B64_20}" \
+            | base64 -d | tar xJf - -C AAX
+          echo "AAX SDK decoded to AAX/aax-sdk-2-9-0"
       - uses: ilammy/msvc-dev-cmd@v1
       - uses: hendrikmuhs/ccache-action@v1
         with:
           key: windows-x64-release
           variant: sccache
       - name: Configure
-        run: cmake --preset windows-x64-release
+        run: >-
+          cmake --preset windows-x64-release
+          ${{ env.AAX_SDK_B64_1 != '' && '-DMPLUG_AAX_SDK_DIR=AAX/aax-sdk-2-9-0' || '' }}
       - name: Build
         run: cmake --build --preset windows-x64-release
       - name: Test
