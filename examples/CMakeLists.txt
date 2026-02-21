@@ -7,6 +7,8 @@ add_subdirectory(surround)
 add_subdirectory(drums)
 add_subdirectory(midi_arp)
 add_subdirectory(multichannel_gain)
+add_subdirectory(tanpura)
+add_subdirectory(stress)
 
 # Faust DSP examples (requires Faust, opt-in)
 if(MPLUG_ENABLE_FAUST)
