@@ -11,16 +11,24 @@
 #include <choc/audio/io/choc_AudioMIDIPlayer.h>
 #include <choc/containers/choc_ArgumentList.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
+#include <numeric>
 #include <optional>
+#include <random>
 #include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
+
+#ifdef __APPLE__
+#include <mach/mach_time.h>
+#endif
 
 namespace mplug::cli
 {
@@ -43,6 +51,10 @@ public:
     std::vector<std::pair<std::size_t, double>> initialParameters;
     std::string wclapPath;
     std::string midiFile;  // MIDI file for realtime playback
+    int benchmarkIterations = 100000;
+    int benchmarkWarmup = 1000;
+    std::string benchmarkSignal = "noise";  // "noise", "silence", "impulse"
+    bool benchmarkJson = false;
   };
 
   explicit CliAdapter(const Options& options = {})
@@ -460,6 +472,66 @@ public:
     }
 
     mPlugin.reset();
+    return 0;
+  }
+
+  int runBenchmark()
+  {
+    const auto sampleRate = mOptions.sampleRate;
+    const auto blockSize = mOptions.blockSize;
+
+    // Calculate plugin channel counts
+    std::size_t pluginInputChannels = 0;
+    for (std::size_t i = 0; i < PluginType::inputBusCount(); ++i)
+    {
+      pluginInputChannels += PluginType::inputBusInfo(i).channelCount;
+    }
+
+    std::size_t pluginOutputChannels = 0;
+    for (std::size_t i = 0; i < PluginType::outputBusCount(); ++i)
+    {
+      pluginOutputChannels += PluginType::outputBusInfo(i).channelCount;
+    }
+
+    // Allocate buffers
+    choc::buffer::ChannelArrayBuffer<float> sourceBuffer(static_cast<choc::buffer::ChannelCount>(pluginInputChannels),
+                                                          static_cast<choc::buffer::FrameCount>(blockSize));
+    choc::buffer::ChannelArrayBuffer<float> inputBuffer(static_cast<choc::buffer::ChannelCount>(pluginInputChannels),
+                                                         static_cast<choc::buffer::FrameCount>(blockSize));
+    choc::buffer::ChannelArrayBuffer<float> outputBuffer(static_cast<choc::buffer::ChannelCount>(pluginOutputChannels),
+                                                          static_cast<choc::buffer::FrameCount>(blockSize));
+
+    // Generate signal into source buffer
+    generateSignal(sourceBuffer);
+
+    // Prepare plugin
+    mPlugin.prepare(sampleRate, blockSize);
+
+    // Warmup
+    for (int i = 0; i < mOptions.benchmarkWarmup; ++i)
+    {
+      choc::buffer::copy(inputBuffer, sourceBuffer);
+      outputBuffer.clear();
+      mPlugin.process(inputBuffer.getView(), outputBuffer.getView());
+    }
+
+    // Timed loop
+    std::vector<double> timingsUs(static_cast<std::size_t>(mOptions.benchmarkIterations));
+    for (int i = 0; i < mOptions.benchmarkIterations; ++i)
+    {
+      choc::buffer::copy(inputBuffer, sourceBuffer);
+      outputBuffer.clear();
+
+      auto start = highResolutionNow();
+      mPlugin.process(inputBuffer.getView(), outputBuffer.getView());
+      auto end = highResolutionNow();
+
+      timingsUs[static_cast<std::size_t>(i)] = highResolutionDurationUs(start, end);
+    }
+
+    mPlugin.reset();
+
+    reportBenchmarkResults(timingsUs, pluginInputChannels, pluginOutputChannels);
     return 0;
   }
 
@@ -1029,6 +1101,119 @@ private:
       case ParameterUnit::Cents: return "cents";
       case ParameterUnit::Pan: return "pan";
       default: return "unknown";
+    }
+  }
+
+  // --- Benchmark helpers ---
+
+#ifdef __APPLE__
+  static uint64_t highResolutionNow()
+  {
+    return mach_absolute_time();
+  }
+
+  static double highResolutionDurationUs(uint64_t start, uint64_t end)
+  {
+    static const double sNanosPerTick = []
+    {
+      mach_timebase_info_data_t info;
+      mach_timebase_info(&info);
+      return static_cast<double>(info.numer) / static_cast<double>(info.denom);
+    }();
+    return static_cast<double>(end - start) * sNanosPerTick / 1000.0;
+  }
+#else
+  static std::chrono::high_resolution_clock::time_point highResolutionNow()
+  {
+    return std::chrono::high_resolution_clock::now();
+  }
+
+  static double highResolutionDurationUs(std::chrono::high_resolution_clock::time_point start,
+                                         std::chrono::high_resolution_clock::time_point end)
+  {
+    return std::chrono::duration<double, std::micro>(end - start).count();
+  }
+#endif
+
+  void generateSignal(choc::buffer::ChannelArrayBuffer<float>& buffer)
+  {
+    if (mOptions.benchmarkSignal == "silence")
+    {
+      buffer.clear();
+    }
+    else if (mOptions.benchmarkSignal == "impulse")
+    {
+      buffer.clear();
+      for (choc::buffer::ChannelCount ch = 0; ch < buffer.getNumChannels(); ++ch)
+      {
+        buffer.getSample(ch, 0) = 1.0f;
+      }
+    }
+    else  // "noise"
+    {
+      std::mt19937 rng(42);  // Fixed seed for reproducibility
+      std::uniform_real_distribution<float> dist(-1.0f, 1.0f);
+      for (choc::buffer::ChannelCount ch = 0; ch < buffer.getNumChannels(); ++ch)
+      {
+        for (choc::buffer::FrameCount f = 0; f < buffer.getNumFrames(); ++f)
+        {
+          buffer.getSample(ch, f) = dist(rng);
+        }
+      }
+    }
+  }
+
+  void reportBenchmarkResults(std::vector<double>& timingsUs, std::size_t inputChannels, std::size_t outputChannels)
+  {
+    std::sort(timingsUs.begin(), timingsUs.end());
+
+    const auto count = timingsUs.size();
+    const double sum = std::accumulate(timingsUs.begin(), timingsUs.end(), 0.0);
+    const double avg = sum / static_cast<double>(count);
+    const double median = timingsUs[count / 2];
+    const double p95 = timingsUs[static_cast<std::size_t>(static_cast<double>(count) * 0.95)];
+    const double p99 = timingsUs[static_cast<std::size_t>(static_cast<double>(count) * 0.99)];
+    const double max = timingsUs.back();
+    const double budgetUs = (static_cast<double>(mOptions.blockSize) / mOptions.sampleRate) * 1'000'000.0;
+
+    auto cpuPercent = [&](double us) { return (us / budgetUs) * 100.0; };
+
+    if (mOptions.benchmarkJson)
+    {
+      std::cout << std::fixed << std::setprecision(1);
+      std::cout << "{\n";
+      std::cout << "  \"plugin\": \"" << PluginType::name() << "\",\n";
+      std::cout << "  \"signal\": \"" << mOptions.benchmarkSignal << "\",\n";
+      std::cout << "  \"input_channels\": " << inputChannels << ",\n";
+      std::cout << "  \"output_channels\": " << outputChannels << ",\n";
+      std::cout << "  \"buffer_size\": " << mOptions.blockSize << ",\n";
+      std::cout << "  \"sample_rate\": " << static_cast<int>(mOptions.sampleRate) << ",\n";
+      std::cout << "  \"iterations\": " << mOptions.benchmarkIterations << ",\n";
+      std::cout << "  \"warmup\": " << mOptions.benchmarkWarmup << ",\n";
+      std::cout << "  \"budget_us\": " << static_cast<int>(budgetUs) << ",\n";
+      std::cout << "  \"timings\": { \"avg_us\": " << avg << ", \"median_us\": " << median
+                << ", \"p95_us\": " << p95 << ", \"p99_us\": " << p99 << ", \"max_us\": " << max << " },\n";
+      std::cout << "  \"cpu_percent\": { \"avg\": " << cpuPercent(avg) << ", \"median\": " << cpuPercent(median)
+                << ", \"p95\": " << cpuPercent(p95) << ", \"p99\": " << cpuPercent(p99)
+                << ", \"max\": " << cpuPercent(max) << " }\n";
+      std::cout << "}\n";
+    }
+    else
+    {
+      std::cout << "Benchmark: " << PluginType::name() << "\n";
+      std::cout << "Signal: " << mOptions.benchmarkSignal
+                << ", In: " << inputChannels << " ch, Out: " << outputChannels << " ch"
+                << ", Buffer: " << mOptions.blockSize << " @ " << static_cast<int>(mOptions.sampleRate) << " Hz\n";
+      std::cout << "Iterations: " << mOptions.benchmarkIterations
+                << " (warmup: " << mOptions.benchmarkWarmup << ")\n";
+      std::cout << "Budget: " << static_cast<int>(budgetUs) << " us per buffer\n\n";
+
+      std::cout << std::fixed << std::setprecision(1);
+      std::cout << "  Average: " << std::setw(8) << avg << " us  (" << std::setw(5) << cpuPercent(avg) << "% CPU)\n";
+      std::cout << "  Median:  " << std::setw(8) << median << " us  (" << std::setw(5) << cpuPercent(median) << "% CPU)\n";
+      std::cout << "  P95:     " << std::setw(8) << p95 << " us  (" << std::setw(5) << cpuPercent(p95) << "% CPU)\n";
+      std::cout << "  P99:     " << std::setw(8) << p99 << " us  (" << std::setw(5) << cpuPercent(p99) << "% CPU)\n";
+      std::cout << "  Max:     " << std::setw(8) << max << " us  (" << std::setw(5) << cpuPercent(max) << "% CPU)\n";
     }
   }
 

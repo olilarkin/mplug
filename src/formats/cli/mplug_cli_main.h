@@ -27,7 +27,8 @@ enum class CliCommand
   Process,
   Interactive,
   Realtime,
-  Mcp
+  Mcp,
+  Benchmark
 };
 
 template<Plugin PluginType>
@@ -62,12 +63,17 @@ void printUsage()
   std::cout << "  --interactive              Enter interactive REPL mode\n";
   std::cout << "  --realtime                 Run with realtime audio I/O\n";
   std::cout << "  --mcp                      Run as MCP server (for LLM agents)\n";
+  std::cout << "  --benchmark                Run DSP benchmark (process loop with timing)\n";
 
   std::cout << "\nOptions:\n";
   std::cout << "  --sample-rate <rate>       Sample rate for processing (default: 48000)\n";
   std::cout << "  --block-size <size>        Block size for processing (default: 512)\n";
   std::cout << "  --param <idx>=<value>      Set initial parameter value (can repeat)\n";
   std::cout << "  --midi-file <path>         MIDI file for realtime playback\n";
+  std::cout << "  --iterations <n>           Benchmark iterations (default: 100000)\n";
+  std::cout << "  --warmup <n>               Benchmark warmup iterations (default: 1000)\n";
+  std::cout << "  --signal <type>            Benchmark signal: noise, silence, impulse (default: noise)\n";
+  std::cout << "  --json                     Output benchmark results as JSON\n";
 
   if constexpr (HasSetWclapPath<PluginType>)
   {
@@ -84,6 +90,10 @@ void printUsage()
   std::cout << "  " << PluginType::name() << "-cli --interactive\n";
   std::cout << "  " << PluginType::name() << "-cli --realtime\n";
   std::cout << "  " << PluginType::name() << "-cli --realtime --midi-file song.mid\n";
+  std::cout << "  " << PluginType::name() << "-cli --benchmark\n";
+  std::cout << "  " << PluginType::name() << "-cli --benchmark --block-size 128 --sample-rate 44100\n";
+  std::cout << "  " << PluginType::name() << "-cli --benchmark --signal silence --json\n";
+  std::cout << "  " << PluginType::name() << "-cli --param 0=12.0 --benchmark --iterations 10000\n";
 
   if constexpr (HasSetWclapPath<PluginType>)
   {
@@ -193,6 +203,51 @@ ParseResult<PluginType> parseArguments(int argc, const char* argv[])
     result.options.midiFile = *midiFile;
   }
 
+  // Benchmark options
+  if (auto iter = findAndRemoveValue("--iterations"))
+  {
+    try
+    {
+      result.options.benchmarkIterations = std::stoi(*iter);
+    }
+    catch (...)
+    {
+      result.hasError = true;
+      result.errorMessage = "Invalid iteration count: " + *iter;
+      return result;
+    }
+  }
+
+  if (auto warmup = findAndRemoveValue("--warmup"))
+  {
+    try
+    {
+      result.options.benchmarkWarmup = std::stoi(*warmup);
+    }
+    catch (...)
+    {
+      result.hasError = true;
+      result.errorMessage = "Invalid warmup count: " + *warmup;
+      return result;
+    }
+  }
+
+  if (auto signal = findAndRemoveValue("--signal"))
+  {
+    if (*signal != "noise" && *signal != "silence" && *signal != "impulse")
+    {
+      result.hasError = true;
+      result.errorMessage = "Invalid signal type: " + *signal + " (expected noise, silence, or impulse)";
+      return result;
+    }
+    result.options.benchmarkSignal = *signal;
+  }
+
+  if (findAndRemove("--json"))
+  {
+    result.options.benchmarkJson = true;
+  }
+
   // Parse initial parameters --param idx=value
   while (auto paramArg = findAndRemoveValue("--param"))
   {
@@ -252,6 +307,10 @@ ParseResult<PluginType> parseArguments(int argc, const char* argv[])
   else if (findAndRemove("--mcp"))
   {
     result.command = CliCommand::Mcp;
+  }
+  else if (findAndRemove("--benchmark"))
+  {
+    result.command = CliCommand::Benchmark;
   }
   else if (auto idx = findAndRemoveValue("--get-param"))
   {
@@ -402,6 +461,9 @@ int runCli(int argc, const char* argv[])
       mcp::registerPluginTools<PluginType>(server, cli);
       return server.run();
     }
+
+    case CliCommand::Benchmark:
+      return cli.runBenchmark();
 
     case CliCommand::None:
     default:
