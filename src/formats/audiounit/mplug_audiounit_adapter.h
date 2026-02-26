@@ -2,6 +2,7 @@
 
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_rtsan.h>
+#include <mplug/mplug_state.h>
 
 #include <AudioToolbox/AudioComponent.h>
 #include <AudioUnit/AudioUnit.h>
@@ -604,27 +605,11 @@ public:
         CFDictionarySetValue(dict, mfrKey, mfrNum);
         CFRelease(mfrNum);
 
-        // Store parameter values in "data" dictionary
-        CFStringRef dataKey = CFSTR("data");
-        CFMutableDictionaryRef paramDict = CFDictionaryCreateMutable(
-          kCFAllocatorDefault, 0,
-          &kCFTypeDictionaryKeyCallBacks,
-          &kCFTypeDictionaryValueCallBacks
-        );
-
-        for (std::size_t i = 0; i < PluginType::parameterCount(); ++i)
-        {
-          char keyBuf[32];
-          snprintf(keyBuf, sizeof(keyBuf), "param%zu", i);
-          CFStringRef paramKey = CFStringCreateWithCString(kCFAllocatorDefault, keyBuf, kCFStringEncodingUTF8);
-          Float64 value = mPlugin.getParameterValue(i);
-          CFNumberRef paramValue = CFNumberCreate(kCFAllocatorDefault, kCFNumberFloat64Type, &value);
-          CFDictionarySetValue(paramDict, paramKey, paramValue);
-          CFRelease(paramKey);
-          CFRelease(paramValue);
-        }
-        CFDictionarySetValue(dict, dataKey, paramDict);
-        CFRelease(paramDict);
+        // Store plugin state as binary data
+        auto blob = mplug::serializeState(mPlugin);
+        CFDataRef stateData = CFDataCreate(kCFAllocatorDefault, blob.data(), static_cast<CFIndex>(blob.size()));
+        CFDictionarySetValue(dict, CFSTR("mplug_state"), stateData);
+        CFRelease(stateData);
 
         *static_cast<CFDictionaryRef*>(data) = dict;
         *dataSize = sizeof(CFDictionaryRef);
@@ -908,27 +893,13 @@ public:
           }
         }
 
-        // Restore parameter values from the data dictionary
-        CFStringRef dataKey = CFSTR("data");
-        CFDictionaryRef paramDict = static_cast<CFDictionaryRef>(CFDictionaryGetValue(dict, dataKey));
-
-        if (paramDict && CFGetTypeID(paramDict) == CFDictionaryGetTypeID())
+        // Restore plugin state from binary data
+        CFDataRef stateData = static_cast<CFDataRef>(CFDictionaryGetValue(dict, CFSTR("mplug_state")));
+        if (stateData && CFGetTypeID(stateData) == CFDataGetTypeID())
         {
-          for (std::size_t i = 0; i < PluginType::parameterCount(); ++i)
-          {
-            char keyBuf[32];
-            snprintf(keyBuf, sizeof(keyBuf), "param%zu", i);
-            CFStringRef paramKey = CFStringCreateWithCString(kCFAllocatorDefault, keyBuf, kCFStringEncodingUTF8);
-            CFNumberRef paramValue = static_cast<CFNumberRef>(CFDictionaryGetValue(paramDict, paramKey));
-            CFRelease(paramKey);
-
-            if (paramValue && CFGetTypeID(paramValue) == CFNumberGetTypeID())
-            {
-              Float64 value = 0.0;
-              CFNumberGetValue(paramValue, kCFNumberFloat64Type, &value);
-              mPlugin.setParameterValue(i, value);
-            }
-          }
+          const auto* bytes = CFDataGetBytePtr(stateData);
+          const auto length = static_cast<std::size_t>(CFDataGetLength(stateData));
+          mplug::deserializeState(mPlugin, bytes, length);
         }
         return noErr;
       }

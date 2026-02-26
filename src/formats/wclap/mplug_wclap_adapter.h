@@ -4,6 +4,7 @@
 // No clap-helpers dependency, no GUI code
 
 #include <mplug/mplug_plugin.h>
+#include <mplug/mplug_state.h>
 
 #include <clap/clap.h>
 
@@ -491,65 +492,32 @@ private:
   static bool stateSave(const clap_plugin* plugin, const clap_ostream* stream)
   {
     auto* self = static_cast<WClapAdapter*>(plugin->plugin_data);
-
-    constexpr uint32_t kMagic = 0x4D504C47;  // "MPLG"
-    constexpr uint32_t kVersion = 1;
-
-    if (stream->write(stream, &kMagic, sizeof(kMagic)) != sizeof(kMagic))
-      return false;
-    if (stream->write(stream, &kVersion, sizeof(kVersion)) != sizeof(kVersion))
-      return false;
-
-    const uint32_t paramCount = static_cast<uint32_t>(PluginType::parameterCount());
-    if (stream->write(stream, &paramCount, sizeof(paramCount)) != sizeof(paramCount))
-      return false;
-
-    for (std::size_t i = 0; i < PluginType::parameterCount(); ++i)
-    {
-      const double value = self->mPlugin.getParameterValue(i);
-      if (stream->write(stream, &value, sizeof(value)) != sizeof(value))
-        return false;
-    }
-
-    return true;
+    auto blob = mplug::serializeState(self->mPlugin);
+    return stream->write(stream, blob.data(), blob.size()) == static_cast<int64_t>(blob.size());
   }
 
   static bool stateLoad(const clap_plugin* plugin, const clap_istream* stream)
   {
     auto* self = static_cast<WClapAdapter*>(plugin->plugin_data);
 
-    uint32_t magic = 0;
-    if (stream->read(stream, &magic, sizeof(magic)) != sizeof(magic))
-      return false;
-    if (magic != 0x4D504C47)
-      return false;
+    std::vector<uint8_t> blob;
+    uint8_t buffer[4096];
 
-    uint32_t version = 0;
-    if (stream->read(stream, &version, sizeof(version)) != sizeof(version))
-      return false;
-    if (version != 1)
-      return false;
-
-    uint32_t paramCount = 0;
-    if (stream->read(stream, &paramCount, sizeof(paramCount)) != sizeof(paramCount))
-      return false;
-
-    const auto actualCount = std::min(static_cast<std::size_t>(paramCount), PluginType::parameterCount());
-    for (std::size_t i = 0; i < actualCount; ++i)
+    while (true)
     {
-      double value = 0.0;
-      if (stream->read(stream, &value, sizeof(value)) != sizeof(value))
+      auto bytesRead = stream->read(stream, buffer, sizeof(buffer));
+      if (bytesRead < 0)
+      {
         return false;
-      self->mPlugin.setParameterValue(i, value);
+      }
+      if (bytesRead == 0)
+      {
+        break;
+      }
+      blob.insert(blob.end(), buffer, buffer + bytesRead);
     }
 
-    for (std::size_t i = actualCount; i < paramCount; ++i)
-    {
-      double value = 0.0;
-      stream->read(stream, &value, sizeof(value));
-    }
-
-    return true;
+    return mplug::deserializeState(self->mPlugin, blob.data(), blob.size());
   }
 
   static constexpr clap_plugin_state sStateExtension = {

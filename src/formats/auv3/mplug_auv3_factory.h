@@ -284,14 +284,14 @@ using PluginAdapter = mplug::auv3::AUv3Adapter<PluginClass>;                    
 - (NSDictionary<NSString*, id>*)fullState                                                                                          \
 {                                                                                                                                  \
   NSMutableDictionary* state = [[NSMutableDictionary alloc] init];                                                                 \
-  NSDictionary* pluginState = mAdapter->serializeState();                                                                          \
-  [state setObject:pluginState forKey:@"pluginState"];                                                                             \
+  NSData* pluginState = mAdapter->serializeState();                                                                                \
+  [state setObject:pluginState forKey:@"mplug_state"];                                                                             \
   return state;                                                                                                                    \
 }                                                                                                                                  \
                                                                                                                                    \
 - (void)setFullState:(NSDictionary<NSString*, id>*)fullState                                                                       \
 {                                                                                                                                  \
-  NSDictionary* pluginState = [fullState objectForKey:@"pluginState"];                                                             \
+  NSData* pluginState = [fullState objectForKey:@"mplug_state"];                                                                   \
   if (pluginState) mAdapter->deserializeState(pluginState);                                                                        \
 }                                                                                                                                  \
                                                                                                                                    \

@@ -2,6 +2,7 @@
 
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_rtsan.h>
+#include <mplug/mplug_state.h>
 
 #include <pluginterfaces/base/ibstream.h>
 #include <pluginterfaces/gui/iplugview.h>
@@ -615,59 +616,29 @@ public:
       return Steinberg::kResultFalse;
     }
 
-    // Read magic number
-    Steinberg::uint32 magic = 0;
-    if (state->read(&magic, sizeof(magic)) != Steinberg::kResultOk)
+    // Read entire stream into a buffer
+    std::vector<uint8_t> blob;
+    uint8_t buffer[4096];
+    Steinberg::int32 bytesRead = 0;
+
+    while (state->read(buffer, sizeof(buffer), &bytesRead) == Steinberg::kResultOk && bytesRead > 0)
     {
-      return Steinberg::kResultFalse;
+      blob.insert(blob.end(), buffer, buffer + bytesRead);
     }
-    if (magic != kStateMagic)
+
+    if (!mplug::deserializeState(mPlugin, blob.data(), blob.size()))
     {
       return Steinberg::kResultFalse;
     }
 
-    // Read version
-    Steinberg::uint32 version = 0;
-    if (state->read(&version, sizeof(version)) != Steinberg::kResultOk)
+    // Sync VST3 normalized parameter values from plugin state
+    for (std::size_t i = 0; i < PluginType::parameterCount(); ++i)
     {
-      return Steinberg::kResultFalse;
-    }
-    if (version != 1)
-    {
-      return Steinberg::kResultFalse;
-    }
-
-    // Read parameter count
-    Steinberg::uint32 paramCount = 0;
-    if (state->read(&paramCount, sizeof(paramCount)) != Steinberg::kResultOk)
-    {
-      return Steinberg::kResultFalse;
-    }
-
-    // Read parameter values
-    const auto actualCount =
-      std::min(static_cast<std::size_t>(paramCount), PluginType::parameterCount());
-    for (std::size_t i = 0; i < actualCount; ++i)
-    {
-      double value = 0.0;
-      if (state->read(&value, sizeof(value)) != Steinberg::kResultOk)
-      {
-        return Steinberg::kResultFalse;
-      }
-      mPlugin.setParameterValue(i, value);
-
-      // Also update the parameter object
       const auto paramInfo = PluginType::parameterInfo(i);
+      const auto value = mPlugin.getParameterValue(i);
       const auto normalized =
         (value - paramInfo.minValue) / (paramInfo.maxValue - paramInfo.minValue);
       setParamNormalized(static_cast<Steinberg::Vst::ParamID>(i), normalized);
-    }
-
-    // Skip extra parameters if state has more than plugin
-    for (std::size_t i = actualCount; i < paramCount; ++i)
-    {
-      double value = 0.0;
-      state->read(&value, sizeof(value));
     }
 
     return Steinberg::kResultOk;
@@ -680,37 +651,12 @@ public:
       return Steinberg::kResultFalse;
     }
 
-    // Write magic number
-    const Steinberg::uint32 magic = kStateMagic;
-    if (state->write(const_cast<Steinberg::uint32*>(&magic), sizeof(magic)) != Steinberg::kResultOk)
+    auto blob = mplug::serializeState(mPlugin);
+
+    Steinberg::int32 bytesWritten = 0;
+    if (state->write(blob.data(), static_cast<Steinberg::int32>(blob.size()), &bytesWritten) != Steinberg::kResultOk)
     {
       return Steinberg::kResultFalse;
-    }
-
-    // Write version
-    const Steinberg::uint32 version = 1;
-    if (state->write(const_cast<Steinberg::uint32*>(&version), sizeof(version)) !=
-        Steinberg::kResultOk)
-    {
-      return Steinberg::kResultFalse;
-    }
-
-    // Write parameter count
-    const Steinberg::uint32 paramCount = static_cast<Steinberg::uint32>(PluginType::parameterCount());
-    if (state->write(const_cast<Steinberg::uint32*>(&paramCount), sizeof(paramCount)) !=
-        Steinberg::kResultOk)
-    {
-      return Steinberg::kResultFalse;
-    }
-
-    // Write each parameter value
-    for (std::size_t i = 0; i < PluginType::parameterCount(); ++i)
-    {
-      double value = mPlugin.getParameterValue(i);
-      if (state->write(&value, sizeof(value)) != Steinberg::kResultOk)
-      {
-        return Steinberg::kResultFalse;
-      }
     }
 
     return Steinberg::kResultOk;
@@ -944,8 +890,6 @@ public:
   }
 
 private:
-  static constexpr Steinberg::uint32 kStateMagic = 0x4D504C47;  // "MPLG"
-
   PluginType mPlugin;
 
   // Negotiated active channel counts per bus

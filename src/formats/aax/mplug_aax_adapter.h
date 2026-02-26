@@ -2,6 +2,7 @@
 
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_rtsan.h>
+#include <mplug/mplug_state.h>
 
 #include "AAX_CMonolithicParameters.h"
 #include "AAX_CLinearTaperDelegate.h"
@@ -338,7 +339,7 @@ public:
     }
   }
 
-  // State management using MPLUG binary format (shared with CLAP/VST3)
+  // State management
   AAX_Result GetChunkSize(AAX_CTypeID chunkID, uint32_t* oSize) const override
   {
     if (chunkID != kChunkID)
@@ -346,13 +347,8 @@ public:
       return AAX_CMonolithicParameters::GetChunkSize(chunkID, oSize);
     }
 
-    // magic + version + paramCount + N * double
-    *oSize = static_cast<uint32_t>(
-      sizeof(uint32_t) +      // magic
-      sizeof(uint32_t) +      // version
-      sizeof(uint32_t) +      // param count
-      PluginType::parameterCount() * sizeof(double));
-
+    mCachedStateBlob = mplug::serializeState(mPlugin);
+    *oSize = static_cast<uint32_t>(mCachedStateBlob.size());
     return AAX_SUCCESS;
   }
 
@@ -363,33 +359,8 @@ public:
       return AAX_CMonolithicParameters::GetChunk(chunkID, oChunk);
     }
 
-    auto* data = reinterpret_cast<uint8_t*>(oChunk->fData);
-    std::size_t offset = 0;
-
-    // Write magic
-    const uint32_t magic = kStateMagic;
-    std::memcpy(data + offset, &magic, sizeof(magic));
-    offset += sizeof(magic);
-
-    // Write version
-    const uint32_t version = 1;
-    std::memcpy(data + offset, &version, sizeof(version));
-    offset += sizeof(version);
-
-    // Write parameter count
-    const uint32_t paramCount = static_cast<uint32_t>(PluginType::parameterCount());
-    std::memcpy(data + offset, &paramCount, sizeof(paramCount));
-    offset += sizeof(paramCount);
-
-    // Write parameter values
-    for (std::size_t i = 0; i < PluginType::parameterCount(); ++i)
-    {
-      const double value = mPlugin.getParameterValue(i);
-      std::memcpy(data + offset, &value, sizeof(value));
-      offset += sizeof(value);
-    }
-
-    oChunk->fSize = static_cast<int32_t>(offset);
+    std::memcpy(oChunk->fData, mCachedStateBlob.data(), mCachedStateBlob.size());
+    oChunk->fSize = static_cast<int32_t>(mCachedStateBlob.size());
     return AAX_SUCCESS;
   }
 
@@ -401,53 +372,20 @@ public:
     }
 
     const auto* data = reinterpret_cast<const uint8_t*>(iChunk->fData);
-    std::size_t offset = 0;
+    const auto size = static_cast<std::size_t>(iChunk->fSize);
 
-    // Read magic
-    uint32_t magic = 0;
-    std::memcpy(&magic, data + offset, sizeof(magic));
-    offset += sizeof(magic);
-    if (magic != kStateMagic)
+    if (!mplug::deserializeState(mPlugin, data, size))
     {
       return AAX_ERROR_INVALID_CHUNK_ID;
     }
 
-    // Read version
-    uint32_t version = 0;
-    std::memcpy(&version, data + offset, sizeof(version));
-    offset += sizeof(version);
-    if (version != 1)
+    // Sync AAX parameter manager from plugin state
+    for (std::size_t i = 0; i < PluginType::parameterCount() && i < mParamIds.size(); ++i)
     {
-      return AAX_ERROR_INVALID_CHUNK_ID;
-    }
-
-    // Read parameter count
-    uint32_t paramCount = 0;
-    std::memcpy(&paramCount, data + offset, sizeof(paramCount));
-    offset += sizeof(paramCount);
-
-    // Read parameter values
-    const auto actualCount = std::min(static_cast<std::size_t>(paramCount), PluginType::parameterCount());
-    for (std::size_t i = 0; i < actualCount; ++i)
-    {
-      double value = 0.0;
-      std::memcpy(&value, data + offset, sizeof(value));
-      offset += sizeof(value);
-      mPlugin.setParameterValue(i, value);
-
-      // Also update the AAX parameter manager
-      if (i < mParamIds.size())
-      {
-        SetParameterNormalizedValue(mParamIds[i].c_str(),
-          (value - PluginType::parameterInfo(i).minValue) /
-          (PluginType::parameterInfo(i).maxValue - PluginType::parameterInfo(i).minValue));
-      }
-    }
-
-    // Skip extra parameters
-    for (std::size_t i = actualCount; i < paramCount; ++i)
-    {
-      offset += sizeof(double);
+      const auto value = mPlugin.getParameterValue(i);
+      const auto paramInfo = PluginType::parameterInfo(i);
+      SetParameterNormalizedValue(mParamIds[i].c_str(),
+        (value - paramInfo.minValue) / (paramInfo.maxValue - paramInfo.minValue));
     }
 
     return AAX_SUCCESS;
@@ -480,8 +418,8 @@ public:
   }
 
 private:
-  static constexpr uint32_t kStateMagic = 0x4D504C47;  // "MPLG"
   static constexpr AAX_CTypeID kChunkID = 'MPlg';
+  mutable std::vector<uint8_t> mCachedStateBlob;
 
   // Helper to check if a plugin has a bypass parameter
   template<Plugin T>

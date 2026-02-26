@@ -2,6 +2,7 @@
 
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_rtsan.h>
+#include <mplug/mplug_state.h>
 
 #include <clap/ext/gui.h>
 #include <clap/helpers/plugin.hh>
@@ -395,93 +396,30 @@ protected:
 
   bool stateSave(const clap_ostream* stream) noexcept override
   {
-    // Simple binary format: magic + version + parameter values
-    constexpr uint32_t kMagic = 0x4D504C47;  // "MPLG"
-    constexpr uint32_t kVersion = 1;
-
-    if (stream->write(stream, &kMagic, sizeof(kMagic)) != sizeof(kMagic))
-    {
-      return false;
-    }
-    if (stream->write(stream, &kVersion, sizeof(kVersion)) != sizeof(kVersion))
-    {
-      return false;
-    }
-
-    // Write parameter count
-    const uint32_t paramCount = static_cast<uint32_t>(PluginType::parameterCount());
-    if (stream->write(stream, &paramCount, sizeof(paramCount)) != sizeof(paramCount))
-    {
-      return false;
-    }
-
-    // Write each parameter value
-    for (std::size_t i = 0; i < PluginType::parameterCount(); ++i)
-    {
-      const double value = mPlugin.getParameterValue(i);
-      if (stream->write(stream, &value, sizeof(value)) != sizeof(value))
-      {
-        return false;
-      }
-    }
-
-    return true;
+    auto blob = mplug::serializeState(mPlugin);
+    return stream->write(stream, blob.data(), blob.size()) == static_cast<int64_t>(blob.size());
   }
 
   bool stateLoad(const clap_istream* stream) noexcept override
   {
-    // Read and verify magic
-    uint32_t magic = 0;
-    if (stream->read(stream, &magic, sizeof(magic)) != sizeof(magic))
-    {
-      return false;
-    }
-    if (magic != 0x4D504C47)
-    {
-      return false;
-    }
+    std::vector<uint8_t> blob;
+    uint8_t buffer[4096];
 
-    // Read version
-    uint32_t version = 0;
-    if (stream->read(stream, &version, sizeof(version)) != sizeof(version))
+    while (true)
     {
-      return false;
-    }
-    if (version != 1)
-    {
-      return false;
-    }
-
-    // Read parameter count
-    uint32_t paramCount = 0;
-    if (stream->read(stream, &paramCount, sizeof(paramCount)) != sizeof(paramCount))
-    {
-      return false;
-    }
-
-    // Read parameter values
-    const auto actualCount = std::min(static_cast<std::size_t>(paramCount), PluginType::parameterCount());
-    for (std::size_t i = 0; i < actualCount; ++i)
-    {
-      double value = 0.0;
-      if (stream->read(stream, &value, sizeof(value)) != sizeof(value))
+      auto bytesRead = stream->read(stream, buffer, sizeof(buffer));
+      if (bytesRead < 0)
       {
         return false;
       }
-      mPlugin.setParameterValue(i, value);
-    }
-
-    // Skip extra parameters if state has more than plugin
-    for (std::size_t i = actualCount; i < paramCount; ++i)
-    {
-      double value = 0.0;
-      if (stream->read(stream, &value, sizeof(value)) != sizeof(value))
+      if (bytesRead == 0)
       {
-        return false;
+        break;
       }
+      blob.insert(blob.end(), buffer, buffer + bytesRead);
     }
 
-    return true;
+    return mplug::deserializeState(mPlugin, blob.data(), blob.size());
   }
 
   // Note Ports Extension (for MIDI plugins)

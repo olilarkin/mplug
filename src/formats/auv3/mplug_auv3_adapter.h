@@ -2,6 +2,7 @@
 
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_rtsan.h>
+#include <mplug/mplug_state.h>
 
 #include <AudioToolbox/AudioToolbox.h>
 #include <AVFAudio/AVFAudio.h>
@@ -232,37 +233,22 @@ public:
   }
 
   // State serialization
-  NSDictionary* serializeState() const
+  NSData* serializeState() const
   {
-    NSMutableDictionary* state = [[NSMutableDictionary alloc] init];
-
-    // Store all parameter values
-    for (std::size_t i = 0; i < PluginType::parameterCount(); ++i)
-    {
-      NSString* key = [NSString stringWithFormat:@"param%zu", i];
-      NSNumber* value = [NSNumber numberWithDouble:mPlugin.getParameterValue(i)];
-      [state setObject:value forKey:key];
-    }
-
-    return state;
+    auto blob = mplug::serializeState(mPlugin);
+    return [NSData dataWithBytes:blob.data() length:static_cast<NSUInteger>(blob.size())];
   }
 
-  void deserializeState(NSDictionary* state)
+  void deserializeState(NSData* stateData)
   {
-    if (!state)
+    if (!stateData || [stateData length] == 0)
     {
       return;
     }
 
-    for (std::size_t i = 0; i < PluginType::parameterCount(); ++i)
-    {
-      NSString* key = [NSString stringWithFormat:@"param%zu", i];
-      NSNumber* value = [state objectForKey:key];
-      if (value)
-      {
-        mPlugin.setParameterValue(i, [value doubleValue]);
-      }
-    }
+    mplug::deserializeState(mPlugin,
+      static_cast<const uint8_t*>([stateData bytes]),
+      static_cast<std::size_t>([stateData length]));
   }
 
   // Bypass
