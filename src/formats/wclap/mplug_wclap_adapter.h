@@ -493,7 +493,19 @@ private:
   {
     auto* self = static_cast<WClapAdapter*>(plugin->plugin_data);
     auto blob = mplug::serializeState(self->mPlugin);
-    return stream->write(stream, blob.data(), blob.size()) == static_cast<int64_t>(blob.size());
+    std::size_t offset = 0;
+
+    while (offset < blob.size())
+    {
+      auto written = stream->write(stream, blob.data() + offset, blob.size() - offset);
+      if (written <= 0)
+      {
+        return false;
+      }
+      offset += static_cast<std::size_t>(written);
+    }
+
+    return true;
   }
 
   static bool stateLoad(const clap_plugin* plugin, const clap_istream* stream)
