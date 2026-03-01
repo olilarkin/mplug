@@ -74,8 +74,8 @@ file(WRITE "${OUTPUT_DIR}/manifest.json"
 # Generate .mcpbignore
 file(WRITE "${OUTPUT_DIR}/.mcpbignore"
 "node_modules/
-app/
-server/
+/app/
+/server/
 *.ts
 tsconfig.json
 tsconfig.server.json
