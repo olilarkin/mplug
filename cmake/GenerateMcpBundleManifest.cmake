@@ -51,6 +51,7 @@ file(WRITE "${OUTPUT_DIR}/manifest.json"
   \"display_name\": \"${PLUGIN_NAME_ESCAPED}\",
   \"version\": \"${VERSION}\",
   \"description\": \"${MANIFEST_DESCRIPTION}\",
+  \"icon\": \"icon.png\",
   \"author\": { \"name\": \"${VENDOR}\" },
   \"server\": {
     \"type\": \"node\",

@@ -15,7 +15,7 @@ set(MCP_APP_SOURCE_DIR "${CMAKE_SOURCE_DIR}/src/formats/mcp_app")
 function(mplug_add_mcp_app target_name)
   cmake_parse_arguments(MCP_APP
     "TRIGGER_MODE"
-    "WCLAP_TARGET;PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;PLUGIN_NAME;DESCRIPTION;CUSTOM_UI_DIR;VERSION;VENDOR"
+    "WCLAP_TARGET;PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;PLUGIN_NAME;DESCRIPTION;CUSTOM_UI_DIR;VERSION;VENDOR;ICON"
     "FEATURES;INCLUDE_DIRS;COMPILE_DEFINITIONS;TRIGGER_PADS"
     ${ARGN}
   )
@@ -275,6 +275,17 @@ int main()
       COMMAND ${CMAKE_COMMAND} -E copy "${MCP_APP_SOURCE_DIR}/app/mcp-app.ts" "${OUTPUT_DIR}/app/mcp-app.ts"
     )
   endif()
+
+  # Copy icon: use custom ICON if provided, otherwise default from MCP_APP_SOURCE_DIR
+  if(MCP_APP_ICON)
+    set(ICON_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/${MCP_APP_ICON}")
+    message(STATUS "MCP App ${target_name}: Using custom icon from ${MCP_APP_ICON}")
+  else()
+    set(ICON_SOURCE "${MCP_APP_SOURCE_DIR}/icon.png")
+  endif()
+  list(APPEND COPY_COMMANDS
+    COMMAND ${CMAKE_COMMAND} -E copy "${ICON_SOURCE}" "${OUTPUT_DIR}/icon.png"
+  )
 
   # Custom command to generate the MCP App bundle
   add_custom_command(
