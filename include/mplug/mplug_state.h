@@ -86,8 +86,10 @@ bool deserializeState(T& plugin, const uint8_t* data, std::size_t size)
   }
   else
   {
+#if __cpp_exceptions
     try
     {
+#endif
       choc::value::InputData input{data, data + size};
       auto state = choc::value::Value::deserialise(input);
 
@@ -114,11 +116,13 @@ bool deserializeState(T& plugin, const uint8_t* data, std::size_t size)
       }
 
       return true;
+#if __cpp_exceptions
     }
     catch (...)
     {
       return false;
     }
+#endif
   }
 }
 
