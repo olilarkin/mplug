@@ -15,7 +15,7 @@ set(MCP_APP_SOURCE_DIR "${CMAKE_SOURCE_DIR}/src/formats/mcp_app")
 function(mplug_add_mcp_app target_name)
   cmake_parse_arguments(MCP_APP
     "TRIGGER_MODE"
-    "WCLAP_TARGET;PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;PLUGIN_NAME;DESCRIPTION;CUSTOM_UI_DIR"
+    "WCLAP_TARGET;PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;PLUGIN_NAME;DESCRIPTION;CUSTOM_UI_DIR;VERSION;VENDOR"
     "FEATURES;INCLUDE_DIRS;COMPILE_DEFINITIONS;TRIGGER_PADS"
     ${ARGN}
   )
@@ -42,6 +42,14 @@ function(mplug_add_mcp_app target_name)
 
   if(NOT MCP_APP_DESCRIPTION)
     set(MCP_APP_DESCRIPTION "")
+  endif()
+
+  if(NOT MCP_APP_VERSION)
+    set(MCP_APP_VERSION "1.0.0")
+  endif()
+
+  if(NOT MCP_APP_VENDOR)
+    set(MCP_APP_VENDOR "MPlug")
   endif()
 
   # Determine if this is an instrument (based on features)
@@ -292,6 +300,15 @@ int main()
       -DWCLAP_FILE="${WCLAP_FILE}"
       -DOUTPUT_FILE="${OUTPUT_DIR}/app/plugin-config.js"
       -P "${CMAKE_SOURCE_DIR}/cmake/GenerateMcpAppConfig.cmake"
+    # Generate MCPB bundle manifest
+    COMMAND ${CMAKE_COMMAND}
+      -DPLUGIN_NAME="${MCP_APP_PLUGIN_NAME}"
+      -DPLUGIN_ID="${MCP_APP_PLUGIN_ID}"
+      -DPLUGIN_DESCRIPTION="${MCP_APP_DESCRIPTION}"
+      -DVERSION="${MCP_APP_VERSION}"
+      -DVENDOR="${MCP_APP_VENDOR}"
+      -DOUTPUT_DIR="${OUTPUT_DIR}"
+      -P "${CMAKE_SOURCE_DIR}/cmake/GenerateMcpBundleManifest.cmake"
     # Create stamp file
     COMMAND ${CMAKE_COMMAND} -E touch "${OUTPUT_STAMP}"
     COMMENT "Generating MCP App bundle for ${MCP_APP_PLUGIN_CLASS}"

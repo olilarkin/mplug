@@ -28,7 +28,8 @@ file(WRITE "${OUTPUT_FILE}"
     \"watch\": \"cross-env INPUT=app/mcp-app.html vite build --watch\",
     \"serve\": \"node dist/index.js\",
     \"serve:stdio\": \"node dist/index.js --stdio\",
-    \"dev\": \"cross-env INPUT=app/mcp-app.html vite\"
+    \"dev\": \"cross-env INPUT=app/mcp-app.html vite\",
+    \"pack:mcpb\": \"mcpb validate manifest.json && mcpb pack .\"
   },
   \"dependencies\": {
     \"@modelcontextprotocol/ext-apps\": \"^1.0.0\",
