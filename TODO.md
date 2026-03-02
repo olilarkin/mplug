@@ -1,81 +1,117 @@
-# MPLUG TODO - Missing Plugin Abstraction Features
+# MPLUG TODO
 
-## Currently Implemented
+Gaps in the plugin abstraction, prioritized by impact.
+
+## Implemented
 
 - Plugin concept with `prepare()`/`reset()`/`process()` lifecycle
-- Multi-bus audio I/O with BusInfo (Main, Aux, SideChain)
-- Parameters with name, range, flags (Automatable, Stepped, Hidden, Bypass, ReadOnly)
-- Parameter units (dB, Hz, ms, etc.) and formatting utilities
-- Optional MIDI via `processesMidi()`/`generatesMidi()` detection
-- Optional editor support
+- Multi-bus audio I/O with BusInfo (Main, Aux, SideChain), flexible channels, surround up to 7.1
+- Parameters with name, range, flags (Automatable, Stepped, Hidden, Bypass, ReadOnly), units, value strings
+- Parameter formatting utilities (`formatParameterValue` / `parseParameterValue`)
+- State persistence with versioned binary format (magic + version + param values)
+- Optional MIDI via `processesMidi()`/`generatesMidi()` compile-time detection
+- Sample-accurate MIDI events across all formats
+- MPE support in SynthEngine/VoiceAllocator (per-channel pitch bend, pressure, timbre)
+- Optional editor with embed, resize, DPI scaling, constrain
+- Adapters: CLAP, VST3, AUv2, AUv3, AAX, Standalone App, CLI, WCLAP, MCP App, Python, Faust
+- RTSan integration for real-time safety testing
 
 ---
 
-## Critical - Core Plugin Functionality
+## High Priority
 
-- [ ] **State Persistence** - `saveState(stream)`/`loadState(stream)` methods
-- [ ] **Latency Reporting** - `getLatency()` returning samples of delay
-- [ ] **Tail Time** - `getTailSamples()` for reverb/delay tails
-- [ ] **Activate/Deactivate** - Lifecycle hooks for resource allocation
-- [ ] **Parameter Gestures** - `beginEdit()`/`endEdit()` for undo grouping and touch automation
+Expected by most hosts and plugin developers.
 
-## High Priority - Automation & Host Integration
+### Transport / Tempo Info
+No `TransportInfo` struct. VST3's `ProcessContext` is ignored, CLAP transport extension isn't handled, AU host callbacks aren't used. The arpeggiator hardcodes `mTempo = 120.0`. Tempo-synced effects and sequencers are extremely common.
 
-- [ ] **Host Callback Interface** - Abstract interface for bidirectional host communication
-- [ ] **Transport/Musical Context** - Tempo, time signature, bar position, playing state, cycle
-- [ ] **Sample-Accurate Parameter Automation** - Parameter changes with sample offsets in process block
-- [ ] **Dynamic Latency/Tail Notifications** - Notify host when latency or tail changes
+### Latency Reporting
+Hardcoded to 0 in all adapters. No `T::latency()` in the Plugin concept. Plugins like lookahead limiters can't declare latency to the host.
 
-## Medium Priority - Advanced Parameters
+### Tail Length
+Hardcoded to `kNoTail`/0. Reverbs and delays can't report tail time, causing hosts to cut output prematurely.
 
-- [ ] **Parameter Value Display** - Per-parameter `valueToString()`/`stringToValue()` overrides
-- [ ] **Parameter Groups/Hierarchy** - Grouping for UI organization (e.g., "Filter/Cutoff")
-- [ ] **Enumerated Parameters** - Named enum values (e.g., filter type: "LP", "HP", "BP")
-- [ ] **Parameter Modulation** - Modulation input separate from automation (CLAP feature)
+### Parameter Change Notifications (Plugin → Host)
+No `beginEdit()`/`endEdit()` gesture tracking. No way for a plugin to tell the host a parameter changed from the GUI. CLAP never writes to `out_events` in `paramsFlush()`, VST3 never calls `performEdit()`. DAW automation recording from the GUI won't work correctly without this.
 
-## Medium Priority - MIDI/Events
+### Sample-Accurate Parameter Automation
+VST3 reads only the last point in each parameter queue. CLAP applies parameter values instantly. No per-sample automation ramps available to plugins.
 
-- [ ] **Full MIDI Event Types** - CC, pitch bend, aftertouch, program change, sysex
-- [ ] **MIDI CC to Parameter Mapping** - Declarative CC-to-parameter binding
-- [ ] **Note Expression / MPE** - Per-note tuning, pressure, slide for MPE controllers
-- [ ] **MIDI 2.0 Support** - UMP message handling
-
-## Medium Priority - Audio Configuration
-
-- [ ] **Dynamic Bus Activation** - Runtime enable/disable of optional buses
-- [ ] **Bus Arrangement Negotiation** - Host-plugin channel layout negotiation
-- [ ] **Named Channel Layouts** - 5.1, 7.1, Atmos, ambisonics configurations
-
-## Lower Priority - Advanced Features
-
-- [ ] **Preset/Program Management** - Factory presets, user presets, preset enumeration
-- [ ] **Offline/Render Mode** - Quality vs realtime flag in process context
-- [ ] **Voice Info (Polyphony)** - Report active voice count for instruments
-- [ ] **Track/Context Info** - Track name, color from host
-- [ ] **GUI Timer Support** - Host-managed timers for UI updates
-- [ ] **Undo Integration** - Host undo/redo hooks
-- [ ] **Remote Control Hints** - Hardware controller mapping metadata
+### MIDI Output from Adapters
+The arpeggiator generates `OutputMidiEvent` but no adapter actually sends them to the host. The plugin-side plumbing exists but the adapter last mile is missing in CLAP, VST3, AU, and AAX.
 
 ---
 
-## Reference: Format Capabilities
+## Medium Priority
+
+Needed for more advanced plugins.
+
+### Parameter Groups / Hierarchy
+Flat parameter lists only. No `group` or `module` field in `ParameterInfo`. CLAP module path is empty, VST3 has no `IUnitInfo`. Large plugins become hard to navigate in host UIs.
+
+### Custom State Data
+Only parameter values are serialized. No hook for saving wavetables, sample paths, IR references, or other custom binary data alongside parameters.
+
+### Note Expressions
+CLAP `CLAP_EVENT_NOTE_EXPRESSION` and VST3 note expression events are not bridged to the plugin. Per-note volume, pan, tuning, vibrato, and brightness are unavailable.
+
+### Value Strings in CLAP / VST3
+`ParameterInfo::valueStrings` exists and works in the app/CLI UI, but CLAP `paramsValueToText` and VST3 `toString` don't use it — they fall through to numeric formatting for enum/stepped parameters.
+
+### State Versioning / Migration
+Version field is hardcoded to 1. No mechanism for plugins to handle state upgrades when parameters are added, removed, or reordered between versions.
+
+### Bus Activation Callbacks
+Plugins can declare optional buses but can't react when the host activates or deactivates them. Adapters track active channel counts internally but don't inform the plugin.
+
+### Preset Management
+No user preset API, no CLAP `preset-load` extension, no VST3 program lists. Plugins can't expose factory presets to the host.
+
+---
+
+## Lower Priority
+
+Nice to have for niche or advanced use cases.
+
+- **Non-linear parameter scaling** — No log/exp curves in the parameter system. Values are always linear min–max.
+- **Parameter modulation** — No CLAP `CLAP_EVENT_PARAM_MOD` support. Host can't modulate parameters separately from automation.
+- **Floating editor windows** — Only embedded editors. `guiSetTransient()` returns false.
+- **Double (64-bit) processing** — VST3 only handles `kSample32`.
+- **MIDI 2.0 / SysEx / Program Change** — Not in `MidiEvent` types.
+- **MPE host negotiation** — `AllocatorConfig` has MPE settings but they aren't communicated to the host via CLAP/VST3 extensions.
+- **Timer / idle callback** — No periodic callback for UI updates (meter animation, etc.). Plugins must roll their own.
+- **Dynamic bus configuration** — Bus topology is fixed at compile time. Can't add/remove buses at runtime.
+- **Channel layout semantics** — Buses declare a raw channel count, not a named layout (e.g., "5.1" vs "5.1 cinema").
+- **Dirty state tracking** — No mechanism to tell the host the plugin state has changed (for save prompts).
+- **Offline / render mode** — No quality vs realtime flag in process context.
+- **Voice info** — No way for instruments to report active voice count.
+- **Track / context info** — No track name, color from host.
+- **Undo integration** — No host undo/redo hooks.
+- **MIDI CC to parameter mapping** — No declarative CC-to-parameter binding.
+
+---
+
+## Reference: Key Format Capabilities Not Yet Bridged
 
 ### VST3
-- IComponent, IEditController, IAudioProcessor interfaces
-- ProcessContext with full transport info
-- IParamValueQueue for sample-accurate automation
-- Note expression system
-- Unit/program system for presets
+- `ProcessContext` — full transport info
+- `IParamValueQueue` — sample-accurate automation (currently only last point read)
+- `INoteExpressionController` — note expressions
+- `IUnitInfo` — parameter groups and program lists
+- `IMidiMapping` — CC-to-parameter
+- `kSample64` — double processing
 
 ### CLAP
-- First-class parameter modulation (separate from automation)
-- Per-note/key/channel parameter control
-- Voice info extension
-- Track info extension
-- Latency/tail as extensions
+- `CLAP_EXT_LATENCY` / `CLAP_EXT_TAIL`
+- `CLAP_EVENT_PARAM_MOD` — parameter modulation
+- `CLAP_EVENT_NOTE_EXPRESSION` — note expressions
+- `CLAP_EVENT_TRANSPORT` — transport info
+- `CLAP_EXT_VOICE_INFO` — polyphony reporting
+- `CLAP_EXT_PRESET_LOAD` — preset browsing
+- `CLAP_EXT_TRACK_INFO` — track metadata
 
 ### AudioUnit
-- AUParameter with groups
-- fullState for persistence
-- HostMusicalContextBlock, HostTransportStateBlock
-- MIDI 2.0 support in modern APIs
+- `kAudioUnitProperty_Latency` / `kAudioUnitProperty_TailTime`
+- `HostMusicalContextBlock` / `HostTransportStateBlock`
+- `kAudioUnitProperty_ParameterClumpName` — parameter groups
+- `kAudioUnitProperty_MIDIOutputCallbackInfo` — MIDI output
