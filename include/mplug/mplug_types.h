@@ -138,9 +138,29 @@ struct AudioUnitInfo
   std::string_view identifier;
 };
 
-// Audio buffer view type aliases for cleaner process() signatures
-using AudioInputsView = choc::buffer::ChannelArrayView<const float>;
-using AudioOutputsView = choc::buffer::ChannelArrayView<float>;
+// Detect plugin's SampleType, defaulting to float
+template<typename T>
+consteval auto sampleTypeOf()
+{
+  if constexpr (requires { typename T::SampleType; })
+    return typename T::SampleType{};
+  else
+    return float{};
+}
+
+template<typename T>
+using SampleTypeOf = decltype(sampleTypeOf<T>());
+
+// Templated audio buffer aliases
+template<typename T = float>
+using AudioInputs = choc::buffer::ChannelArrayView<const T>;
+
+template<typename T = float>
+using AudioOutputs = choc::buffer::ChannelArrayView<T>;
+
+// Legacy aliases (equivalent to AudioInputs<float> / AudioOutputs<float>)
+using AudioInputsView = AudioInputs<float>;
+using AudioOutputsView = AudioOutputs<float>;
 
 // MIDI event types for plugin processing
 struct MidiEvent

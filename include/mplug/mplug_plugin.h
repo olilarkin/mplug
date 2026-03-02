@@ -25,8 +25,8 @@ concept Plugin = requires(T& plugin, const T& constPlugin)
   { plugin.prepare(double{}, int{}) } -> std::same_as<void>;
   { plugin.reset() } -> std::same_as<void>;
 
-  // Processing (noexcept for RT safety)
-  requires noexcept(plugin.process(std::declval<AudioInputsView>(), std::declval<AudioOutputsView>()));
+  // Processing (noexcept for RT safety) — matches plugin's SampleType
+  requires noexcept(plugin.process(std::declval<AudioInputs<SampleTypeOf<T>>>(), std::declval<AudioOutputs<SampleTypeOf<T>>>()));
 
   // Parameter access
   { constPlugin.getParameterValue(std::size_t{}) } -> std::convertible_to<double>;
@@ -86,7 +86,7 @@ constexpr bool hasMidiProcess()
 {
   if constexpr (requires(T& p) {
                   {
-                    p.process(std::declval<AudioInputsView>(), std::declval<AudioOutputsView>(),
+                    p.process(std::declval<AudioInputs<SampleTypeOf<T>>>(), std::declval<AudioOutputs<SampleTypeOf<T>>>(),
                               std::declval<MidiEventsView>())
                   } noexcept;
                 })

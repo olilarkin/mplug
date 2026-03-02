@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <type_traits>
 #include <vector>
 
 namespace mplug::vst3
@@ -252,6 +253,8 @@ private:
 template<Plugin PluginType>
 class Vst3Adapter : public Steinberg::Vst::SingleComponentEffect
 {
+  using Sample = SampleTypeOf<PluginType>;
+
 public:
   Vst3Adapter()
   {
@@ -458,8 +461,8 @@ public:
       const auto maxInputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
       const auto maxOutputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
 
-      mSilenceBuffer.resize(maxInputChannels * maxSamples, 0.0f);
-      mDiscardBuffer.resize(maxOutputChannels * maxSamples, 0.0f);
+      mSilenceBuffer.resize(maxInputChannels * maxSamples, Sample{0});
+      mDiscardBuffer.resize(maxOutputChannels * maxSamples, Sample{0});
 
       // Build pointers to silence buffer channels
       mSilenceChannelPointers.resize(maxInputChannels);
@@ -676,10 +679,15 @@ public:
 
   Steinberg::tresult PLUGIN_API canProcessSampleSize(Steinberg::int32 symbolicSampleSize) override
   {
-    // Only support 32-bit float processing
-    if (symbolicSampleSize == Steinberg::Vst::kSample32)
+    if constexpr (std::is_same_v<Sample, double>)
     {
-      return Steinberg::kResultOk;
+      if (symbolicSampleSize == Steinberg::Vst::kSample64)
+        return Steinberg::kResultOk;
+    }
+    else
+    {
+      if (symbolicSampleSize == Steinberg::Vst::kSample32)
+        return Steinberg::kResultOk;
     }
     return Steinberg::kResultFalse;
   }
@@ -753,11 +761,13 @@ public:
       for (std::size_t ch = 0; ch < channelsToProvide; ++ch)
       {
         if (ch < activeBusChannels && busIdx < static_cast<std::size_t>(data.numInputs) &&
-            data.inputs[busIdx].channelBuffers32 &&
             ch < static_cast<std::size_t>(data.inputs[busIdx].numChannels))
         {
-          // Use host-provided buffer
-          mInputChannelPointers[inputChannelIndex] = data.inputs[busIdx].channelBuffers32[ch];
+          // Use host-provided buffer (64-bit or 32-bit depending on Sample type)
+          if constexpr (std::is_same_v<Sample, double>)
+            mInputChannelPointers[inputChannelIndex] = data.inputs[busIdx].channelBuffers64[ch];
+          else
+            mInputChannelPointers[inputChannelIndex] = data.inputs[busIdx].channelBuffers32[ch];
         }
         else
         {
@@ -794,11 +804,13 @@ public:
       for (std::size_t ch = 0; ch < channelsToProvide; ++ch)
       {
         if (ch < activeBusChannels && busIdx < static_cast<std::size_t>(data.numOutputs) &&
-            data.outputs[busIdx].channelBuffers32 &&
             ch < static_cast<std::size_t>(data.outputs[busIdx].numChannels))
         {
-          // Use host-provided buffer
-          mOutputChannelPointers[outputChannelIndex] = data.outputs[busIdx].channelBuffers32[ch];
+          // Use host-provided buffer (64-bit or 32-bit depending on Sample type)
+          if constexpr (std::is_same_v<Sample, double>)
+            mOutputChannelPointers[outputChannelIndex] = data.outputs[busIdx].channelBuffers64[ch];
+          else
+            mOutputChannelPointers[outputChannelIndex] = data.outputs[busIdx].channelBuffers32[ch];
         }
         else
         {
@@ -820,7 +832,7 @@ public:
 
     // Create choc buffer views with actual channel counts
     auto inputView = choc::buffer::createChannelArrayView(
-      const_cast<const float* const*>(mInputChannelPointers.data()),
+      const_cast<const Sample* const*>(mInputChannelPointers.data()),
       static_cast<choc::buffer::ChannelCount>(actualInputChannels),
       static_cast<choc::buffer::FrameCount>(data.numSamples));
 
@@ -900,14 +912,14 @@ private:
   std::vector<MidiEvent> mMidiEvents;
 
   // Channel pointer arrays for building buffer views
-  std::vector<const float*> mInputChannelPointers;
-  std::vector<float*> mOutputChannelPointers;
+  std::vector<const Sample*> mInputChannelPointers;
+  std::vector<Sample*> mOutputChannelPointers;
 
   // Scratch buffers for missing channels
-  std::vector<float> mSilenceBuffer;   // Silence for missing input channels
-  std::vector<float> mDiscardBuffer;   // Discard target for missing output channels
-  std::vector<const float*> mSilenceChannelPointers;
-  std::vector<float*> mDiscardChannelPointers;
+  std::vector<Sample> mSilenceBuffer;   // Silence for missing input channels
+  std::vector<Sample> mDiscardBuffer;   // Discard target for missing output channels
+  std::vector<const Sample*> mSilenceChannelPointers;
+  std::vector<Sample*> mDiscardChannelPointers;
 };
 
 }  // namespace mplug::vst3

@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <type_traits>
 #include <vector>
 
 namespace mplug::auv3
@@ -116,6 +117,8 @@ public:
 template<Plugin PluginType>
 class AUv3Adapter
 {
+  using Sample = SampleTypeOf<PluginType>;
+
 public:
   AUv3Adapter()
   {
@@ -161,36 +164,87 @@ public:
       handleEvent(event, timestamp);
     }
 
-    // Set up input channel pointers
+    // Get host channel counts
     const auto inputChannels = inputBufferList ? inputBufferList->mNumberBuffers : 0u;
-    for (UInt32 ch = 0; ch < inputChannels && ch < mInputChannelPointers.size(); ++ch)
-    {
-      mInputChannelPointers[ch] = static_cast<const float*>(inputBufferList->mBuffers[ch].mData);
-    }
-
-    // Set up output channel pointers
     const auto outputChannels = outputBufferList ? outputBufferList->mNumberBuffers : 0u;
-    for (UInt32 ch = 0; ch < outputChannels && ch < mOutputChannelPointers.size(); ++ch)
-    {
-      mOutputChannelPointers[ch] = static_cast<float*>(outputBufferList->mBuffers[ch].mData);
-    }
+    const auto usableInputCh = std::min(inputChannels, static_cast<UInt32>(mInputChannelPointers.size()));
+    const auto usableOutputCh = std::min(outputChannels, static_cast<UInt32>(mOutputChannelPointers.size()));
 
     // Create buffer views and process
     if (!mBypassed)
     {
-      auto inputView = choc::buffer::createChannelArrayView(
-        mInputChannelPointers.data(),
-        static_cast<choc::buffer::ChannelCount>(std::min(inputChannels, static_cast<UInt32>(mInputChannelPointers.size()))),
-        static_cast<choc::buffer::FrameCount>(frameCount)
-      );
+      if constexpr (std::is_same_v<Sample, float>)
+      {
+        // Float plugin — zero-copy path
+        for (UInt32 ch = 0; ch < usableInputCh; ++ch)
+          mInputChannelPointers[ch] = static_cast<const float*>(inputBufferList->mBuffers[ch].mData);
 
-      auto outputView = choc::buffer::createChannelArrayView(
-        mOutputChannelPointers.data(),
-        static_cast<choc::buffer::ChannelCount>(std::min(outputChannels, static_cast<UInt32>(mOutputChannelPointers.size()))),
-        static_cast<choc::buffer::FrameCount>(frameCount)
-      );
+        for (UInt32 ch = 0; ch < usableOutputCh; ++ch)
+          mOutputChannelPointers[ch] = static_cast<float*>(outputBufferList->mBuffers[ch].mData);
 
-      mPlugin.process(inputView, outputView);
+        auto inputView = choc::buffer::createChannelArrayView(
+          mInputChannelPointers.data(),
+          static_cast<choc::buffer::ChannelCount>(usableInputCh),
+          static_cast<choc::buffer::FrameCount>(frameCount)
+        );
+
+        auto outputView = choc::buffer::createChannelArrayView(
+          mOutputChannelPointers.data(),
+          static_cast<choc::buffer::ChannelCount>(usableOutputCh),
+          static_cast<choc::buffer::FrameCount>(frameCount)
+        );
+
+        mPlugin.process(inputView, outputView);
+      }
+      else
+      {
+        // Double plugin — convert float→double, process, convert double→float
+        const auto frames = static_cast<std::size_t>(frameCount);
+
+        mConvInputBuffer.resize(usableInputCh * frames);
+        mConvOutputBuffer.resize(usableOutputCh * frames);
+        mConvInputPointers.resize(usableInputCh);
+        mConvOutputPointers.resize(usableOutputCh);
+
+        for (UInt32 ch = 0; ch < usableInputCh; ++ch)
+        {
+          auto* dst = mConvInputBuffer.data() + ch * frames;
+          mConvInputPointers[ch] = dst;
+          const auto* src = static_cast<const float*>(inputBufferList->mBuffers[ch].mData);
+          for (std::size_t i = 0; i < frames; ++i)
+            dst[i] = static_cast<double>(src[i]);
+        }
+
+        for (UInt32 ch = 0; ch < usableOutputCh; ++ch)
+        {
+          auto* dst = mConvOutputBuffer.data() + ch * frames;
+          mConvOutputPointers[ch] = dst;
+          std::fill_n(dst, frames, 0.0);
+        }
+
+        auto inputView = choc::buffer::createChannelArrayView(
+          const_cast<const double* const*>(mConvInputPointers.data()),
+          static_cast<choc::buffer::ChannelCount>(usableInputCh),
+          static_cast<choc::buffer::FrameCount>(frameCount)
+        );
+
+        auto outputView = choc::buffer::createChannelArrayView(
+          mConvOutputPointers.data(),
+          static_cast<choc::buffer::ChannelCount>(usableOutputCh),
+          static_cast<choc::buffer::FrameCount>(frameCount)
+        );
+
+        mPlugin.process(inputView, outputView);
+
+        // Convert double output back to float
+        for (UInt32 ch = 0; ch < usableOutputCh; ++ch)
+        {
+          const auto* src = mConvOutputBuffer.data() + ch * frames;
+          auto* out = static_cast<float*>(outputBufferList->mBuffers[ch].mData);
+          for (std::size_t i = 0; i < frames; ++i)
+            out[i] = static_cast<float>(src[i]);
+        }
+      }
     }
     else
     {
@@ -345,6 +399,12 @@ private:
 
   std::vector<const float*> mInputChannelPointers;
   std::vector<float*> mOutputChannelPointers;
+
+  // Conversion buffers for double plugins (AUv3 host provides float only)
+  std::vector<Sample> mConvInputBuffer;
+  std::vector<Sample> mConvOutputBuffer;
+  std::vector<const Sample*> mConvInputPointers;
+  std::vector<Sample*> mConvOutputPointers;
 };
 
 } // namespace mplug::auv3

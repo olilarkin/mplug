@@ -235,6 +235,8 @@ using AudioSettingsCallback = std::function<void(const AudioSettings&)>;
 template<Plugin PluginType>
 class AppAdapter : public choc::audio::io::AudioMIDICallback
 {
+  using Sample = SampleTypeOf<PluginType>;
+
 public:
   struct Options
   {
@@ -505,62 +507,102 @@ public:
       }
     }
 
-    // Build input channel pointers
+    // Build input/output channel pointers from CHOC float buffers
     const auto inputChannels = std::min(
         static_cast<std::size_t>(block.audioInput.getNumChannels()),
         static_cast<std::size_t>(totalInputChannels<PluginType>()));
-
-    for (std::size_t ch = 0; ch < inputChannels; ++ch)
-    {
-      mInputChannelPointers[ch] = block.audioInput.getChannel(static_cast<choc::buffer::ChannelCount>(ch)).data.data;
-    }
-    for (std::size_t ch = inputChannels; ch < static_cast<std::size_t>(totalInputChannels<PluginType>()); ++ch)
-    {
-      mInputChannelPointers[ch] = mSilenceBuffer.data();
-    }
-
-    // Build output channel pointers
     const auto outputChannels = std::min(
         static_cast<std::size_t>(block.audioOutput.getNumChannels()),
         static_cast<std::size_t>(totalOutputChannels<PluginType>()));
+    const auto pluginInputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
+    const auto pluginOutputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
 
-    for (std::size_t ch = 0; ch < outputChannels; ++ch)
+    if constexpr (std::is_same_v<Sample, float>)
     {
-      mOutputChannelPointers[ch] = block.audioOutput.getChannel(static_cast<choc::buffer::ChannelCount>(ch)).data.data;
-    }
-    for (std::size_t ch = outputChannels; ch < static_cast<std::size_t>(totalOutputChannels<PluginType>()); ++ch)
-    {
-      mOutputChannelPointers[ch] = mDiscardBuffer.data();
-    }
+      // Float plugin — zero-copy path
+      for (std::size_t ch = 0; ch < inputChannels; ++ch)
+        mInputChannelPointers[ch] = block.audioInput.getChannel(static_cast<choc::buffer::ChannelCount>(ch)).data.data;
+      for (std::size_t ch = inputChannels; ch < pluginInputChannels; ++ch)
+        mInputChannelPointers[ch] = mSilenceBuffer.data();
 
-    // Create buffer views
-    const auto pluginInputChannels = static_cast<choc::buffer::ChannelCount>(totalInputChannels<PluginType>());
-    const auto pluginOutputChannels = static_cast<choc::buffer::ChannelCount>(totalOutputChannels<PluginType>());
+      for (std::size_t ch = 0; ch < outputChannels; ++ch)
+        mOutputChannelPointers[ch] = block.audioOutput.getChannel(static_cast<choc::buffer::ChannelCount>(ch)).data.data;
+      for (std::size_t ch = outputChannels; ch < pluginOutputChannels; ++ch)
+        mOutputChannelPointers[ch] = mDiscardBuffer.data();
 
-    auto inputView = choc::buffer::createChannelArrayView(
-        const_cast<const float* const*>(mInputChannelPointers.data()),
-        pluginInputChannels,
-        frameCount);
+      auto inputView = choc::buffer::createChannelArrayView(
+          const_cast<const float* const*>(mInputChannelPointers.data()),
+          static_cast<choc::buffer::ChannelCount>(pluginInputChannels),
+          frameCount);
 
-    auto outputView = choc::buffer::createChannelArrayView(
-        mOutputChannelPointers.data(),
-        pluginOutputChannels,
-        frameCount);
+      auto outputView = choc::buffer::createChannelArrayView(
+          mOutputChannelPointers.data(),
+          static_cast<choc::buffer::ChannelCount>(pluginOutputChannels),
+          frameCount);
 
-    // Clear output if replacing
-    if (replaceOutput)
-    {
-      outputView.clear();
-    }
+      if (replaceOutput)
+        outputView.clear();
 
-    // Process audio with MIDI events if plugin supports them
-    if constexpr (hasMidiProcess<PluginType>())
-    {
-      mPlugin.process(inputView, outputView, mplug::MidiEventsView{mPluginMidiEvents});
+      if constexpr (hasMidiProcess<PluginType>())
+        mPlugin.process(inputView, outputView, mplug::MidiEventsView{mPluginMidiEvents});
+      else
+        mPlugin.process(inputView, outputView);
     }
     else
     {
-      mPlugin.process(inputView, outputView);
+      // Double plugin — convert float→double, process, convert double→float
+      const auto frames = static_cast<std::size_t>(frameCount);
+
+      mConvInputBuffer.resize(pluginInputChannels * frames);
+      mConvOutputBuffer.resize(pluginOutputChannels * frames);
+      mConvInputPointers.resize(pluginInputChannels);
+      mConvOutputPointers.resize(pluginOutputChannels);
+
+      for (std::size_t ch = 0; ch < inputChannels; ++ch)
+      {
+        auto* dst = mConvInputBuffer.data() + ch * frames;
+        mConvInputPointers[ch] = dst;
+        const auto* src = block.audioInput.getChannel(static_cast<choc::buffer::ChannelCount>(ch)).data.data;
+        for (std::size_t i = 0; i < frames; ++i)
+          dst[i] = static_cast<Sample>(src[i]);
+      }
+      for (std::size_t ch = inputChannels; ch < pluginInputChannels; ++ch)
+      {
+        auto* dst = mConvInputBuffer.data() + ch * frames;
+        mConvInputPointers[ch] = dst;
+        std::fill_n(dst, frames, Sample{0});
+      }
+
+      for (std::size_t ch = 0; ch < pluginOutputChannels; ++ch)
+      {
+        auto* dst = mConvOutputBuffer.data() + ch * frames;
+        mConvOutputPointers[ch] = dst;
+        std::fill_n(dst, frames, Sample{0});
+      }
+
+      auto inputView = choc::buffer::createChannelArrayView(
+          const_cast<const Sample* const*>(mConvInputPointers.data()),
+          static_cast<choc::buffer::ChannelCount>(pluginInputChannels),
+          static_cast<choc::buffer::FrameCount>(frameCount));
+
+      auto outputView = choc::buffer::createChannelArrayView(
+          mConvOutputPointers.data(),
+          static_cast<choc::buffer::ChannelCount>(pluginOutputChannels),
+          static_cast<choc::buffer::FrameCount>(frameCount));
+
+      if constexpr (hasMidiProcess<PluginType>())
+        mPlugin.process(inputView, outputView, mplug::MidiEventsView{mPluginMidiEvents});
+      else
+        mPlugin.process(inputView, outputView);
+
+      // Convert double output back to float
+      for (std::size_t ch = 0; ch < outputChannels; ++ch)
+      {
+        const auto* src = mConvOutputBuffer.data() + ch * frames;
+        auto* out = block.audioOutput.getChannel(static_cast<choc::buffer::ChannelCount>(ch)).data.data;
+        for (std::size_t i = 0; i < frames; ++i)
+          out[i] = static_cast<float>(src[i]);
+      }
     }
 
     // Handle MIDI output from plugins that generate MIDI
@@ -1015,6 +1057,12 @@ private:
   std::vector<float*> mOutputChannelPointers;
   std::vector<float> mSilenceBuffer;
   std::vector<float> mDiscardBuffer;
+
+  // Conversion buffers for double plugins (CHOC audio device provides float only)
+  std::vector<Sample> mConvInputBuffer;
+  std::vector<Sample> mConvOutputBuffer;
+  std::vector<const Sample*> mConvInputPointers;
+  std::vector<Sample*> mConvOutputPointers;
 
   // Parameter change queue (UI thread -> audio thread)
   choc::fifo::SingleReaderSingleWriterFIFO<ParameterChange> mParameterChangeQueue;

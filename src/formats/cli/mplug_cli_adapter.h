@@ -24,6 +24,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 #ifdef __APPLE__
@@ -43,6 +44,8 @@ concept HasSetWclapPath = requires(T& t, const std::string& path)
 template<Plugin PluginType>
 class CliAdapter : public choc::audio::io::AudioMIDICallback
 {
+  using Sample = SampleTypeOf<PluginType>;
+
 public:
   struct Options
   {
@@ -265,13 +268,13 @@ public:
     // Prepare plugin
     mPlugin.prepare(inputData.sampleRate, mOptions.blockSize);
 
-    // Allocate processing buffers
-    choc::buffer::ChannelArrayBuffer<float> inputBuffer(static_cast<choc::buffer::ChannelCount>(pluginInputChannels),
-                                                        static_cast<choc::buffer::FrameCount>(mOptions.blockSize));
-    choc::buffer::ChannelArrayBuffer<float> outputBuffer(static_cast<choc::buffer::ChannelCount>(pluginOutputChannels),
+    // Allocate processing buffers (using Sample type for plugin's precision)
+    choc::buffer::ChannelArrayBuffer<Sample> inputBuffer(static_cast<choc::buffer::ChannelCount>(pluginInputChannels),
                                                          static_cast<choc::buffer::FrameCount>(mOptions.blockSize));
+    choc::buffer::ChannelArrayBuffer<Sample> outputBuffer(static_cast<choc::buffer::ChannelCount>(pluginOutputChannels),
+                                                          static_cast<choc::buffer::FrameCount>(mOptions.blockSize));
 
-    // Allocate output file buffer
+    // Allocate output file buffer (float for WAV I/O)
     choc::buffer::ChannelArrayBuffer<float> outputFileBuffer(static_cast<choc::buffer::ChannelCount>(pluginOutputChannels), numFrames);
 
     // Process in blocks
@@ -285,12 +288,12 @@ public:
       // Clear input buffer
       inputBuffer.clear();
 
-      // Copy input data (handle channel mismatch)
+      // Copy input data (float from file → Sample for plugin)
       for (choc::buffer::ChannelCount ch = 0; ch < std::min(fileChannels, static_cast<choc::buffer::ChannelCount>(pluginInputChannels)); ++ch)
       {
         for (choc::buffer::FrameCount f = 0; f < framesToProcess; ++f)
         {
-          inputBuffer.getSample(ch, f) = inputData.frames.getSample(ch, frameIndex + f);
+          inputBuffer.getSample(ch, f) = static_cast<Sample>(inputData.frames.getSample(ch, frameIndex + f));
         }
       }
 
@@ -304,12 +307,12 @@ public:
       // Process
       mPlugin.process(inputView, outputView);
 
-      // Copy output to file buffer
+      // Copy output to file buffer (Sample → float for WAV)
       for (choc::buffer::ChannelCount ch = 0; ch < static_cast<choc::buffer::ChannelCount>(pluginOutputChannels); ++ch)
       {
         for (choc::buffer::FrameCount f = 0; f < framesToProcess; ++f)
         {
-          outputFileBuffer.getSample(ch, frameIndex + f) = outputBuffer.getSample(ch, f);
+          outputFileBuffer.getSample(ch, frameIndex + f) = static_cast<float>(outputBuffer.getSample(ch, f));
         }
       }
 
@@ -493,13 +496,13 @@ public:
       pluginOutputChannels += PluginType::outputBusInfo(i).channelCount;
     }
 
-    // Allocate buffers
-    choc::buffer::ChannelArrayBuffer<float> sourceBuffer(static_cast<choc::buffer::ChannelCount>(pluginInputChannels),
+    // Allocate buffers (using Sample type for plugin's precision)
+    choc::buffer::ChannelArrayBuffer<Sample> sourceBuffer(static_cast<choc::buffer::ChannelCount>(pluginInputChannels),
+                                                           static_cast<choc::buffer::FrameCount>(blockSize));
+    choc::buffer::ChannelArrayBuffer<Sample> inputBuffer(static_cast<choc::buffer::ChannelCount>(pluginInputChannels),
                                                           static_cast<choc::buffer::FrameCount>(blockSize));
-    choc::buffer::ChannelArrayBuffer<float> inputBuffer(static_cast<choc::buffer::ChannelCount>(pluginInputChannels),
-                                                         static_cast<choc::buffer::FrameCount>(blockSize));
-    choc::buffer::ChannelArrayBuffer<float> outputBuffer(static_cast<choc::buffer::ChannelCount>(pluginOutputChannels),
-                                                          static_cast<choc::buffer::FrameCount>(blockSize));
+    choc::buffer::ChannelArrayBuffer<Sample> outputBuffer(static_cast<choc::buffer::ChannelCount>(pluginOutputChannels),
+                                                           static_cast<choc::buffer::FrameCount>(blockSize));
 
     // Generate signal into source buffer
     generateSignal(sourceBuffer);
@@ -573,56 +576,96 @@ public:
     // Process pending note events (from interactive commands)
     processNoteQueue();
 
-    // Build input channel pointers
     const auto inputChannels = std::min(
         static_cast<std::size_t>(block.audioInput.getNumChannels()),
         static_cast<std::size_t>(totalInputChannels<PluginType>()));
-
-    for (std::size_t ch = 0; ch < inputChannels; ++ch)
-    {
-      mInputChannelPointers[ch] = block.audioInput.getChannel(static_cast<choc::buffer::ChannelCount>(ch)).data.data;
-    }
-    for (std::size_t ch = inputChannels; ch < static_cast<std::size_t>(totalInputChannels<PluginType>()); ++ch)
-    {
-      mInputChannelPointers[ch] = mSilenceBuffer.data();
-    }
-
-    // Build output channel pointers
     const auto outputChannels = std::min(
         static_cast<std::size_t>(block.audioOutput.getNumChannels()),
         static_cast<std::size_t>(totalOutputChannels<PluginType>()));
+    const auto pluginInputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
+    const auto pluginOutputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
 
-    for (std::size_t ch = 0; ch < outputChannels; ++ch)
+    if constexpr (std::is_same_v<Sample, float>)
     {
-      mOutputChannelPointers[ch] = block.audioOutput.getChannel(static_cast<choc::buffer::ChannelCount>(ch)).data.data;
+      // Float plugin — zero-copy path
+      for (std::size_t ch = 0; ch < inputChannels; ++ch)
+        mInputChannelPointers[ch] = block.audioInput.getChannel(static_cast<choc::buffer::ChannelCount>(ch)).data.data;
+      for (std::size_t ch = inputChannels; ch < pluginInputChannels; ++ch)
+        mInputChannelPointers[ch] = mSilenceBuffer.data();
+
+      for (std::size_t ch = 0; ch < outputChannels; ++ch)
+        mOutputChannelPointers[ch] = block.audioOutput.getChannel(static_cast<choc::buffer::ChannelCount>(ch)).data.data;
+      for (std::size_t ch = outputChannels; ch < pluginOutputChannels; ++ch)
+        mOutputChannelPointers[ch] = mDiscardBuffer.data();
+
+      auto inputView = choc::buffer::createChannelArrayView(
+          const_cast<const float* const*>(mInputChannelPointers.data()),
+          static_cast<choc::buffer::ChannelCount>(pluginInputChannels),
+          frameCount);
+
+      auto outputView = choc::buffer::createChannelArrayView(
+          mOutputChannelPointers.data(),
+          static_cast<choc::buffer::ChannelCount>(pluginOutputChannels),
+          frameCount);
+
+      if (replaceOutput)
+        outputView.clear();
+
+      mPlugin.process(inputView, outputView);
     }
-    for (std::size_t ch = outputChannels; ch < static_cast<std::size_t>(totalOutputChannels<PluginType>()); ++ch)
+    else
     {
-      mOutputChannelPointers[ch] = mDiscardBuffer.data();
+      // Double plugin — convert float→double, process, convert double→float
+      const auto frames = static_cast<std::size_t>(frameCount);
+
+      mConvInputBuffer.resize(pluginInputChannels * frames);
+      mConvOutputBuffer.resize(pluginOutputChannels * frames);
+      mConvInputPointers.resize(pluginInputChannels);
+      mConvOutputPointers.resize(pluginOutputChannels);
+
+      for (std::size_t ch = 0; ch < inputChannels; ++ch)
+      {
+        auto* dst = mConvInputBuffer.data() + ch * frames;
+        mConvInputPointers[ch] = dst;
+        const auto* src = block.audioInput.getChannel(static_cast<choc::buffer::ChannelCount>(ch)).data.data;
+        for (std::size_t i = 0; i < frames; ++i)
+          dst[i] = static_cast<Sample>(src[i]);
+      }
+      for (std::size_t ch = inputChannels; ch < pluginInputChannels; ++ch)
+      {
+        auto* dst = mConvInputBuffer.data() + ch * frames;
+        mConvInputPointers[ch] = dst;
+        std::fill_n(dst, frames, Sample{0});
+      }
+
+      for (std::size_t ch = 0; ch < pluginOutputChannels; ++ch)
+      {
+        auto* dst = mConvOutputBuffer.data() + ch * frames;
+        mConvOutputPointers[ch] = dst;
+        std::fill_n(dst, frames, Sample{0});
+      }
+
+      auto inputView = choc::buffer::createChannelArrayView(
+          const_cast<const Sample* const*>(mConvInputPointers.data()),
+          static_cast<choc::buffer::ChannelCount>(pluginInputChannels),
+          static_cast<choc::buffer::FrameCount>(frameCount));
+
+      auto outputView = choc::buffer::createChannelArrayView(
+          mConvOutputPointers.data(),
+          static_cast<choc::buffer::ChannelCount>(pluginOutputChannels),
+          static_cast<choc::buffer::FrameCount>(frameCount));
+
+      mPlugin.process(inputView, outputView);
+
+      // Convert double output back to float
+      for (std::size_t ch = 0; ch < outputChannels; ++ch)
+      {
+        const auto* src = mConvOutputBuffer.data() + ch * frames;
+        auto* out = block.audioOutput.getChannel(static_cast<choc::buffer::ChannelCount>(ch)).data.data;
+        for (std::size_t i = 0; i < frames; ++i)
+          out[i] = static_cast<float>(src[i]);
+      }
     }
-
-    // Create buffer views
-    const auto pluginInputChannels = static_cast<choc::buffer::ChannelCount>(totalInputChannels<PluginType>());
-    const auto pluginOutputChannels = static_cast<choc::buffer::ChannelCount>(totalOutputChannels<PluginType>());
-
-    auto inputView = choc::buffer::createChannelArrayView(
-        const_cast<const float* const*>(mInputChannelPointers.data()),
-        pluginInputChannels,
-        frameCount);
-
-    auto outputView = choc::buffer::createChannelArrayView(
-        mOutputChannelPointers.data(),
-        pluginOutputChannels,
-        frameCount);
-
-    // Clear output if replacing
-    if (replaceOutput)
-    {
-      outputView.clear();
-    }
-
-    // Process audio
-    mPlugin.process(inputView, outputView);
   }
 
   void endBlock() override
@@ -1135,7 +1178,7 @@ private:
   }
 #endif
 
-  void generateSignal(choc::buffer::ChannelArrayBuffer<float>& buffer)
+  void generateSignal(choc::buffer::ChannelArrayBuffer<Sample>& buffer)
   {
     if (mOptions.benchmarkSignal == "silence")
     {
@@ -1146,13 +1189,13 @@ private:
       buffer.clear();
       for (choc::buffer::ChannelCount ch = 0; ch < buffer.getNumChannels(); ++ch)
       {
-        buffer.getSample(ch, 0) = 1.0f;
+        buffer.getSample(ch, 0) = static_cast<Sample>(1.0);
       }
     }
     else  // "noise"
     {
       std::mt19937 rng(42);  // Fixed seed for reproducibility
-      std::uniform_real_distribution<float> dist(-1.0f, 1.0f);
+      std::uniform_real_distribution<Sample> dist(static_cast<Sample>(-1.0), static_cast<Sample>(1.0));
       for (choc::buffer::ChannelCount ch = 0; ch < buffer.getNumChannels(); ++ch)
       {
         for (choc::buffer::FrameCount f = 0; f < buffer.getNumFrames(); ++f)
@@ -1232,6 +1275,12 @@ private:
   std::vector<float*> mOutputChannelPointers;
   std::vector<float> mSilenceBuffer;
   std::vector<float> mDiscardBuffer;
+
+  // Conversion buffers for double plugins (CHOC audio device provides float only)
+  std::vector<Sample> mConvInputBuffer;
+  std::vector<Sample> mConvOutputBuffer;
+  std::vector<const Sample*> mConvInputPointers;
+  std::vector<Sample*> mConvOutputPointers;
 
   // MIDI file playback
   choc::midi::Sequence mMidiSequence;

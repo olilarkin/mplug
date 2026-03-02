@@ -8,7 +8,7 @@
 // Usage:
 //   #include <mplug/mplug_synth.h>
 //
-//   class MyVoice : public mplug::synth::VoiceBase { ... };
+//   class MyVoice : public mplug::synth::VoiceBase<> { ... };
 //
 //   class MySynth {
 //     mplug::synth::SynthEngine<MyVoice, 8> mEngine;
@@ -38,6 +38,8 @@ namespace mplug::synth
 // ============================================================================
 
 /// Concept defining the interface for a synthesizer voice
+/// The voice's SampleType (detected via SampleTypeOf, defaults to float) determines
+/// the audio output buffer type.
 template<typename T>
 concept Voice = requires(T& voice, const T& constVoice, VoiceInputs& inputs)
 {
@@ -49,7 +51,7 @@ concept Voice = requires(T& voice, const T& constVoice, VoiceInputs& inputs)
   { constVoice.isActive() } -> std::convertible_to<bool>;
 
   // Processing - renders into output buffer (should accumulate, not replace)
-  { voice.process(inputs, std::declval<std::span<float>>(), int{}) } noexcept -> std::same_as<void>;
+  { voice.process(inputs, std::declval<std::span<mplug::SampleTypeOf<T>>>(), int{}) } noexcept -> std::same_as<void>;
 
   // Configuration
   { voice.setSampleRate(double{}) } -> std::same_as<void>;
@@ -294,8 +296,10 @@ public:
     mSustainPedalDown = down;
   }
 
+  using Sample = mplug::SampleTypeOf<VoiceType>;
+
   /// Process all voices, accumulating into output buffers
-  void processVoices(std::span<float> leftOutput, std::span<float> rightOutput, int numFrames)
+  void processVoices(std::span<Sample> leftOutput, std::span<Sample> rightOutput, int numFrames)
   {
     for (std::size_t i = 0; i < MaxVoices; ++i)
     {
@@ -486,6 +490,8 @@ template<typename VoiceType, std::size_t MaxVoices = 8>
 class SynthEngine
 {
 public:
+  using Sample = mplug::SampleTypeOf<VoiceType>;
+
   SynthEngine() = default;
 
   void configure(const AllocatorConfig& config) { mAllocator.configure(config); }
@@ -497,7 +503,7 @@ public:
     mMaxBlockSize = maxBlockSize;
     mAllocator.setSampleRate(sampleRate);
     mSampleTime = 0;
-    mTempBuffer.resize(static_cast<std::size_t>(maxBlockSize), 0.0f);
+    mTempBuffer.resize(static_cast<std::size_t>(maxBlockSize), Sample{0});
   }
 
   void reset()
@@ -507,7 +513,7 @@ public:
   }
 
   /// Process audio with MIDI events (sample-accurate)
-  void process(AudioInputsView inputs, AudioOutputsView outputs, MidiEventsView midiEvents) noexcept
+  void process(AudioInputs<Sample> inputs, AudioOutputs<Sample> outputs, MidiEventsView midiEvents) noexcept
   {
     (void)inputs; // Synths typically don't use audio input
 
@@ -522,8 +528,8 @@ public:
     auto leftChannel = outputs.getChannel(0);
     auto rightChannel = outputs.getNumChannels() > 1 ? outputs.getChannel(1) : leftChannel;
 
-    std::span<float> leftOut(leftChannel.data.data, static_cast<std::size_t>(numFrames));
-    std::span<float> rightOut(rightChannel.data.data, static_cast<std::size_t>(numFrames));
+    std::span<Sample> leftOut(leftChannel.data.data, static_cast<std::size_t>(numFrames));
+    std::span<Sample> rightOut(rightChannel.data.data, static_cast<std::size_t>(numFrames));
 
     // Process MIDI events at their sample offsets for sample-accurate timing
     int lastEventOffset = 0;
@@ -574,7 +580,7 @@ private:
   double mSampleRate = 44100.0;
   int mMaxBlockSize = 512;
   int64_t mSampleTime = 0;
-  std::vector<float> mTempBuffer;
+  std::vector<Sample> mTempBuffer;
 
   void handleMidiEvent(const MidiEvent& event, int sampleOffset)
   {

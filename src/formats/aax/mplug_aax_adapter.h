@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cstring>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace mplug::aax
@@ -99,6 +100,8 @@ private:
 template<Plugin PluginType>
 class AaxAdapter : public AAX_CMonolithicParameters
 {
+  using Sample = SampleTypeOf<PluginType>;
+
 public:
   AaxAdapter()
     : AAX_CMonolithicParameters()
@@ -239,44 +242,10 @@ public:
     const auto hostInputChannels = static_cast<std::size_t>(AAX_STEM_FORMAT_CHANNEL_COUNT(inputStemFormat));
     const auto hostOutputChannels = static_cast<std::size_t>(AAX_STEM_FORMAT_CHANNEL_COUNT(outputStemFormat));
 
-    // Build input buffer view
     const auto maxInputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
     const auto inputChannels = std::min(hostInputChannels, maxInputChannels);
-
-    for (std::size_t ch = 0; ch < inputChannels; ++ch)
-    {
-      mInputChannelPointers[ch] = ioRenderInfo->mAudioInputs[ch];
-    }
-    // Fill remaining declared channels with silence
-    for (std::size_t ch = inputChannels; ch < maxInputChannels; ++ch)
-    {
-      mInputChannelPointers[ch] = mSilenceBuffer.data();
-    }
-
-    // Build output buffer view
     const auto maxOutputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
     const auto outputChannels = std::min(hostOutputChannels, maxOutputChannels);
-
-    for (std::size_t ch = 0; ch < outputChannels; ++ch)
-    {
-      mOutputChannelPointers[ch] = ioRenderInfo->mAudioOutputs[ch];
-    }
-    // Fill remaining declared channels with discard buffer
-    for (std::size_t ch = outputChannels; ch < maxOutputChannels; ++ch)
-    {
-      mOutputChannelPointers[ch] = mDiscardBuffer.data();
-    }
-
-    // Create choc buffer views
-    auto inputView = choc::buffer::createChannelArrayView(
-      const_cast<const float* const*>(mInputChannelPointers.data()),
-      static_cast<choc::buffer::ChannelCount>(maxInputChannels),
-      static_cast<choc::buffer::FrameCount>(numSamples));
-
-    auto outputView = choc::buffer::createChannelArrayView(
-      mOutputChannelPointers.data(),
-      static_cast<choc::buffer::ChannelCount>(maxOutputChannels),
-      static_cast<choc::buffer::FrameCount>(numSamples));
 
     // Process MIDI events from input node
     if constexpr (processesMidi<PluginType>())
@@ -328,14 +297,89 @@ public:
       }
     }
 
-    // Process audio
-    if constexpr (hasMidiProcess<PluginType>())
+    if constexpr (std::is_same_v<Sample, float>)
     {
-      mPlugin.process(inputView, outputView, MidiEventsView{mMidiEvents});
+      // Float plugin — zero-copy path using AAX host buffers
+      for (std::size_t ch = 0; ch < inputChannels; ++ch)
+        mInputChannelPointers[ch] = ioRenderInfo->mAudioInputs[ch];
+      for (std::size_t ch = inputChannels; ch < maxInputChannels; ++ch)
+        mInputChannelPointers[ch] = mSilenceBuffer.data();
+
+      for (std::size_t ch = 0; ch < outputChannels; ++ch)
+        mOutputChannelPointers[ch] = ioRenderInfo->mAudioOutputs[ch];
+      for (std::size_t ch = outputChannels; ch < maxOutputChannels; ++ch)
+        mOutputChannelPointers[ch] = mDiscardBuffer.data();
+
+      auto inputView = choc::buffer::createChannelArrayView(
+        const_cast<const float* const*>(mInputChannelPointers.data()),
+        static_cast<choc::buffer::ChannelCount>(maxInputChannels),
+        static_cast<choc::buffer::FrameCount>(numSamples));
+
+      auto outputView = choc::buffer::createChannelArrayView(
+        mOutputChannelPointers.data(),
+        static_cast<choc::buffer::ChannelCount>(maxOutputChannels),
+        static_cast<choc::buffer::FrameCount>(numSamples));
+
+      if constexpr (hasMidiProcess<PluginType>())
+        mPlugin.process(inputView, outputView, MidiEventsView{mMidiEvents});
+      else
+        mPlugin.process(inputView, outputView);
     }
     else
     {
-      mPlugin.process(inputView, outputView);
+      // Double plugin — convert float→double, process, convert double→float
+      const auto frames = static_cast<std::size_t>(numSamples);
+
+      mConvInputBuffer.resize(maxInputChannels * frames);
+      mConvOutputBuffer.resize(maxOutputChannels * frames);
+      mConvInputPointers.resize(maxInputChannels);
+      mConvOutputPointers.resize(maxOutputChannels);
+
+      for (std::size_t ch = 0; ch < inputChannels; ++ch)
+      {
+        auto* dst = mConvInputBuffer.data() + ch * frames;
+        mConvInputPointers[ch] = dst;
+        const auto* src = ioRenderInfo->mAudioInputs[ch];
+        for (std::size_t i = 0; i < frames; ++i)
+          dst[i] = static_cast<Sample>(src[i]);
+      }
+      for (std::size_t ch = inputChannels; ch < maxInputChannels; ++ch)
+      {
+        auto* dst = mConvInputBuffer.data() + ch * frames;
+        mConvInputPointers[ch] = dst;
+        std::fill_n(dst, frames, Sample{0});
+      }
+
+      for (std::size_t ch = 0; ch < maxOutputChannels; ++ch)
+      {
+        auto* dst = mConvOutputBuffer.data() + ch * frames;
+        mConvOutputPointers[ch] = dst;
+        std::fill_n(dst, frames, Sample{0});
+      }
+
+      auto inputView = choc::buffer::createChannelArrayView(
+        const_cast<const Sample* const*>(mConvInputPointers.data()),
+        static_cast<choc::buffer::ChannelCount>(maxInputChannels),
+        static_cast<choc::buffer::FrameCount>(numSamples));
+
+      auto outputView = choc::buffer::createChannelArrayView(
+        mConvOutputPointers.data(),
+        static_cast<choc::buffer::ChannelCount>(maxOutputChannels),
+        static_cast<choc::buffer::FrameCount>(numSamples));
+
+      if constexpr (hasMidiProcess<PluginType>())
+        mPlugin.process(inputView, outputView, MidiEventsView{mMidiEvents});
+      else
+        mPlugin.process(inputView, outputView);
+
+      // Convert double output back to float
+      for (std::size_t ch = 0; ch < outputChannels; ++ch)
+      {
+        const auto* src = mConvOutputBuffer.data() + ch * frames;
+        auto* out = ioRenderInfo->mAudioOutputs[ch];
+        for (std::size_t i = 0; i < frames; ++i)
+          out[i] = static_cast<float>(src[i]);
+      }
     }
   }
 
@@ -459,6 +503,12 @@ private:
   // Scratch buffers for missing channels
   std::vector<float> mSilenceBuffer;
   std::vector<float> mDiscardBuffer;
+
+  // Conversion buffers for double plugins (AAX SDK is float-only)
+  std::vector<Sample> mConvInputBuffer;
+  std::vector<Sample> mConvOutputBuffer;
+  std::vector<const Sample*> mConvInputPointers;
+  std::vector<Sample*> mConvOutputPointers;
 };
 
 }  // namespace mplug::aax

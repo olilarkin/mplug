@@ -11,7 +11,7 @@
 // ============================================================================
 
 /// A subtractive synthesis voice with oscillator, filter, and ADSR envelope
-class SubtractiveVoice : public mplug::synth::VoiceBase
+class SubtractiveVoice : public mplug::synth::VoiceBase<>
 {
 public:
   void trigger(float velocity, bool isRetrigger) override
@@ -79,7 +79,7 @@ public:
 
   void setSampleRate(double sampleRate) override
   {
-    VoiceBase::setSampleRate(sampleRate);
+    VoiceBase<>::setSampleRate(sampleRate);
     mEnvelope.setSampleRate(sampleRate);
     mOscillator.setSampleRate(sampleRate);
     mFilter.setSampleRate(sampleRate);

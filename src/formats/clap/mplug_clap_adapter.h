@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <type_traits>
 #include <vector>
 
 namespace mplug::clap
@@ -19,6 +20,8 @@ template<Plugin PluginType>
 class ClapAdapter : public ::clap::helpers::Plugin<::clap::helpers::MisbehaviourHandler::Terminate,
                                                    ::clap::helpers::CheckingLevel::Minimal>
 {
+  using Sample = SampleTypeOf<PluginType>;
+
 public:
   using Base = ::clap::helpers::Plugin<::clap::helpers::MisbehaviourHandler::Terminate,
                                        ::clap::helpers::CheckingLevel::Minimal>;
@@ -54,8 +57,8 @@ protected:
     mMaxFrameCount = maxFrameCount;
 
     // Allocate scratch buffers for silence/discard
-    mSilenceBuffer.resize(maxFrameCount, 0.0f);
-    mDiscardBuffer.resize(maxFrameCount, 0.0f);
+    mSilenceBuffer.resize(maxFrameCount, Sample{0});
+    mDiscardBuffer.resize(maxFrameCount, Sample{0});
 
     mPlugin.prepare(sampleRate, static_cast<int>(maxFrameCount));
     return true;
@@ -119,10 +122,12 @@ protected:
       for (std::size_t ch = 0; ch < channelsToProvide; ++ch)
       {
         if (busIdx < processContext->audio_inputs_count &&
-            ch < processContext->audio_inputs[busIdx].channel_count &&
-            processContext->audio_inputs[busIdx].data32)
+            ch < processContext->audio_inputs[busIdx].channel_count)
         {
-          mInputChannelPointers[inputChannelIndex] = processContext->audio_inputs[busIdx].data32[ch];
+          if constexpr (std::is_same_v<Sample, double>)
+            mInputChannelPointers[inputChannelIndex] = processContext->audio_inputs[busIdx].data64[ch];
+          else
+            mInputChannelPointers[inputChannelIndex] = processContext->audio_inputs[busIdx].data32[ch];
         }
         else
         {
@@ -153,10 +158,12 @@ protected:
       for (std::size_t ch = 0; ch < channelsToProvide; ++ch)
       {
         if (busIdx < processContext->audio_outputs_count &&
-            ch < processContext->audio_outputs[busIdx].channel_count &&
-            processContext->audio_outputs[busIdx].data32)
+            ch < processContext->audio_outputs[busIdx].channel_count)
         {
-          mOutputChannelPointers[outputChannelIndex] = processContext->audio_outputs[busIdx].data32[ch];
+          if constexpr (std::is_same_v<Sample, double>)
+            mOutputChannelPointers[outputChannelIndex] = processContext->audio_outputs[busIdx].data64[ch];
+          else
+            mOutputChannelPointers[outputChannelIndex] = processContext->audio_outputs[busIdx].data32[ch];
         }
         else
         {
@@ -171,7 +178,7 @@ protected:
 
     // Create choc buffer views with actual channel counts
     auto inputView = choc::buffer::createChannelArrayView(
-      const_cast<const float* const*>(mInputChannelPointers.data()),
+      const_cast<const Sample* const*>(mInputChannelPointers.data()),
       static_cast<choc::buffer::ChannelCount>(actualInputChannels),
       static_cast<choc::buffer::FrameCount>(frameCount));
 
@@ -901,8 +908,8 @@ private:
   PluginType mPlugin;
   double mSampleRate = 44100.0;
   uint32_t mMaxFrameCount = 1024;
-  std::vector<const float*> mInputChannelPointers;
-  std::vector<float*> mOutputChannelPointers;
+  std::vector<const Sample*> mInputChannelPointers;
+  std::vector<Sample*> mOutputChannelPointers;
 
   // MIDI events for current block
   std::vector<MidiEvent> mMidiEvents;
@@ -912,8 +919,8 @@ private:
   std::vector<int> mActiveOutputChannels;
 
   // Scratch buffers for missing channels
-  std::vector<float> mSilenceBuffer;
-  std::vector<float> mDiscardBuffer;
+  std::vector<Sample> mSilenceBuffer;
+  std::vector<Sample> mDiscardBuffer;
 
   // Editor state
   void* mEditorView = nullptr;

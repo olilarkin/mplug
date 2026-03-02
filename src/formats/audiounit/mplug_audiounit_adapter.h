@@ -20,6 +20,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <type_traits>
 #include <vector>
 
 #include "mplug_audiounit_editor.h"
@@ -37,6 +38,8 @@ struct PropertyListener
 template<Plugin PluginType>
 class AudioUnitAdapter : public MPlugAUEditorHost
 {
+  using Sample = SampleTypeOf<PluginType>;
+
 public:
   explicit AudioUnitAdapter(AudioComponentInstance instance,
                             OSType componentType = 'aufx',
@@ -58,7 +61,6 @@ public:
     const auto outputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
     const auto totalChannels = inputChannels + outputChannels;
     mInputBuffer.resize(totalChannels * mMaxFramesPerSlice);
-    mInputChannelPointers.resize(inputChannels);
   }
 
   ~AudioUnitAdapter() override
@@ -1145,17 +1147,17 @@ public:
       }
     }
 
-    // Set up input channel pointers
+    // Set up float pointers from host buffers
+    std::vector<float*> hostInputPointers(actualInputChannels);
     for (std::size_t ch = 0; ch < actualInputChannels && inputBufList; ++ch)
     {
-      mInputChannelPointers[ch] = static_cast<float*>(inputBufList->mBuffers[ch].mData);
+      hostInputPointers[ch] = static_cast<float*>(inputBufList->mBuffers[ch].mData);
     }
 
-    // Set up output channel pointers
-    std::vector<float*> outputChannelPointers(usableOutputChannels);
+    std::vector<float*> hostOutputPointers(usableOutputChannels);
     for (std::size_t ch = 0; ch < usableOutputChannels; ++ch)
     {
-      outputChannelPointers[ch] = static_cast<float*>(bufferList->mBuffers[ch].mData);
+      hostOutputPointers[ch] = static_cast<float*>(bufferList->mBuffers[ch].mData);
     }
 
     // Call pre-render notify callbacks
@@ -1171,19 +1173,73 @@ public:
     // Process audio
     if (!mBypassed)
     {
-      auto inputView = choc::buffer::createChannelArrayView(
-        const_cast<const float* const*>(mInputChannelPointers.data()),
-        static_cast<choc::buffer::ChannelCount>(actualInputChannels),
-        static_cast<choc::buffer::FrameCount>(frameCount)
-      );
+      if constexpr (std::is_same_v<Sample, float>)
+      {
+        // Float plugin — zero-copy path
+        auto inputView = choc::buffer::createChannelArrayView(
+          const_cast<const float* const*>(hostInputPointers.data()),
+          static_cast<choc::buffer::ChannelCount>(actualInputChannels),
+          static_cast<choc::buffer::FrameCount>(frameCount)
+        );
 
-      auto outputView = choc::buffer::createChannelArrayView(
-        outputChannelPointers.data(),
-        static_cast<choc::buffer::ChannelCount>(usableOutputChannels),
-        static_cast<choc::buffer::FrameCount>(frameCount)
-      );
+        auto outputView = choc::buffer::createChannelArrayView(
+          hostOutputPointers.data(),
+          static_cast<choc::buffer::ChannelCount>(usableOutputChannels),
+          static_cast<choc::buffer::FrameCount>(frameCount)
+        );
 
-      mPlugin.process(inputView, outputView);
+        mPlugin.process(inputView, outputView);
+      }
+      else
+      {
+        // Double plugin — convert float→double, process, convert double→float
+        const auto frames = static_cast<std::size_t>(frameCount);
+
+        // Ensure conversion buffers are large enough
+        mConvInputBuffer.resize(actualInputChannels * frames);
+        mConvOutputBuffer.resize(usableOutputChannels * frames);
+        mConvInputPointers.resize(actualInputChannels);
+        mConvOutputPointers.resize(usableOutputChannels);
+
+        // Convert float input to double
+        for (std::size_t ch = 0; ch < actualInputChannels; ++ch)
+        {
+          auto* dst = mConvInputBuffer.data() + ch * frames;
+          mConvInputPointers[ch] = dst;
+          for (std::size_t i = 0; i < frames; ++i)
+            dst[i] = static_cast<double>(hostInputPointers[ch][i]);
+        }
+
+        // Zero output conversion buffer
+        for (std::size_t ch = 0; ch < usableOutputChannels; ++ch)
+        {
+          auto* dst = mConvOutputBuffer.data() + ch * frames;
+          mConvOutputPointers[ch] = dst;
+          std::fill_n(dst, frames, 0.0);
+        }
+
+        auto inputView = choc::buffer::createChannelArrayView(
+          const_cast<const double* const*>(mConvInputPointers.data()),
+          static_cast<choc::buffer::ChannelCount>(actualInputChannels),
+          static_cast<choc::buffer::FrameCount>(frameCount)
+        );
+
+        auto outputView = choc::buffer::createChannelArrayView(
+          mConvOutputPointers.data(),
+          static_cast<choc::buffer::ChannelCount>(usableOutputChannels),
+          static_cast<choc::buffer::FrameCount>(frameCount)
+        );
+
+        mPlugin.process(inputView, outputView);
+
+        // Convert double output back to float
+        for (std::size_t ch = 0; ch < usableOutputChannels; ++ch)
+        {
+          const auto* src = mConvOutputBuffer.data() + ch * frames;
+          for (std::size_t i = 0; i < frames; ++i)
+            hostOutputPointers[ch][i] = static_cast<float>(src[i]);
+        }
+      }
     }
     else if (actualInputChannels > 0)
     {
@@ -1191,15 +1247,15 @@ public:
       const auto channelsToCopy = std::min(actualInputChannels, usableOutputChannels);
       for (std::size_t ch = 0; ch < channelsToCopy; ++ch)
       {
-        if (mInputChannelPointers[ch] != outputChannelPointers[ch])
+        if (hostInputPointers[ch] != hostOutputPointers[ch])
         {
-          std::memcpy(outputChannelPointers[ch], mInputChannelPointers[ch], frameCount * sizeof(float));
+          std::memcpy(hostOutputPointers[ch], hostInputPointers[ch], frameCount * sizeof(float));
         }
       }
       // Zero extra output channels
       for (std::size_t ch = channelsToCopy; ch < usableOutputChannels; ++ch)
       {
-        std::memset(outputChannelPointers[ch], 0, frameCount * sizeof(float));
+        std::memset(hostOutputPointers[ch], 0, frameCount * sizeof(float));
       }
     }
 
@@ -1363,7 +1419,12 @@ private:
   std::vector<RenderNotify> mRenderNotifyCallbacks;
 
   std::vector<float> mInputBuffer;
-  std::vector<float*> mInputChannelPointers;
+
+  // Conversion buffers for double plugins (AUv2 host provides float only)
+  std::vector<Sample> mConvInputBuffer;
+  std::vector<Sample> mConvOutputBuffer;
+  std::vector<const Sample*> mConvInputPointers;
+  std::vector<Sample*> mConvOutputPointers;
 
   // Editor view handle
   void* mEditorView = nullptr;

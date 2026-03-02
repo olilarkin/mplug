@@ -10,6 +10,7 @@ add_executable(mplug_tests
   mplug_examples_test.cpp
   mplug_arpeggiator_test.cpp
   mplug_state_test.cpp
+  mplug_sample_type_test.cpp
   mplug_mcp_server_test.cpp
 
   # Example plugin implementations for testing

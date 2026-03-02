@@ -7,6 +7,8 @@
 // - ControlRamp for sample-accurate parameter ramping
 // - VoiceBase optional base class for voices
 
+#include <mplug/mplug_types.h>
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -126,6 +128,8 @@ enum class VoiceState : uint8_t
 
 /// Optional base class for synthesizer voices
 /// Provides common state tracking - can also use Voice concept directly
+/// Template parameter Sample controls the audio output type (float or double)
+template<typename Sample = float>
 class VoiceBase
 {
 public:
@@ -135,7 +139,7 @@ public:
   virtual void trigger(float velocity, bool isRetrigger) = 0;
   virtual void release() = 0;
   virtual bool isActive() const = 0;
-  virtual void process(VoiceInputs& inputs, std::span<float> output, int numFrames) noexcept = 0;
+  virtual void process(VoiceInputs& inputs, std::span<Sample> output, int numFrames) noexcept = 0;
 
   // Optional overrides
   virtual void setSampleRate(double sampleRate) { mSampleRate = sampleRate; }
