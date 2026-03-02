@@ -5,6 +5,23 @@
 
 using Catch::Matchers::WithinRel;
 
+// Helper to send MIDI events through process()
+static void sendNoteOn(MPlugMidiArpeggiator& arp, uint8_t channel, uint8_t note, float velocity)
+{
+  mplug::MidiEvent event = mplug::MidiEvent::noteOn(channel, note, velocity);
+  mplug::AudioInputsView inputs;
+  mplug::AudioOutputsView outputs;
+  arp.process(inputs, outputs, mplug::MidiEventsView{&event, 1});
+}
+
+static void sendNoteOff(MPlugMidiArpeggiator& arp, uint8_t channel, uint8_t note)
+{
+  mplug::MidiEvent event = mplug::MidiEvent::noteOff(channel, note);
+  mplug::AudioInputsView inputs;
+  mplug::AudioOutputsView outputs;
+  arp.process(inputs, outputs, mplug::MidiEventsView{&event, 1});
+}
+
 // =============================================================================
 // MPlugMidiArpeggiator Concept Tests
 // =============================================================================
@@ -59,12 +76,10 @@ TEST_CASE("MPlugMidiArpeggiator note on adds held note", "[arp][notes]")
   MPlugMidiArpeggiator arp;
   arp.prepare(44100.0, 256);
 
-  // Hold a note
-  arp.handleNoteOn(0, 60, 0.8f);  // Middle C
+  // Hold a note via MIDI event
+  sendNoteOn(arp, 0, 60, 0.8f);  // Middle C
 
-  // Trigger a process cycle to get MIDI output
-  // (The arpeggiator should generate notes)
-  // We can't easily test internal state, but we can verify it doesn't crash
+  // Trigger another process cycle
   mplug::AudioInputsView inputs;
   mplug::AudioOutputsView outputs;
   arp.process(inputs, outputs);
@@ -77,17 +92,14 @@ TEST_CASE("MPlugMidiArpeggiator note off removes held note", "[arp][notes]")
   MPlugMidiArpeggiator arp;
   arp.prepare(44100.0, 256);
 
-  arp.handleNoteOn(0, 60, 0.8f);
-  arp.handleNoteOff(0, 60);
+  sendNoteOn(arp, 0, 60, 0.8f);
+  sendNoteOff(arp, 0, 60);
 
   // After removing the only note, no more arp output should happen
   mplug::AudioInputsView inputs;
   mplug::AudioOutputsView outputs;
   arp.process(inputs, outputs);
 
-  // Generated MIDI should include a note-off for the last triggered note
-  // (or be empty if no note was triggered yet)
-  // We verify this doesn't crash
   REQUIRE(true);
 }
 
@@ -96,14 +108,16 @@ TEST_CASE("MPlugMidiArpeggiator handles multiple notes", "[arp][notes]")
   MPlugMidiArpeggiator arp;
   arp.prepare(44100.0, 256);
 
-  // Hold a chord (C major)
-  arp.handleNoteOn(0, 60, 0.8f);  // C
-  arp.handleNoteOn(0, 64, 0.8f);  // E
-  arp.handleNoteOn(0, 67, 0.8f);  // G
+  // Hold a chord (C major) - send all three as one batch
+  std::array<mplug::MidiEvent, 3> events = {
+    mplug::MidiEvent::noteOn(0, 60, 0.8f),  // C
+    mplug::MidiEvent::noteOn(0, 64, 0.8f),  // E
+    mplug::MidiEvent::noteOn(0, 67, 0.8f),  // G
+  };
 
   mplug::AudioInputsView inputs;
   mplug::AudioOutputsView outputs;
-  arp.process(inputs, outputs);
+  arp.process(inputs, outputs, mplug::MidiEventsView{events});
 
   REQUIRE(true);
 }
@@ -114,14 +128,13 @@ TEST_CASE("MPlugMidiArpeggiator ignores duplicate notes", "[arp][notes]")
   arp.prepare(44100.0, 256);
 
   // Add same note twice
-  arp.handleNoteOn(0, 60, 0.8f);
-  arp.handleNoteOn(0, 60, 0.9f);  // Duplicate
+  sendNoteOn(arp, 0, 60, 0.8f);
+  sendNoteOn(arp, 0, 60, 0.9f);  // Duplicate
 
   mplug::AudioInputsView inputs;
   mplug::AudioOutputsView outputs;
   arp.process(inputs, outputs);
 
-  // Should only have one note in the held notes array
   REQUIRE(true);
 }
 
@@ -131,7 +144,7 @@ TEST_CASE("MPlugMidiArpeggiator removing non-existent note is safe", "[arp][note
   arp.prepare(44100.0, 256);
 
   // Try to remove a note that was never added
-  arp.handleNoteOff(0, 60);
+  sendNoteOff(arp, 0, 60);
 
   mplug::AudioInputsView inputs;
   mplug::AudioOutputsView outputs;
@@ -150,8 +163,8 @@ TEST_CASE("MPlugMidiArpeggiator reset clears state", "[arp][reset]")
   arp.prepare(44100.0, 256);
 
   // Add some notes
-  arp.handleNoteOn(0, 60, 0.8f);
-  arp.handleNoteOn(0, 64, 0.8f);
+  sendNoteOn(arp, 0, 60, 0.8f);
+  sendNoteOn(arp, 0, 64, 0.8f);
 
   // Process a bit
   mplug::AudioInputsView inputs;
@@ -182,7 +195,7 @@ TEST_CASE("MPlugMidiArpeggiator generates note-off before note-on", "[arp][event
   arp.setParameterValue(0, 16.0);  // Fast rate for quicker triggering
 
   // Hold a note
-  arp.handleNoteOn(0, 60, 0.8f);
+  sendNoteOn(arp, 0, 60, 0.8f);
 
   // Process multiple times to trigger note events
   mplug::AudioInputsView inputs;
@@ -235,7 +248,7 @@ TEST_CASE("MPlugMidiArpeggiator clearGeneratedMidi works", "[arp][events]")
   arp.prepare(44100.0, 256);
   arp.setParameterValue(0, 16.0);
 
-  arp.handleNoteOn(0, 60, 0.8f);
+  sendNoteOn(arp, 0, 60, 0.8f);
 
   mplug::AudioInputsView inputs;
   mplug::AudioOutputsView outputs;
@@ -304,7 +317,7 @@ TEST_CASE("MPlugMidiArpeggiator handles maximum notes", "[arp][edge]")
   // Try to add more than the maximum allowed notes
   for (int i = 0; i < 32; ++i)
   {
-    arp.handleNoteOn(0, i + 36, 0.8f);
+    sendNoteOn(arp, 0, static_cast<uint8_t>(i + 36), 0.8f);
   }
 
   mplug::AudioInputsView inputs;
@@ -320,8 +333,8 @@ TEST_CASE("MPlugMidiArpeggiator handles notes at bounds", "[arp][edge]")
   arp.prepare(44100.0, 256);
 
   // MIDI notes at boundaries
-  arp.handleNoteOn(0, 0, 0.8f);    // Lowest MIDI note
-  arp.handleNoteOn(0, 127, 0.8f);  // Highest MIDI note
+  sendNoteOn(arp, 0, 0, 0.8f);    // Lowest MIDI note
+  sendNoteOn(arp, 0, 127, 0.8f);  // Highest MIDI note
 
   mplug::AudioInputsView inputs;
   mplug::AudioOutputsView outputs;
@@ -336,7 +349,7 @@ TEST_CASE("MPlugMidiArpeggiator handles zero velocity", "[arp][edge]")
   arp.prepare(44100.0, 256);
 
   // Zero velocity is often treated as note-off in MIDI
-  arp.handleNoteOn(0, 60, 0.0f);
+  sendNoteOn(arp, 0, 60, 0.0f);
 
   mplug::AudioInputsView inputs;
   mplug::AudioOutputsView outputs;
@@ -353,8 +366,8 @@ TEST_CASE("MPlugMidiArpeggiator handles rapid note on/off", "[arp][edge]")
   // Rapidly add and remove notes
   for (int i = 0; i < 100; ++i)
   {
-    arp.handleNoteOn(0, 60, 0.8f);
-    arp.handleNoteOff(0, 60);
+    sendNoteOn(arp, 0, 60, 0.8f);
+    sendNoteOff(arp, 0, 60);
   }
 
   mplug::AudioInputsView inputs;
@@ -385,7 +398,7 @@ TEST_CASE("MPlugMidiArpeggiator prepare clears state", "[arp][lifecycle]")
 
   // Add notes and process
   arp.prepare(44100.0, 256);
-  arp.handleNoteOn(0, 60, 0.8f);
+  sendNoteOn(arp, 0, 60, 0.8f);
 
   mplug::AudioInputsView inputs;
   mplug::AudioOutputsView outputs;
