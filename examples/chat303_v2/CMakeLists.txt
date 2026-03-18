@@ -47,7 +47,7 @@ if(NOT EMSCRIPTEN)
   )
 
   # Link Open303 to all plugin targets
-  foreach(target_suffix App Clap AUv2 VST3 Cli Python)
+  foreach(target_suffix App Clap AUv2 VST3 Cli Python Max)
     if(TARGET MPlugChat303V2${target_suffix})
       target_link_libraries(MPlugChat303V2${target_suffix} PRIVATE Open303)
     endif()

@@ -1,6 +1,6 @@
 # MPLUG
 
-Modern cross-platform audio plugin framework written in C++20. Build once, deploy to CLAP, VST3, AudioUnit v2/v3, standalone apps, CLI tools, and WebAssembly.
+Modern cross-platform audio plugin framework written in C++20. Build once, deploy to CLAP, VST3, AudioUnit v2/v3, Max/MSP externals, standalone apps, CLI tools, and WebAssembly.
 
 ## Features
 
@@ -19,6 +19,7 @@ Modern cross-platform audio plugin framework written in C++20. Build once, deplo
 | **VST3** | Industry-standard Steinberg format |
 | **AudioUnit v2** | Legacy macOS format |
 | **AudioUnit v3** | Modern Apple app extension (macOS/iOS/visionOS) |
+| **Max/MSP** | Signal externals via Cycling '74 `min-api` |
 | **Standalone App** | Native desktop application with audio/MIDI I/O |
 | **CLI** | Headless processing, REPL, and MCP server |
 | **WCLAP** | WebAssembly plugins for browsers |
@@ -27,10 +28,10 @@ Modern cross-platform audio plugin framework written in C++20. Build once, deplo
 
 | Platform | Audio API | Formats |
 |----------|-----------|---------|
-| macOS 15+ | CoreAudio | All |
+| macOS 15+ | CoreAudio | All except Windows-only formats |
 | iOS 18+ | CoreAudio | AUv3, App, CLI |
 | visionOS 2+ | CoreAudio | AUv3, App, CLI |
-| Windows | WASAPI | CLAP, VST3, App, CLI |
+| Windows | WASAPI | CLAP, VST3, Max/MSP, App, CLI |
 | Linux | ALSA | CLAP, VST3, App, CLI |
 | WebAssembly | Browser | WCLAP |
 
@@ -62,6 +63,26 @@ cmake --preset rtsan && cmake --build --preset rtsan  # Real-Time Sanitizer
 ```bash
 cmake -G Xcode -B build-xcode -DMPLUG_BUILD_AUV3=ON
 xcodebuild -project build-xcode/mplug.xcodeproj -scheme MPlugGainAUv3App -destination 'generic/platform=macOS' build
+```
+
+### Max/MSP Builds
+
+`min-api` is fetched only when `MPLUG_BUILD_MAX=ON`.
+
+```bash
+cmake -S . -B build/max -G Ninja -DCMAKE_BUILD_TYPE=Debug -DMPLUG_BUILD_MAX=ON
+cmake --build build/max --target MPlugGainMax
+```
+
+This emits both the external and a generated help patcher in `build/max/out/max`, e.g. `mplug.gain~.mxo` and `mplug.gain~.maxhelp`.
+
+If you already have a local `min-api` checkout:
+
+```bash
+cmake -S . -B build/max -G Ninja \
+  -DCMAKE_BUILD_TYPE=Debug \
+  -DMPLUG_BUILD_MAX=ON \
+  -DMPLUG_MIN_API_DIR=/path/to/min-api
 ```
 
 ## Writing a Plugin
@@ -204,6 +225,7 @@ Detailed documentation is available in the `docs/` directory:
 - [AudioUnit v3](docs/audiounit-v3.md) - AU v3 app extension
 - [Standalone App](docs/standalone-app.md) - Desktop application framework
 - [CLI](docs/cli.md) - Command-line and MCP server
+- [Max/MSP](docs/max-msp.md) - Max external target and `midievent` support
 - [WCLAP](docs/wclap.md) - WebAssembly plugins
 - [Windows Build](docs/windows-build.md) - Windows-specific notes
 

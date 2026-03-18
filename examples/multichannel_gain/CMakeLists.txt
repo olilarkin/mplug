@@ -7,6 +7,7 @@ if(NOT EMSCRIPTEN)
     PLUGIN_CLASS MPlugMultiChannelGain
     PLUGIN_HEADER src/multichannel_gain.h
     PLUGIN_ID "com.mplug.multichannel-gain"
+    MAX_ENABLED OFF
     AU_SUBTYPE "mcgn"
     CLAP_DESCRIPTION "Gain plugin with flexible channel configuration"
     CLAP_FEATURES "audio-effect" "utility"

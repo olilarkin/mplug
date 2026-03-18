@@ -7,6 +7,7 @@ include(MPlugAudioUnit)
 include(MPlugAUv3)
 include(MPlugClap)
 include(MPlugCli)
+include(MPlugMax)
 include(MPlugPython)
 include(MPlugVST3)
 
@@ -49,6 +50,8 @@ include(MPlugVST3)
 #   CLAP_FEATURES    - List of CLAP features (default: "audio-effect")
 #   VST3_CATEGORY    - VST3 category string (default: "Fx")
 #   APP_NAME         - Standalone app display name (default: derived from PLUGIN_CLASS)
+#   MAX_NAME         - Max/MSP object/external name (default: derived from PLUGIN_ID)
+#   MAX_ENABLED      - Whether to generate the Max/MSP target for this plugin (default: ON)
 #   PYTHON_MODULE    - Python module name (default: lowercase PLUGIN_CLASS)
 #   SOURCES          - List of source files (required)
 #   EDITOR_SOURCES   - Additional sources for GUI formats (AU, CLAP, VST3, App - not CLI/Python)
@@ -56,8 +59,8 @@ include(MPlugVST3)
 #
 function(mplug_add_plugin name_prefix)
   cmake_parse_arguments(PLUG
-    ""
-    "PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;VERSION;VENDOR;AU_SUBTYPE;AUV3_SUBTYPE;AU_TYPE;AU_FACTORY;AU_MANUFACTURER;CLAP_DESCRIPTION;VST3_CATEGORY;AAX_CATEGORY;AAX_MANUFACTURER_ID;AAX_PRODUCT_ID;AAX_TYPE_ID;APP_NAME;PYTHON_MODULE"
+    "MAX_ENABLED"
+    "PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;VERSION;VENDOR;AU_SUBTYPE;AUV3_SUBTYPE;AU_TYPE;AU_FACTORY;AU_MANUFACTURER;CLAP_DESCRIPTION;VST3_CATEGORY;AAX_CATEGORY;AAX_MANUFACTURER_ID;AAX_PRODUCT_ID;AAX_TYPE_ID;APP_NAME;MAX_NAME;PYTHON_MODULE"
     "SOURCES;CLAP_FEATURES;EDITOR_SOURCES;LINK_LIBRARIES"
     ${ARGN}
   )
@@ -141,6 +144,10 @@ function(mplug_add_plugin name_prefix)
   if(NOT PLUG_PYTHON_MODULE)
     # Default Python module name to lowercase plugin class
     string(TOLOWER "${PLUG_PLUGIN_CLASS}" PLUG_PYTHON_MODULE)
+  endif()
+
+  if(NOT DEFINED PLUG_MAX_ENABLED)
+    set(PLUG_MAX_ENABLED TRUE)
   endif()
 
   # Combine sources with editor sources for GUI formats
@@ -268,9 +275,24 @@ function(mplug_add_plugin name_prefix)
     target_link_libraries(${name_prefix}Python PRIVATE ${PLUG_LINK_LIBRARIES})
   endif()
 
+  # Max/MSP external
+  if(MPLUG_BUILD_MAX AND PLUG_MAX_ENABLED)
+    mplug_add_max(${name_prefix}Max
+      PLUGIN_CLASS ${PLUG_PLUGIN_CLASS}
+      PLUGIN_HEADER ${PLUG_PLUGIN_HEADER}
+      PLUGIN_ID "${PLUG_PLUGIN_ID}"
+      OBJECT_NAME "${PLUG_MAX_NAME}"
+      VERSION "${PLUG_VERSION}"
+      SOURCES ${PLUG_SOURCES}
+    )
+    if(TARGET ${name_prefix}Max AND PLUG_LINK_LIBRARIES)
+      target_link_libraries(${name_prefix}Max PRIVATE ${PLUG_LINK_LIBRARIES})
+    endif()
+  endif()
+
   # Standalone RTSan instrumentation
   if(MPLUG_ENABLE_RTSAN_STANDALONE)
-    foreach(suffix AUv2 Clap VST3 AAX App Cli)
+    foreach(suffix AUv2 Clap VST3 AAX App Cli Max)
       if(TARGET ${name_prefix}${suffix})
         mplug_enable_rtsan_standalone(${name_prefix}${suffix})
       endif()

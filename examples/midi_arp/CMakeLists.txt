@@ -7,6 +7,7 @@ if(NOT EMSCRIPTEN)
     PLUGIN_CLASS MPlugMidiArpeggiator
     PLUGIN_HEADER src/midi_arpeggiator.h
     PLUGIN_ID "com.mplug.midi-arpeggiator"
+    MAX_ENABLED OFF
     AU_SUBTYPE "marp"
     AU_TYPE "aumi"
     CLAP_DESCRIPTION "MIDI arpeggiator note effect"

@@ -12,6 +12,7 @@ add_executable(mplug_tests
   mplug_state_test.cpp
   mplug_sample_type_test.cpp
   mplug_mcp_server_test.cpp
+  mplug_max_support_test.cpp
 
   # Example plugin implementations for testing
   ${CMAKE_SOURCE_DIR}/examples/gain/src/mplug_gain.cpp
@@ -35,7 +36,9 @@ target_include_directories(mplug_tests
     ${CMAKE_SOURCE_DIR}/examples/mono_stereo/src
     ${CMAKE_SOURCE_DIR}/examples/sidechain/src
     ${CMAKE_SOURCE_DIR}/examples/midi_arp/src
+    ${CMAKE_SOURCE_DIR}/examples/multichannel_gain/src
     ${CMAKE_SOURCE_DIR}/src/formats/cli
+    ${CMAKE_SOURCE_DIR}/src/formats/max
 )
 
 catch_discover_tests(mplug_tests)

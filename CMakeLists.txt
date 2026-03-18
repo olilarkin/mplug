@@ -49,6 +49,7 @@ option(MPLUG_BUILD_WCLAP "Build WCLAP (WebAssembly) plugins" OFF)
 option(MPLUG_BUILD_WCLAP_HOST "Build WCLAP host example (requires Wasmtime)" OFF)
 option(MPLUG_BUILD_MCP_APP "Build MCP App bundles (requires WCLAP)" OFF)
 option(MPLUG_BUILD_AUV3 "Build AudioUnit v3 app extensions (requires Xcode generator)" OFF)
+option(MPLUG_BUILD_MAX "Build Max/MSP externals (requires min-api)" OFF)
 option(MPLUG_ENABLE_FAUST "Enable Faust DSP support (requires libfaust for development mode)" OFF)
 option(MPLUG_ENABLE_RTSAN_STANDALONE "Enable standalone RTSan library for real-time safety validation" OFF)
 
@@ -58,6 +59,14 @@ if(MPLUG_BUILD_WCLAP)
     message(FATAL_ERROR "MPLUG_BUILD_WCLAP requires Emscripten. Use: emcmake cmake -DMPLUG_BUILD_WCLAP=ON ...")
   endif()
   include(MPlugWClap)
+endif()
+
+# Max/MSP externals
+if(MPLUG_BUILD_MAX)
+  if(NOT APPLE AND NOT WIN32)
+    message(FATAL_ERROR "MPLUG_BUILD_MAX is only supported on macOS and Windows")
+  endif()
+  include(MPlugMax)
 endif()
 
 # MCP App requires WCLAP

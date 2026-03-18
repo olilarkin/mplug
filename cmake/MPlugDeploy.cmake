@@ -22,6 +22,7 @@ set(MPLUG_VST3_DEPLOY_PATH "" CACHE PATH "Override default VST3 deployment path"
 set(MPLUG_CLAP_DEPLOY_PATH "" CACHE PATH "Override default CLAP deployment path")
 set(MPLUG_AU_DEPLOY_PATH "" CACHE PATH "Override default AudioUnit deployment path")
 set(MPLUG_AAX_DEPLOY_PATH "" CACHE PATH "Override default AAX deployment path")
+set(MPLUG_MAX_DEPLOY_PATH "" CACHE PATH "Override Max/MSP deployment path")
 
 #------------------------------------------------------------------------------
 # Get default deployment path for a format on the current platform
@@ -36,6 +37,8 @@ function(mplug_get_default_deploy_path format out_var)
       set(path "$ENV{HOME}/Library/Audio/Plug-Ins/Components")
     elseif(format STREQUAL "AAX")
       set(path "/Library/Application Support/Avid/Audio/Plug-Ins")
+    elseif(format STREQUAL "MAX")
+      set(path "")
     else()
       message(FATAL_ERROR "Unknown plugin format: ${format}")
     endif()
@@ -51,6 +54,8 @@ function(mplug_get_default_deploy_path format out_var)
       set(path "")
     elseif(format STREQUAL "AAX")
       set(path "C:/Program Files/Common Files/Avid/Audio/Plug-Ins")
+    elseif(format STREQUAL "MAX")
+      set(path "")
     else()
       message(FATAL_ERROR "Unknown plugin format: ${format}")
     endif()
@@ -65,6 +70,8 @@ function(mplug_get_default_deploy_path format out_var)
       set(path "")
     elseif(format STREQUAL "AAX")
       # AAX not supported on Linux
+      set(path "")
+    elseif(format STREQUAL "MAX")
       set(path "")
     else()
       message(FATAL_ERROR "Unknown plugin format: ${format}")
@@ -90,6 +97,9 @@ function(mplug_get_deploy_path format out_var)
     return()
   elseif(format STREQUAL "AAX" AND MPLUG_AAX_DEPLOY_PATH)
     set(${out_var} "${MPLUG_AAX_DEPLOY_PATH}" PARENT_SCOPE)
+    return()
+  elseif(format STREQUAL "MAX" AND MPLUG_MAX_DEPLOY_PATH)
+    set(${out_var} "${MPLUG_MAX_DEPLOY_PATH}" PARENT_SCOPE)
     return()
   endif()
 
@@ -156,17 +166,19 @@ endfunction()
 #     FORMAT VST3
 #     BUNDLE_PATH "${CMAKE_BINARY_DIR}/out/MyPlugin.vst3"
 #     PLUGIN_NAME "MyPlugin.vst3"
+#     IS_BUNDLE TRUE
 #   )
 #
 # Arguments:
-#   FORMAT      - Plugin format: VST3, CLAP, or AU
+#   FORMAT      - Plugin format: VST3, CLAP, AU, AAX, or MAX
 #   BUNDLE_PATH - Full path to the built plugin bundle/file
 #   PLUGIN_NAME - Name of the plugin file/bundle (e.g., "MyPlugin.vst3")
+#   IS_BUNDLE   - Optional override for whether the source path is a bundle directory
 #------------------------------------------------------------------------------
 function(mplug_deploy_plugin target)
   cmake_parse_arguments(DEPLOY
     ""
-    "FORMAT;BUNDLE_PATH;PLUGIN_NAME"
+    "FORMAT;BUNDLE_PATH;PLUGIN_NAME;IS_BUNDLE"
     ""
     ${ARGN}
   )
@@ -196,11 +208,11 @@ function(mplug_deploy_plugin target)
     return()
   endif()
 
-  # Determine if this is a bundle (directory) or single file
-  # On macOS, all formats are bundles
-  # On Windows, VST3 and AAX are bundles, CLAP is a single file
-  # On Linux, VST3 is a bundle, CLAP is a single file (AAX not supported)
-  if(APPLE)
+  # Determine if this is a bundle (directory) or single file.
+  # Callers can override the default when deploying sidecar files such as Max help patchers.
+  if(NOT "${DEPLOY_IS_BUNDLE}" STREQUAL "")
+    set(is_bundle "${DEPLOY_IS_BUNDLE}")
+  elseif(APPLE)
     set(is_bundle TRUE)
   elseif(DEPLOY_FORMAT STREQUAL "VST3" OR DEPLOY_FORMAT STREQUAL "AAX")
     set(is_bundle TRUE)
@@ -246,6 +258,10 @@ function(mplug_print_deploy_config)
     if(MPLUG_AAX_SDK_DIR)
       mplug_get_deploy_path(AAX aax_path)
       message(STATUS "  AAX deploy path:      ${aax_path}")
+    endif()
+    if(MPLUG_MAX_DEPLOY_PATH)
+      mplug_get_deploy_path(MAX max_path)
+      message(STATUS "  Max deploy path:      ${max_path}")
     endif()
   endif()
   message(STATUS "")
