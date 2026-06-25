@@ -1,6 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <mplug/mplug_state.h>
 
+#include "mplug_gain.h"
+
 #include <cstring>
 #include <string>
 
@@ -219,4 +221,30 @@ TEST_CASE("Raw override rejects wrong size", "[state]")
   TestRawPlugin plugin;
   uint8_t tooSmall[] = {0x01, 0x02};
   REQUIRE_FALSE(mplug::deserializeState(plugin, tooSmall, sizeof(tooSmall)));
+}
+
+TEST_CASE("MPlugGain state round-trip", "[state]")
+{
+  MPlugGain source;
+  source.setParameterValue(0, -12.5);
+
+  auto blob = mplug::serializeState(source);
+  REQUIRE(!blob.empty());
+
+  MPlugGain target;
+  REQUIRE(target.getParameterValue(0) == 0.0); // default
+  REQUIRE(mplug::deserializeState(target, blob.data(), blob.size()));
+  REQUIRE(target.getParameterValue(0) == -12.5);
+}
+
+TEST_CASE("MPlugGain state preserves default value", "[state]")
+{
+  MPlugGain source; // default gain = 0 dB
+
+  auto blob = mplug::serializeState(source);
+
+  MPlugGain target;
+  target.setParameterValue(0, 6.0); // change it first
+  REQUIRE(mplug::deserializeState(target, blob.data(), blob.size()));
+  REQUIRE(target.getParameterValue(0) == 0.0); // restored to default
 }
