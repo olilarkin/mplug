@@ -11,6 +11,7 @@
 #   MPLUG_VST3_DEPLOY_PATH   - Override VST3 deployment path
 #   MPLUG_CLAP_DEPLOY_PATH   - Override CLAP deployment path
 #   MPLUG_AU_DEPLOY_PATH     - Override AudioUnit deployment path
+#   MPLUG_VST2_DEPLOY_PATH   - Override VST2 deployment path
 
 # Global deployment options
 option(MPLUG_DEPLOY_PLUGINS "Deploy built plugins to system directories" OFF)
@@ -21,6 +22,7 @@ set_property(CACHE MPLUG_DEPLOY_METHOD PROPERTY STRINGS "SYMLINK" "COPY")
 set(MPLUG_VST3_DEPLOY_PATH "" CACHE PATH "Override default VST3 deployment path")
 set(MPLUG_CLAP_DEPLOY_PATH "" CACHE PATH "Override default CLAP deployment path")
 set(MPLUG_AU_DEPLOY_PATH "" CACHE PATH "Override default AudioUnit deployment path")
+set(MPLUG_VST2_DEPLOY_PATH "" CACHE PATH "Override default VST2 deployment path")
 set(MPLUG_AAX_DEPLOY_PATH "" CACHE PATH "Override default AAX deployment path")
 set(MPLUG_MAX_DEPLOY_PATH "" CACHE PATH "Override Max/MSP deployment path")
 
@@ -29,7 +31,9 @@ set(MPLUG_MAX_DEPLOY_PATH "" CACHE PATH "Override Max/MSP deployment path")
 #------------------------------------------------------------------------------
 function(mplug_get_default_deploy_path format out_var)
   if(APPLE)
-    if(format STREQUAL "VST3")
+    if(format STREQUAL "VST2")
+      set(path "$ENV{HOME}/Library/Audio/Plug-Ins/VST")
+    elseif(format STREQUAL "VST3")
       set(path "$ENV{HOME}/Library/Audio/Plug-Ins/VST3")
     elseif(format STREQUAL "CLAP")
       set(path "$ENV{HOME}/Library/Audio/Plug-Ins/CLAP")
@@ -45,7 +49,9 @@ function(mplug_get_default_deploy_path format out_var)
   elseif(WIN32)
     # Use user-level installation (LOCALAPPDATA) by default
     # System-level would be: $ENV{CommonProgramW6432}/VST3
-    if(format STREQUAL "VST3")
+    if(format STREQUAL "VST2")
+      set(path "C:/Program Files/VSTPlugins")
+    elseif(format STREQUAL "VST3")
       set(path "$ENV{LOCALAPPDATA}/Programs/Common/VST3")
     elseif(format STREQUAL "CLAP")
       set(path "$ENV{LOCALAPPDATA}/Programs/Common/CLAP")
@@ -61,7 +67,9 @@ function(mplug_get_default_deploy_path format out_var)
     endif()
   elseif(UNIX)
     # Linux
-    if(format STREQUAL "VST3")
+    if(format STREQUAL "VST2")
+      set(path "$ENV{HOME}/.vst")
+    elseif(format STREQUAL "VST3")
       set(path "$ENV{HOME}/.vst3")
     elseif(format STREQUAL "CLAP")
       set(path "$ENV{HOME}/.clap")
@@ -86,7 +94,10 @@ endfunction()
 #------------------------------------------------------------------------------
 function(mplug_get_deploy_path format out_var)
   # Check for user override first
-  if(format STREQUAL "VST3" AND MPLUG_VST3_DEPLOY_PATH)
+  if(format STREQUAL "VST2" AND MPLUG_VST2_DEPLOY_PATH)
+    set(${out_var} "${MPLUG_VST2_DEPLOY_PATH}" PARENT_SCOPE)
+    return()
+  elseif(format STREQUAL "VST3" AND MPLUG_VST3_DEPLOY_PATH)
     set(${out_var} "${MPLUG_VST3_DEPLOY_PATH}" PARENT_SCOPE)
     return()
   elseif(format STREQUAL "CLAP" AND MPLUG_CLAP_DEPLOY_PATH)
@@ -251,6 +262,10 @@ function(mplug_print_deploy_config)
     mplug_get_deploy_path(CLAP clap_path)
     message(STATUS "  VST3 deploy path:     ${vst3_path}")
     message(STATUS "  CLAP deploy path:     ${clap_path}")
+    if(MPLUG_VST2_SDK_DIR)
+      mplug_get_deploy_path(VST2 vst2_path)
+      message(STATUS "  VST2 deploy path:     ${vst2_path}")
+    endif()
     if(APPLE)
       mplug_get_deploy_path(AU au_path)
       message(STATUS "  AU deploy path:       ${au_path}")

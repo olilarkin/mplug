@@ -9,6 +9,7 @@ include(MPlugClap)
 include(MPlugCli)
 include(MPlugMax)
 include(MPlugPython)
+include(MPlugVST2)
 include(MPlugVST3)
 
 # mplug_add_plugin - Creates all plugin formats from unified parameters
@@ -60,7 +61,7 @@ include(MPlugVST3)
 function(mplug_add_plugin name_prefix)
   cmake_parse_arguments(PLUG
     "MAX_ENABLED"
-    "PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;VERSION;VENDOR;AU_SUBTYPE;AUV3_SUBTYPE;AU_TYPE;AU_FACTORY;AU_MANUFACTURER;CLAP_DESCRIPTION;VST3_CATEGORY;AAX_CATEGORY;AAX_MANUFACTURER_ID;AAX_PRODUCT_ID;AAX_TYPE_ID;APP_NAME;MAX_NAME;PYTHON_MODULE"
+    "PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;VERSION;VENDOR;AU_SUBTYPE;AUV3_SUBTYPE;AU_TYPE;AU_FACTORY;AU_MANUFACTURER;CLAP_DESCRIPTION;VST3_CATEGORY;VST2_ID;AAX_CATEGORY;AAX_MANUFACTURER_ID;AAX_PRODUCT_ID;AAX_TYPE_ID;APP_NAME;MAX_NAME;PYTHON_MODULE"
     "SOURCES;CLAP_FEATURES;EDITOR_SOURCES;LINK_LIBRARIES"
     ${ARGN}
   )
@@ -133,6 +134,10 @@ function(mplug_add_plugin name_prefix)
 
   if(NOT PLUG_AAX_TYPE_ID)
     set(PLUG_AAX_TYPE_ID "none")
+  endif()
+
+  if(NOT PLUG_VST2_ID)
+    set(PLUG_VST2_ID "${PLUG_AU_SUBTYPE}")
   endif()
 
   if(NOT PLUG_APP_NAME)
@@ -224,6 +229,20 @@ function(mplug_add_plugin name_prefix)
     target_link_libraries(${name_prefix}VST3 PRIVATE ${PLUG_LINK_LIBRARIES})
   endif()
 
+  # VST2 (if SDK is available)
+  mplug_add_vst2(${name_prefix}VST2
+    PLUGIN_CLASS ${PLUG_PLUGIN_CLASS}
+    PLUGIN_HEADER ${PLUG_PLUGIN_HEADER}
+    PLUGIN_ID "${PLUG_PLUGIN_ID}"
+    VENDOR "${PLUG_VENDOR}"
+    VERSION "${PLUG_VERSION}"
+    UNIQUE_ID "${PLUG_VST2_ID}"
+    SOURCES ${GUI_SOURCES}
+  )
+  if(TARGET ${name_prefix}VST2 AND PLUG_LINK_LIBRARIES)
+    target_link_libraries(${name_prefix}VST2 PRIVATE ${PLUG_LINK_LIBRARIES})
+  endif()
+
   # AAX (if SDK is available)
   mplug_add_aax(${name_prefix}AAX
     PLUGIN_CLASS ${PLUG_PLUGIN_CLASS}
@@ -292,7 +311,7 @@ function(mplug_add_plugin name_prefix)
 
   # Standalone RTSan instrumentation
   if(MPLUG_ENABLE_RTSAN_STANDALONE)
-    foreach(suffix AUv2 Clap VST3 AAX App Cli Max)
+    foreach(suffix AUv2 Clap VST2 VST3 AAX App Cli Max)
       if(TARGET ${name_prefix}${suffix})
         mplug_enable_rtsan_standalone(${name_prefix}${suffix})
       endif()
