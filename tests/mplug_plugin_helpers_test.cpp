@@ -433,3 +433,42 @@ TEST_CASE("MidiCapablePlugin concept not satisfied by effect", "[plugin][concept
   static_assert(!MidiCapablePlugin<MockStereoEffect>, "MockStereoEffect should not satisfy MidiCapablePlugin concept");
   REQUIRE(true);
 }
+
+// =============================================================================
+// Latency Tests
+// =============================================================================
+
+class MockLatencyPlugin
+{
+public:
+  static constexpr std::string_view name() { return "Mock Latency"; }
+  static constexpr std::size_t inputBusCount() { return 1; }
+  static constexpr std::size_t outputBusCount() { return 1; }
+  static constexpr BusInfo inputBusInfo(std::size_t) { return {"Input", 2}; }
+  static constexpr BusInfo outputBusInfo(std::size_t) { return {"Output", 2}; }
+  static constexpr std::size_t parameterCount() { return 0; }
+  static constexpr ParameterInfo parameterInfo(std::size_t) { return {}; }
+  static constexpr uint32_t latency() { return 256; }
+
+  void prepare(double, int) {}
+  void reset() {}
+  void process(AudioInputsView, AudioOutputsView) noexcept {}
+  double getParameterValue(std::size_t) const { return 0.0; }
+  void setParameterValue(std::size_t, double) {}
+};
+
+static_assert(Plugin<MockLatencyPlugin>, "MockLatencyPlugin should satisfy Plugin concept");
+
+TEST_CASE("latency returns 0 for plugin without latency method", "[plugin][latency]")
+{
+  constexpr auto lat = latency<MockStereoEffect>();
+  static_assert(lat == 0, "Plugin without latency() should return 0");
+  REQUIRE(lat == 0);
+}
+
+TEST_CASE("latency returns declared value for plugin with latency method", "[plugin][latency]")
+{
+  constexpr auto lat = latency<MockLatencyPlugin>();
+  static_assert(lat == 256, "Plugin with latency() should return declared value");
+  REQUIRE(lat == 256);
+}

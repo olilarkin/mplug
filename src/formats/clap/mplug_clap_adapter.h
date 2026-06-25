@@ -200,6 +200,10 @@ protected:
     return CLAP_PROCESS_CONTINUE;
   }
 
+  // Latency Extension
+  bool implementsLatency() const noexcept override { return latency<PluginType>() > 0; }
+  uint32_t latencyGet() const noexcept override { return latency<PluginType>(); }
+
   // Audio Ports Extension
   bool implementsAudioPorts() const noexcept override
   {

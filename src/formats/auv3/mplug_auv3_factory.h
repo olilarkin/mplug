@@ -281,6 +281,16 @@ using PluginAdapter = mplug::auv3::AUv3Adapter<PluginClass>;                    
                                                                                                                                    \
 - (BOOL)canProcessInPlace { return NO; }                                                                                           \
                                                                                                                                    \
+- (NSTimeInterval)latency                                                                                                          \
+{                                                                                                                                  \
+  if constexpr (mplug::latency<PluginClass>() > 0)                                                                                \
+  {                                                                                                                                \
+    const double sr = mAdapter ? mAdapter->sampleRate() : 44100.0;                                                                 \
+    return static_cast<double>(mplug::latency<PluginClass>()) / sr;                                                                \
+  }                                                                                                                                \
+  return 0.0;                                                                                                                      \
+}                                                                                                                                  \
+                                                                                                                                   \
 - (NSDictionary<NSString*, id>*)fullState                                                                                          \
 {                                                                                                                                  \
   NSMutableDictionary* state = [[NSMutableDictionary alloc] init];                                                                 \

@@ -506,7 +506,10 @@ public:
       case kAudioUnitProperty_Latency:
         if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope;
         if (*dataSize < sizeof(Float64)) return kAudioUnitErr_InvalidPropertyValue;
-        *static_cast<Float64*>(data) = 0.0;
+        {
+          const auto sampleRate = mSampleRate > 0.0 ? mSampleRate : 44100.0;
+          *static_cast<Float64*>(data) = static_cast<Float64>(latency<PluginType>()) / sampleRate;
+        }
         *dataSize = sizeof(Float64);
         return noErr;
 

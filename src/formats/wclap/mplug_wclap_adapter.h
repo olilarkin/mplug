@@ -248,6 +248,13 @@ private:
     {
       return &sStateExtension;
     }
+    if constexpr (latency<PluginType>() > 0)
+    {
+      if (std::strcmp(id, CLAP_EXT_LATENCY) == 0)
+      {
+        return &sLatencyExtension;
+      }
+    }
     if constexpr (processesMidi<PluginType>())
     {
       if (std::strcmp(id, CLAP_EXT_NOTE_PORTS) == 0)
@@ -580,6 +587,16 @@ private:
   static constexpr clap_plugin_note_ports sNotePortsExtension = {
     .count = notePortsCount,
     .get = notePortsGet,
+  };
+
+  // Latency Extension
+  static uint32_t latencyGet(const clap_plugin* /*plugin*/)
+  {
+    return latency<PluginType>();
+  }
+
+  static constexpr clap_plugin_latency sLatencyExtension = {
+    .get = latencyGet,
   };
 
   // Member variables

@@ -692,7 +692,7 @@ public:
     return Steinberg::kResultFalse;
   }
 
-  Steinberg::uint32 PLUGIN_API getLatencySamples() override { return 0; }
+  Steinberg::uint32 PLUGIN_API getLatencySamples() override { return latency<PluginType>(); }
 
   Steinberg::uint32 PLUGIN_API getTailSamples() override { return Steinberg::Vst::kNoTail; }
 

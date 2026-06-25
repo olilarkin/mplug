@@ -186,14 +186,18 @@ public:
       AAX_CSampleRate sampleRate = 44100;
       Controller()->GetSampleRate(&sampleRate);
 
-      int32_t bufferSize = 1024;
-      Controller()->GetSignalLatency(&bufferSize);  // Use max buffer size hint
       // AAX doesn't directly expose max buffer size; use numSamples from first call
-      bufferSize = *(ioRenderInfo->mNumSamples);
+      int32_t bufferSize = *(ioRenderInfo->mNumSamples);
 
       mPlugin.prepare(static_cast<double>(sampleRate), bufferSize);
       allocateScratchBuffers(static_cast<std::size_t>(bufferSize));
       mPrepared = true;
+
+      // Report plugin latency to Pro Tools
+      if constexpr (latency<PluginType>() > 0)
+      {
+        Controller()->SetSignalLatency(static_cast<int32_t>(latency<PluginType>()));
+      }
     }
 
     // Apply synchronized parameter values

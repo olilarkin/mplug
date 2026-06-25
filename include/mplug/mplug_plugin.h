@@ -139,6 +139,17 @@ constexpr EditorSize defaultEditorSize()
   return {0, 0};
 }
 
+// Helper to get plugin latency in samples (0 if not declared)
+template<Plugin T>
+constexpr uint32_t latency()
+{
+  if constexpr (requires { { T::latency() } -> std::convertible_to<uint32_t>; })
+  {
+    return T::latency();
+  }
+  return 0;
+}
+
 // Helper to check if editor is resizable
 template<Plugin T>
 constexpr bool editorResizable()
