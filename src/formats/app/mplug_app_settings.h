@@ -8,13 +8,13 @@
 #include <fstream>
 #include <string>
 
-#if defined(__APPLE__)
+#if defined(_WIN32)
+#include <shlobj.h>
+#include <windows.h>
+#else
 #include <pwd.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#elif defined(_WIN32)
-#include <shlobj.h>
-#include <windows.h>
 #endif
 
 namespace mplug::app

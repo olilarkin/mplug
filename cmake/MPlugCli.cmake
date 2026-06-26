@@ -89,6 +89,10 @@ MPLUG_CLI(${CLI_PLUGIN_CLASS})
       mfuuid
     )
 
+    # RtAudio/RtMidi (via choc) must build with a consistent Unicode setting,
+    # otherwise RtMidi's TCHAR helpers mismatch the Win32 structs (MSVC C2664).
+    target_compile_definitions(${target_name} PRIVATE UNICODE _UNICODE)
+
   else()
     # Linux - ALSA for audio, plus GTK/WebKit because choc_RtAudioPlayer.h
     # pulls in choc_MessageLoop.h, which includes <gtk/gtk.h>.

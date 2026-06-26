@@ -296,6 +296,10 @@ int main(int argc, const char* argv[])
       mfuuid
     )
 
+    # RtAudio/RtMidi (via choc) must build with a consistent Unicode setting,
+    # otherwise RtMidi's TCHAR helpers mismatch the Win32 structs (MSVC C2664).
+    target_compile_definitions(${target_name} PRIVATE UNICODE _UNICODE)
+
   else()
     # Linux
     set_target_properties(${target_name} PROPERTIES
@@ -322,6 +326,14 @@ int main(int argc, const char* argv[])
       ${WEBKIT2_LIBRARIES}
       pthread
       asound
+    )
+  endif()
+
+  # Screenshot capture: native implementation on macOS, portable stub elsewhere
+  # (the macOS source is added in the APPLE branch above).
+  if(NOT APPLE)
+    target_sources(${target_name} PRIVATE
+      ${MPLUG_SOURCE_DIR}/src/formats/app/mplug_app_capture_generic.cpp
     )
   endif()
 
