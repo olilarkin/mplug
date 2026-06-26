@@ -327,6 +327,10 @@ int main(int argc, const char* argv[])
       pthread
       asound
     )
+
+    # Drop choc's JACK backend so there's no libjack build/runtime dependency
+    # (ALSA remains). Remove this to enable JACK (and link the jack library).
+    target_compile_definitions(${target_name} PRIVATE CHOC_DISABLE_JACK=1)
   endif()
 
   # Screenshot capture: native implementation on macOS, portable stub elsewhere

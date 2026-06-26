@@ -114,6 +114,10 @@ MPLUG_CLI(${CLI_PLUGIN_CLASS})
       pthread
       asound
     )
+
+    # Drop choc's JACK backend so there's no libjack build/runtime dependency
+    # (ALSA remains). Remove this to enable JACK (and link the jack library).
+    target_compile_definitions(${target_name} PRIVATE CHOC_DISABLE_JACK=1)
   endif()
 
 endfunction()
