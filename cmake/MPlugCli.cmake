@@ -90,8 +90,23 @@ MPLUG_CLI(${CLI_PLUGIN_CLASS})
     )
 
   else()
-    # Linux - ALSA for audio
+    # Linux - ALSA for audio, plus GTK/WebKit because choc_RtAudioPlayer.h
+    # pulls in choc_MessageLoop.h, which includes <gtk/gtk.h>.
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(GTK3 REQUIRED gtk+-3.0)
+    pkg_check_modules(WEBKIT2 webkit2gtk-4.1)
+    if(NOT WEBKIT2_FOUND)
+      pkg_check_modules(WEBKIT2 REQUIRED webkit2gtk-4.0)
+    endif()
+
+    target_include_directories(${target_name} PRIVATE
+      ${GTK3_INCLUDE_DIRS}
+      ${WEBKIT2_INCLUDE_DIRS}
+    )
+
     target_link_libraries(${target_name} PRIVATE
+      ${GTK3_LIBRARIES}
+      ${WEBKIT2_LIBRARIES}
       pthread
       asound
     )
