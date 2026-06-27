@@ -280,6 +280,17 @@ int main(int argc, const char* argv[])
       ${COREGRAPHICS_FRAMEWORK}
     )
 
+    # Ad-hoc codesign the fully-assembled bundle. The linker only signs the
+    # Mach-O (Sealed Resources=none), so the Info.plist/icon added afterwards
+    # aren't sealed and a quarantined download fails Gatekeeper ("app is
+    # damaged"). Re-signing seals the whole bundle. (For distribution, replace
+    # this with Developer ID signing + notarization.)
+    add_custom_command(TARGET ${target_name} POST_BUILD
+      COMMAND codesign --force --sign - "$<TARGET_BUNDLE_DIR:${target_name}>"
+      COMMENT "Ad-hoc codesigning ${target_name}.app"
+      VERBATIM
+    )
+
   elseif(WIN32)
     set_target_properties(${target_name} PROPERTIES
       RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out"
