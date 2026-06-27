@@ -115,10 +115,13 @@ MPLUG_CLAP(${CLAP_PLUGIN_CLASS})
       target_sources(${target_name} PRIVATE "${PLUGIN_ICON_FILE}")
     endif()
   else()
-    # On Linux/Windows, CLAP plugins are .clap shared libraries
+    # On Linux/Windows, CLAP plugins are .clap shared libraries. Set OUTPUT_NAME
+    # to the plugin class (as on macOS) so the file is "<Class>.clap" rather than
+    # the raw target name ("<Class>Clap.clap").
     set_target_properties(${target_name} PROPERTIES
       PREFIX ""
       SUFFIX ".clap"
+      OUTPUT_NAME "${CLAP_PLUGIN_CLASS}"
       LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out"
     )
   endif()
