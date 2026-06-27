@@ -123,10 +123,11 @@ MPLUG_CLAP(${CLAP_PLUGIN_CLASS})
       SUFFIX ".clap"
       OUTPUT_NAME "${CLAP_PLUGIN_CLASS}"
       LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out"
-      # Keep the loadable module (out/<Class>.clap) clean: send the unused MSVC
-      # import lib/.exp to the target's build dir so it neither pollutes out/ nor
-      # collides with the VST3's "<Class>.lib"/".exp".
-      ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+      # The loadable module is out/<Class>.clap. MSVC also emits an unused import
+      # lib/.exp; give it a unique name AND a build-dir home so it neither
+      # collides with the VST3's "<Class>.lib"/".exp" nor pollutes out/.
+      ARCHIVE_OUTPUT_NAME "${target_name}"
+      ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/import-lib"
     )
   endif()
 
