@@ -1,12 +1,16 @@
 #pragma once
 
+#include <mplug/mplug_editor_host.h>
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_rtsan.h>
 #include <mplug/mplug_state.h>
 
+#include <choc/containers/choc_SingleReaderSingleWriterFIFO.h>
+
 #include "aeffectx.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -16,8 +20,14 @@
 namespace mplug::vst2
 {
 
+// Host-gesture opcodes (VST 2.4). Some stripped SDK copies omit the named
+// enumerators, so use the canonical numeric values. audioMasterAutomate (0) is
+// always present.
+inline constexpr VstInt32 kAudioMasterBeginEdit = 43;
+inline constexpr VstInt32 kAudioMasterEndEdit = 44;
+
 template<Plugin PluginType>
-class Vst2Adapter
+class Vst2Adapter : public mplug::EditorHost
 {
   using Sample = SampleTypeOf<PluginType>;
 
@@ -26,6 +36,9 @@ public:
     : mHostCallback(hostCallback)
   {
     MPLUG_RTSAN_INIT();
+
+    // Pre-size the host->UI parameter queue so the audio thread never allocates.
+    mEditorParamFifo.reset(mplug::kEditorParameterQueueCapacity);
 
     std::memset(&mAEffect, 0, sizeof(AEffect));
     mAEffect.magic = kEffectMagic;
@@ -76,6 +89,41 @@ public:
 
   PluginType& getPlugin() { return mPlugin; }
 
+  mplug::EditorHost* getEditorHost() { return this; }
+
+  //--- mplug::EditorHost (called on the UI/message thread) ---
+  void beginParameterGesture(std::size_t index) override
+  {
+    if (index < PluginType::parameterCount() && mHostCallback)
+      mHostCallback(&mAEffect, kAudioMasterBeginEdit, static_cast<VstInt32>(index), 0, nullptr, 0.0f);
+  }
+
+  void performParameterEdit(std::size_t index, double plainValue) override
+  {
+    if (index >= PluginType::parameterCount())
+      return;
+
+    mPlugin.setParameterValue(index, plainValue);  // DSP follows immediately
+    if (mHostCallback)
+    {
+      const float normalized = normalizeParameterValue(index, plainValue);
+      mHostCallback(&mAEffect, audioMasterAutomate, static_cast<VstInt32>(index), 0, nullptr, normalized);
+    }
+  }
+
+  void endParameterGesture(std::size_t index) override
+  {
+    if (index < PluginType::parameterCount() && mHostCallback)
+      mHostCallback(&mAEffect, kAudioMasterEndEdit, static_cast<VstInt32>(index), 0, nullptr, 0.0f);
+  }
+
+  bool popParameterChange(mplug::ParameterChange& out) override
+  {
+    return mEditorParamFifo.pop(out);
+  }
+
+  bool consumeFullRefresh() override { return mEditorNeedsFullRefresh.exchange(false); }
+
 private:
   static Vst2Adapter* fromEffect(AEffect* effect)
   {
@@ -117,6 +165,7 @@ private:
       return;
     double plainValue = denormalizeParameterValue(static_cast<std::size_t>(index), value);
     adapter->mPlugin.setParameterValue(static_cast<std::size_t>(index), plainValue);
+    adapter->mEditorParamFifo.push({static_cast<std::size_t>(index), plainValue});  // host -> UI
   }
 
   static void VSTCALLBACK processReplacingCallback(AEffect* effect, float** inputs, float** outputs, VstInt32 sampleFrames)
@@ -421,6 +470,7 @@ private:
       {
         // value = byte size, ptr = data
         deserializeState(mPlugin, static_cast<const uint8_t*>(ptr), static_cast<std::size_t>(value));
+        mEditorNeedsFullRefresh.store(true);  // editor re-reads all params
         return 0;
       }
 
@@ -642,6 +692,11 @@ private:
       {
         if constexpr (hasEditor<PluginType>())
         {
+          // Hand the plugin its upward channel to the host before building the editor.
+          if constexpr (requires(PluginType& p) { p.setEditorHost(static_cast<mplug::EditorHost*>(nullptr)); })
+          {
+            mPlugin.setEditorHost(getEditorHost());
+          }
 #if defined(__APPLE__)
           mPlugin.createEditor(ptr, WindowType::Cocoa);
 #elif defined(_WIN32)
@@ -699,6 +754,11 @@ private:
   AEffect mAEffect;
   audioMasterCallback mHostCallback;
   PluginType mPlugin;
+
+  // host -> UI parameter sync (drained by the editor's UI-thread poll timer).
+  // Producer is setParameter (host automation); effSetChunk sets the refresh flag.
+  choc::fifo::SingleReaderSingleWriterFIFO<mplug::ParameterChange> mEditorParamFifo;
+  std::atomic<bool> mEditorNeedsFullRefresh{false};
 
   double mSampleRate = 44100.0;
   int mBlockSize = 1024;

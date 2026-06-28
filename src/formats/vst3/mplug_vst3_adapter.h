@@ -1,8 +1,11 @@
 #pragma once
 
+#include <mplug/mplug_editor_host.h>
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_rtsan.h>
 #include <mplug/mplug_state.h>
+
+#include <choc/containers/choc_SingleReaderSingleWriterFIFO.h>
 
 #include <pluginterfaces/base/ibstream.h>
 #include <pluginterfaces/gui/iplugview.h>
@@ -14,6 +17,7 @@
 #include <public.sdk/source/vst/vstsinglecomponenteffect.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <type_traits>
 #include <vector>
@@ -159,6 +163,13 @@ public:
       return Steinberg::kResultFalse;
     }
 
+    // Hand the plugin an upward channel to the host before the editor is built,
+    // so it can record gestures and receive host-originated parameter updates.
+    if constexpr (requires(PluginType& p) { p.setEditorHost(static_cast<mplug::EditorHost*>(nullptr)); })
+    {
+      mAdapter->getPlugin().setEditorHost(mAdapter->getEditorHost());
+    }
+
     mEditorView = mAdapter->getPlugin().createEditor(parent, windowType);
     if (!mEditorView)
     {
@@ -251,7 +262,7 @@ private:
 };
 
 template<Plugin PluginType>
-class Vst3Adapter : public Steinberg::Vst::SingleComponentEffect
+class Vst3Adapter : public Steinberg::Vst::SingleComponentEffect, public mplug::EditorHost
 {
   using Sample = SampleTypeOf<PluginType>;
 
@@ -278,6 +289,9 @@ public:
     const auto maxOutputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
     mInputChannelPointers.resize(maxInputChannels);
     mOutputChannelPointers.resize(maxOutputChannels);
+
+    // Pre-size the host->UI parameter queue so process() never allocates.
+    mEditorParamFifo.reset(mplug::kEditorParameterQueueCapacity);
   }
 
   ~Vst3Adapter() override = default;
@@ -370,8 +384,7 @@ public:
       }
 
       // Normalize default value
-      const auto normalizedDefault =
-        (paramInfo.defaultValue - paramInfo.minValue) / (paramInfo.maxValue - paramInfo.minValue);
+      const auto normalizedDefault = normalize(i, paramInfo.defaultValue);
 
       Steinberg::Vst::String128 title;
       copyStringToTChar(paramInfo.name, title);
@@ -426,6 +439,8 @@ public:
       auto* param = new Steinberg::Vst::RangeParameter(
         title, static_cast<Steinberg::Vst::ParamID>(i), units, paramInfo.minValue, paramInfo.maxValue,
         paramInfo.defaultValue, stepCount, flags);
+      // Consistent display precision (host appends the unit string above).
+      param->setPrecision(displayPrecision(paramInfo.unit));
       param->setNormalized(normalizedDefault);
       parameters.addParameter(param);
     }
@@ -450,6 +465,43 @@ public:
 
   // Accessor for plugin (used by view)
   PluginType& getPlugin() { return mPlugin; }
+
+  // EditorHost handed to the plugin's editor (this adapter implements it).
+  mplug::EditorHost* getEditorHost() { return this; }
+
+  //--- mplug::EditorHost (called on the UI/message thread) ---
+  void beginParameterGesture(std::size_t index) override
+  {
+    if (index < PluginType::parameterCount())
+      beginEdit(static_cast<Steinberg::Vst::ParamID>(index));
+  }
+
+  void performParameterEdit(std::size_t index, double plainValue) override
+  {
+    if (index >= PluginType::parameterCount())
+      return;
+
+    // Update the plugin (so DSP follows immediately)...
+    mPlugin.setParameterValue(index, plainValue);
+
+    // ...and inform the host so its parameter view + automation track the edit.
+    const auto normalized = normalize(index, plainValue);
+    setParamNormalized(static_cast<Steinberg::Vst::ParamID>(index), normalized);
+    performEdit(static_cast<Steinberg::Vst::ParamID>(index), normalized);
+  }
+
+  void endParameterGesture(std::size_t index) override
+  {
+    if (index < PluginType::parameterCount())
+      endEdit(static_cast<Steinberg::Vst::ParamID>(index));
+  }
+
+  bool popParameterChange(mplug::ParameterChange& out) override
+  {
+    return mEditorParamFifo.pop(out);
+  }
+
+  bool consumeFullRefresh() override { return mEditorNeedsFullRefresh.exchange(false); }
 
   //--- IComponent ---
   Steinberg::tresult PLUGIN_API setActive(Steinberg::TBool state) override
@@ -637,12 +689,12 @@ public:
     // Sync VST3 normalized parameter values from plugin state
     for (std::size_t i = 0; i < PluginType::parameterCount(); ++i)
     {
-      const auto paramInfo = PluginType::parameterInfo(i);
       const auto value = mPlugin.getParameterValue(i);
-      const auto normalized =
-        (value - paramInfo.minValue) / (paramInfo.maxValue - paramInfo.minValue);
-      setParamNormalized(static_cast<Steinberg::Vst::ParamID>(i), normalized);
+      setParamNormalized(static_cast<Steinberg::Vst::ParamID>(i), normalize(i, value));
     }
+
+    // Tell the editor (if open) to re-read every parameter after a bulk change.
+    mEditorNeedsFullRefresh.store(true);
 
     return Steinberg::kResultOk;
   }
@@ -727,10 +779,11 @@ public:
           if (queue->getPoint(pointCount - 1, sampleOffset, value) == Steinberg::kResultOk)
           {
             // Convert from normalized [0,1] to plain value
-            const auto paramInfo = PluginType::parameterInfo(static_cast<std::size_t>(paramId));
-            const auto plainValue =
-              paramInfo.minValue + value * (paramInfo.maxValue - paramInfo.minValue);
+            const auto plainValue = denormalize(static_cast<std::size_t>(paramId), value);
             mPlugin.setParameterValue(static_cast<std::size_t>(paramId), plainValue);
+
+            // Forward to the editor (lock-free; sole writer is this audio thread).
+            mEditorParamFifo.push({static_cast<std::size_t>(paramId), plainValue});
           }
         }
       }
@@ -902,7 +955,27 @@ public:
   }
 
 private:
+  // Normalized [0,1] <-> plain conversion for a parameter index. Single source
+  // of truth, reused by initialize/process/setState and the EditorHost.
+  static double normalize(std::size_t index, double plainValue)
+  {
+    const auto info = PluginType::parameterInfo(index);
+    return (plainValue - info.minValue) / (info.maxValue - info.minValue);
+  }
+
+  static double denormalize(std::size_t index, double normalizedValue)
+  {
+    const auto info = PluginType::parameterInfo(index);
+    return info.minValue + normalizedValue * (info.maxValue - info.minValue);
+  }
+
   PluginType mPlugin;
+
+  // host -> UI parameter sync. Producer is the audio thread (process()); the
+  // sole consumer is the editor's UI-thread poll timer. setState only sets the
+  // refresh flag (never writes the FIFO) so the single-writer invariant holds.
+  choc::fifo::SingleReaderSingleWriterFIFO<mplug::ParameterChange> mEditorParamFifo;
+  std::atomic<bool> mEditorNeedsFullRefresh{false};
 
   // Negotiated active channel counts per bus
   std::vector<int> mActiveInputChannels;

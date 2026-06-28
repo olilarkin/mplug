@@ -1,14 +1,18 @@
 #pragma once
 
+#include <mplug/mplug_editor_host.h>
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_rtsan.h>
 #include <mplug/mplug_state.h>
+
+#include <choc/containers/choc_SingleReaderSingleWriterFIFO.h>
 
 #include <clap/ext/gui.h>
 #include <clap/helpers/plugin.hh>
 #include <clap/helpers/plugin.hxx>
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <type_traits>
 #include <vector>
@@ -18,7 +22,8 @@ namespace mplug::clap
 
 template<Plugin PluginType>
 class ClapAdapter : public ::clap::helpers::Plugin<::clap::helpers::MisbehaviourHandler::Terminate,
-                                                   ::clap::helpers::CheckingLevel::Minimal>
+                                                   ::clap::helpers::CheckingLevel::Minimal>,
+                    public mplug::EditorHost
 {
   using Sample = SampleTypeOf<PluginType>;
 
@@ -46,7 +51,51 @@ public:
     {
       mActiveOutputChannels.push_back(PluginType::outputBusInfo(i).channelCount);
     }
+
+    // Pre-size the parameter sync queues so process() never allocates.
+    mEditorParamFifo.reset(mplug::kEditorParameterQueueCapacity);   // host -> UI
+    mOutEventFifo.reset(mplug::kEditorParameterQueueCapacity);      // UI  -> host
   }
+
+public:
+  //--- mplug::EditorHost (called on the UI/message thread) ---
+  // CLAP parameter values are plain (un-normalized), matching the plugin, so no
+  // conversion is needed. Edits are queued and emitted to the host as output
+  // events during the next process()/paramsFlush; request a flush so the host
+  // pulls them even when the plugin is idle.
+  void beginParameterGesture(std::size_t index) override
+  {
+    if (index >= PluginType::parameterCount())
+      return;
+    mOutEventFifo.push({OutEvent::Kind::GestureBegin, index, 0.0});
+    requestParamFlush();
+  }
+
+  void performParameterEdit(std::size_t index, double plainValue) override
+  {
+    if (index >= PluginType::parameterCount())
+      return;
+    mPlugin.setParameterValue(index, plainValue);   // DSP follows immediately
+    mOutEventFifo.push({OutEvent::Kind::Value, index, plainValue});
+    requestParamFlush();
+  }
+
+  void endParameterGesture(std::size_t index) override
+  {
+    if (index >= PluginType::parameterCount())
+      return;
+    mOutEventFifo.push({OutEvent::Kind::GestureEnd, index, 0.0});
+    requestParamFlush();
+  }
+
+  bool popParameterChange(mplug::ParameterChange& out) override
+  {
+    return mEditorParamFifo.pop(out);
+  }
+
+  bool consumeFullRefresh() override { return mEditorNeedsFullRefresh.exchange(false); }
+
+  mplug::EditorHost* getEditorHost() { return this; }
 
 protected:
   // Lifecycle
@@ -197,6 +246,9 @@ protected:
       mPlugin.process(inputView, outputView);
     }
 
+    // Emit any UI-originated parameter edits/gestures to the host.
+    flushOutgoingEvents(processContext->out_events);
+
     return CLAP_PROCESS_CONTINUE;
   }
 
@@ -319,36 +371,35 @@ protected:
       return false;
     }
 
-    // Simple default formatting
+    // Per-unit formatting with the shared display precision (consistent with
+    // the VST3/AU readouts). CLAP value-to-text is the complete display string,
+    // so the unit label is included here.
     const auto paramInfo = PluginType::parameterInfo(static_cast<std::size_t>(paramId));
+    const int prec = displayPrecision(paramInfo.unit);
     int written = 0;
 
     switch (paramInfo.unit)
     {
       case ParameterUnit::Decibels:
-        written = std::snprintf(display, size, "%.2f dB", value);
+        written = std::snprintf(display, size, "%.*f dB", prec, value);
         break;
       case ParameterUnit::Percent:
-        written = std::snprintf(display, size, "%.1f%%", value);
+        written = std::snprintf(display, size, "%.*f%%", prec, value);
         break;
       case ParameterUnit::Hertz:
         if (value >= 1000.0)
-        {
           written = std::snprintf(display, size, "%.2f kHz", value / 1000.0);
-        }
         else
-        {
-          written = std::snprintf(display, size, "%.1f Hz", value);
-        }
+          written = std::snprintf(display, size, "%.*f Hz", prec, value);
         break;
       case ParameterUnit::Milliseconds:
-        written = std::snprintf(display, size, "%.1f ms", value);
+        written = std::snprintf(display, size, "%.*f ms", prec, value);
         break;
       case ParameterUnit::Seconds:
-        written = std::snprintf(display, size, "%.2f s", value);
+        written = std::snprintf(display, size, "%.*f s", prec, value);
         break;
       default:
-        written = std::snprintf(display, size, "%.2f", value);
+        written = std::snprintf(display, size, "%.*f", prec, value);
         break;
     }
 
@@ -395,8 +446,8 @@ protected:
 
   void paramsFlush(const clap_input_events* in, const clap_output_events* out) noexcept override
   {
-    (void)out;
     processInputEvents(in);
+    flushOutgoingEvents(out);  // emit UI-originated edits to the host
   }
 
   // State Extension
@@ -442,7 +493,10 @@ protected:
       blob.insert(blob.end(), buffer, buffer + bytesRead);
     }
 
-    return mplug::deserializeState(mPlugin, blob.data(), blob.size());
+    const bool ok = mplug::deserializeState(mPlugin, blob.data(), blob.size());
+    if (ok)
+      mEditorNeedsFullRefresh.store(true);  // editor re-reads all params
+    return ok;
   }
 
   // Note Ports Extension (for MIDI plugins)
@@ -694,6 +748,12 @@ protected:
         return false;
       }
 
+      // Hand the plugin its upward channel to the host before building the editor.
+      if constexpr (requires(PluginType& p) { p.setEditorHost(static_cast<mplug::EditorHost*>(nullptr)); })
+      {
+        mPlugin.setEditorHost(getEditorHost());
+      }
+
       mEditorView = mPlugin.createEditor(parentView, windowType);
       return mEditorView != nullptr;
     }
@@ -761,6 +821,7 @@ private:
           if (event->param_id < PluginType::parameterCount())
           {
             mPlugin.setParameterValue(static_cast<std::size_t>(event->param_id), event->value);
+            mEditorParamFifo.push({static_cast<std::size_t>(event->param_id), event->value});  // host -> UI
           }
           break;
         }
@@ -909,9 +970,74 @@ private:
     }
   }
 
+  // A UI-originated edit queued for emission to the host as a CLAP output event.
+  struct OutEvent
+  {
+    enum class Kind { GestureBegin, Value, GestureEnd };
+    Kind kind;
+    std::size_t index;
+    double value;
+  };
+
+  // Ask the host to call paramsFlush soon so queued UI edits reach it even when
+  // the plugin is idle. Guarded: the host may not implement the params extension.
+  void requestParamFlush() noexcept
+  {
+    if (_host.canUseParams())
+      _host.paramsRequestFlush();
+  }
+
+  // Drain queued UI edits into the host's output event stream. Called from
+  // process() (audio thread) and paramsFlush() — CLAP guarantees these never
+  // run concurrently, preserving the single-reader invariant.
+  void flushOutgoingEvents(const clap_output_events* out) noexcept
+  {
+    if (!out)
+      return;
+
+    OutEvent e;
+    while (mOutEventFifo.pop(e))
+    {
+      if (e.kind == OutEvent::Kind::Value)
+      {
+        clap_event_param_value ev{};
+        ev.header.size = sizeof(ev);
+        ev.header.time = 0;
+        ev.header.space_id = CLAP_CORE_EVENT_SPACE_ID;
+        ev.header.type = CLAP_EVENT_PARAM_VALUE;
+        ev.header.flags = 0;
+        ev.param_id = static_cast<clap_id>(e.index);
+        ev.cookie = nullptr;
+        ev.note_id = -1;
+        ev.port_index = -1;
+        ev.channel = -1;
+        ev.key = -1;
+        ev.value = e.value;
+        out->try_push(out, &ev.header);
+      }
+      else
+      {
+        clap_event_param_gesture ev{};
+        ev.header.size = sizeof(ev);
+        ev.header.time = 0;
+        ev.header.space_id = CLAP_CORE_EVENT_SPACE_ID;
+        ev.header.type = (e.kind == OutEvent::Kind::GestureBegin) ? CLAP_EVENT_PARAM_GESTURE_BEGIN
+                                                                  : CLAP_EVENT_PARAM_GESTURE_END;
+        ev.header.flags = 0;
+        ev.param_id = static_cast<clap_id>(e.index);
+        out->try_push(out, &ev.header);
+      }
+    }
+  }
+
   PluginType mPlugin;
   double mSampleRate = 44100.0;
   uint32_t mMaxFrameCount = 1024;
+
+  // Bidirectional editor parameter sync.
+  choc::fifo::SingleReaderSingleWriterFIFO<mplug::ParameterChange> mEditorParamFifo;  // host -> UI
+  choc::fifo::SingleReaderSingleWriterFIFO<OutEvent> mOutEventFifo;                   // UI  -> host
+  std::atomic<bool> mEditorNeedsFullRefresh{false};
   std::vector<const Sample*> mInputChannelPointers;
   std::vector<Sample*> mOutputChannelPointers;
 

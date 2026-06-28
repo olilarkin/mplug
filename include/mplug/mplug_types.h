@@ -26,6 +26,24 @@ enum class ParameterUnit
   Ratio
 };
 
+// Number of decimal places to use when displaying a value with this unit.
+// Shared across all format wrappers so parameter readouts are consistent.
+constexpr int displayPrecision(ParameterUnit unit)
+{
+  switch (unit)
+  {
+    case ParameterUnit::Decibels:
+    case ParameterUnit::Percent:
+    case ParameterUnit::Hertz:
+    case ParameterUnit::Milliseconds:
+    case ParameterUnit::Semitones:
+    case ParameterUnit::Cents:
+      return 1;
+    default:
+      return 2;
+  }
+}
+
 enum class ParameterFlags : uint32_t
 {
   None = 0,

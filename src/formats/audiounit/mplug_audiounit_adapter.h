@@ -1,14 +1,17 @@
 #pragma once
 
+#include <mplug/mplug_editor_host.h>
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_rtsan.h>
 #include <mplug/mplug_state.h>
 
 #include <AudioToolbox/AudioComponent.h>
+#include <AudioToolbox/AudioUnitUtilities.h>
 #include <AudioUnit/AudioUnit.h>
 #include <AudioUnit/AUComponent.h>
 #include <AudioUnit/AudioUnitCarbonView.h>
 #include <choc/audio/choc_SampleBuffers.h>
+#include <choc/containers/choc_SingleReaderSingleWriterFIFO.h>
 
 #include <CoreFoundation/CoreFoundation.h>
 
@@ -16,6 +19,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <dlfcn.h>
 #include <map>
 #include <memory>
@@ -36,7 +40,7 @@ struct PropertyListener
 };
 
 template<Plugin PluginType>
-class AudioUnitAdapter : public MPlugAUEditorHost
+class AudioUnitAdapter : public MPlugAUEditorHost, public mplug::EditorHost
 {
   using Sample = SampleTypeOf<PluginType>;
 
@@ -61,6 +65,9 @@ public:
     const auto outputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
     const auto totalChannels = inputChannels + outputChannels;
     mInputBuffer.resize(totalChannels * mMaxFramesPerSlice);
+
+    // Pre-size the host->UI parameter queue so the render thread never allocates.
+    mEditorParamFifo.reset(mplug::kEditorParameterQueueCapacity);
   }
 
   ~AudioUnitAdapter() override
@@ -178,6 +185,18 @@ public:
         }
         return kAudioUnitErr_InvalidScope;
 
+      case kAudioUnitProperty_ParameterStringFromValue:
+        if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope;
+        if (dataSize) *dataSize = sizeof(AudioUnitParameterStringFromValue);
+        if (writable) *writable = false;
+        return noErr;
+
+      case kAudioUnitProperty_ParameterValueFromString:
+        if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope;
+        if (dataSize) *dataSize = sizeof(AudioUnitParameterValueFromString);
+        if (writable) *writable = false;
+        return noErr;
+
       case kAudioUnitProperty_SupportedNumChannels:
         if (scope == kAudioUnitScope_Global)
         {
@@ -208,7 +227,11 @@ public:
         return kAudioUnitErr_InvalidScope;
 
       case kAudioUnitProperty_ElementCount:
-        if (scope == kAudioUnitScope_Input || scope == kAudioUnitScope_Output)
+        // Global, Input and Output scopes all have a defined element count.
+        // (Global always has exactly one element — hosts enumerate it to find
+        // parameters; returning an error here breaks AU parameter listeners.)
+        if (scope == kAudioUnitScope_Global || scope == kAudioUnitScope_Input ||
+            scope == kAudioUnitScope_Output)
         {
           if (dataSize) *dataSize = sizeof(UInt32);
           if (writable) *writable = false;
@@ -441,6 +464,47 @@ public:
         return noErr;
       }
 
+      case kAudioUnitProperty_ParameterStringFromValue:
+      {
+        if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope;
+        if (*dataSize < sizeof(AudioUnitParameterStringFromValue)) return kAudioUnitErr_InvalidPropertyValue;
+
+        auto* sfv = static_cast<AudioUnitParameterStringFromValue*>(data);
+        const auto paramIndex = static_cast<std::size_t>(sfv->inParamID);
+        if (paramIndex >= PluginType::parameterCount()) return kAudioUnitErr_InvalidElement;
+
+        // Use the supplied value if present, otherwise the current value.
+        const double value = sfv->inValue ? static_cast<double>(*sfv->inValue)
+                                          : mPlugin.getParameterValue(paramIndex);
+        char buf[64];
+        formatParameterDisplay(paramIndex, value, buf, sizeof(buf));
+        sfv->outString = CFStringCreateWithCString(kCFAllocatorDefault, buf, kCFStringEncodingUTF8);
+
+        *dataSize = sizeof(AudioUnitParameterStringFromValue);
+        return noErr;
+      }
+
+      case kAudioUnitProperty_ParameterValueFromString:
+      {
+        if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope;
+        if (*dataSize < sizeof(AudioUnitParameterValueFromString)) return kAudioUnitErr_InvalidPropertyValue;
+
+        auto* vfs = static_cast<AudioUnitParameterValueFromString*>(data);
+        const auto paramIndex = static_cast<std::size_t>(vfs->inParamID);
+        if (paramIndex >= PluginType::parameterCount()) return kAudioUnitErr_InvalidElement;
+
+        char buf[256];
+        if (vfs->inString && CFStringGetCString(vfs->inString, buf, sizeof(buf), kCFStringEncodingUTF8))
+        {
+          const auto info = PluginType::parameterInfo(paramIndex);
+          const double v = std::clamp(std::strtod(buf, nullptr), info.minValue, info.maxValue);
+          vfs->outValue = static_cast<AudioUnitParameterValue>(v);
+        }
+
+        *dataSize = sizeof(AudioUnitParameterValueFromString);
+        return noErr;
+      }
+
       case kAudioUnitProperty_SupportedNumChannels:
       {
         if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope;
@@ -521,16 +585,24 @@ public:
         return noErr;
 
       case kAudioUnitProperty_ElementCount:
-        if (scope != kAudioUnitScope_Input && scope != kAudioUnitScope_Output)
-          return kAudioUnitErr_InvalidScope;
         if (*dataSize < sizeof(UInt32)) return kAudioUnitErr_InvalidPropertyValue;
-        if (scope == kAudioUnitScope_Input)
+        if (scope == kAudioUnitScope_Global)
+        {
+          // Exactly one global element (element 0). Hosts enumerate this scope
+          // to discover parameters; without it AU parameter listeners fail.
+          *static_cast<UInt32*>(data) = 1;
+        }
+        else if (scope == kAudioUnitScope_Input)
         {
           *static_cast<UInt32*>(data) = static_cast<UInt32>(PluginType::inputBusCount());
         }
-        else
+        else if (scope == kAudioUnitScope_Output)
         {
           *static_cast<UInt32*>(data) = static_cast<UInt32>(PluginType::outputBusCount());
+        }
+        else
+        {
+          return kAudioUnitErr_InvalidScope;
         }
         *dataSize = sizeof(UInt32);
         return noErr;
@@ -905,6 +977,7 @@ public:
           const auto* bytes = CFDataGetBytePtr(stateData);
           const auto length = static_cast<std::size_t>(CFDataGetLength(stateData));
           mplug::deserializeState(mPlugin, bytes, length);
+          mEditorNeedsFullRefresh.store(true);  // editor re-reads all params
         }
         return noErr;
       }
@@ -950,6 +1023,7 @@ public:
     }
 
     mPlugin.setParameterValue(paramIndex, static_cast<double>(value));
+    mEditorParamFifo.push({paramIndex, static_cast<double>(value)});  // host -> UI
     return noErr;
   }
 
@@ -971,7 +1045,9 @@ public:
       if (event.eventType == kParameterEvent_Immediate)
       {
         // Immediate value change
-        mPlugin.setParameterValue(paramIndex, static_cast<double>(event.eventValues.immediate.value));
+        const auto v = static_cast<double>(event.eventValues.immediate.value);
+        mPlugin.setParameterValue(paramIndex, v);
+        mEditorParamFifo.push({paramIndex, v});  // host -> UI
       }
       else if (event.eventType == kParameterEvent_Ramped)
       {
@@ -980,6 +1056,7 @@ public:
         const auto& ramp = event.eventValues.ramp;
         const auto endValue = ramp.startValue + (ramp.endValue - ramp.startValue);
         mPlugin.setParameterValue(paramIndex, static_cast<double>(endValue));
+        mEditorParamFifo.push({paramIndex, static_cast<double>(endValue)});  // host -> UI
       }
     }
     return noErr;
@@ -1285,6 +1362,39 @@ public:
   static constexpr int outputChannels() { return totalOutputChannels<PluginType>(); }
   static constexpr std::size_t paramCount() { return PluginType::parameterCount(); }
 
+  //--- mplug::EditorHost (called on the UI/message thread) ---
+  // AU parameter values are plain (un-normalized), matching the plugin, so no
+  // conversion is needed here.
+  void beginParameterGesture(std::size_t index) override
+  {
+    if (index < PluginType::parameterCount())
+      notifyHostParameterEvent(index, kAudioUnitEvent_BeginParameterChangeGesture);
+  }
+
+  void performParameterEdit(std::size_t index, double plainValue) override
+  {
+    if (index >= PluginType::parameterCount())
+      return;
+
+    mPlugin.setParameterValue(index, plainValue);   // DSP follows immediately
+    notifyHostParameterEvent(index, kAudioUnitEvent_ParameterValueChange);  // host display + automation
+  }
+
+  void endParameterGesture(std::size_t index) override
+  {
+    if (index < PluginType::parameterCount())
+      notifyHostParameterEvent(index, kAudioUnitEvent_EndParameterChangeGesture);
+  }
+
+  bool popParameterChange(mplug::ParameterChange& out) override
+  {
+    return mEditorParamFifo.pop(out);
+  }
+
+  bool consumeFullRefresh() override { return mEditorNeedsFullRefresh.exchange(false); }
+
+  mplug::EditorHost* getEditorHost() { return this; }
+
   // MPlugAUEditorHost interface implementation
   bool hasEditor() const override
   {
@@ -1295,6 +1405,11 @@ public:
   {
     if constexpr (mplug::hasEditor<PluginType>())
     {
+      // Hand the plugin its upward channel to the host before building the editor.
+      if constexpr (requires(PluginType& p) { p.setEditorHost(static_cast<mplug::EditorHost*>(nullptr)); })
+      {
+        mPlugin.setEditorHost(getEditorHost());
+      }
       mEditorView = mPlugin.createEditor(parentView, WindowType::Cocoa);
       return mEditorView;
     }
@@ -1366,6 +1481,28 @@ private:
     return (hasOptionalInputBus || hasOptionalOutputBus) ? 2 : 1;
   }
 
+  // Format a parameter's plain value as a display string WITHOUT the unit label
+  // (the host appends the unit from AudioUnitParameterInfo). Used by
+  // kAudioUnitProperty_ParameterStringFromValue, which hosts (e.g. Ableton Live)
+  // query to render the parameter readout.
+  void formatParameterDisplay(std::size_t index, double value, char* buf, std::size_t size) const
+  {
+    std::snprintf(buf, size, "%.*f", displayPrecision(PluginType::parameterInfo(index).unit), value);
+  }
+
+  // Tell the host (and any parameter listeners) about a UI-originated parameter
+  // value change or gesture, so automation records correctly.
+  void notifyHostParameterEvent(std::size_t index, AudioUnitEventType eventType)
+  {
+    AudioUnitEvent event{};
+    event.mEventType = eventType;
+    event.mArgument.mParameter.mAudioUnit = mInstance;
+    event.mArgument.mParameter.mParameterID = static_cast<AudioUnitParameterID>(index);
+    event.mArgument.mParameter.mScope = kAudioUnitScope_Global;
+    event.mArgument.mParameter.mElement = 0;
+    AUEventListenerNotify(nullptr, nullptr, &event);
+  }
+
   void notifyPropertyListeners(AudioUnitPropertyID property,
                                AudioUnitScope scope,
                                AudioUnitElement element)
@@ -1382,6 +1519,13 @@ private:
   }
 
   PluginType mPlugin;
+
+  // host -> UI parameter sync (drained by the editor's UI-thread poll timer).
+  // Producer is the render thread (setParameter/scheduleParameters); state
+  // restore only sets the refresh flag.
+  choc::fifo::SingleReaderSingleWriterFIFO<mplug::ParameterChange> mEditorParamFifo;
+  std::atomic<bool> mEditorNeedsFullRefresh{false};
+
   AudioComponentInstance mInstance;
   OSType mComponentType;
   OSType mComponentSubtype;
