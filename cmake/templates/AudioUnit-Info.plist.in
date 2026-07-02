@@ -26,9 +26,9 @@
 	<array>
 		<dict>
 			<key>name</key>
-			<string>@MPLUG_AU_MANUFACTURER@: @MPLUG_AU_BUNDLE_NAME@</string>
+			<string>@MPLUG_AU_MANUFACTURER@: @MPLUG_AU_DISPLAY_NAME@</string>
 			<key>description</key>
-			<string>@MPLUG_AU_BUNDLE_NAME@</string>
+			<string>@MPLUG_AU_DISPLAY_NAME@</string>
 			<key>manufacturer</key>
 			<string>@MPLUG_AU_MANUFACTURER@</string>
 			<key>type</key>

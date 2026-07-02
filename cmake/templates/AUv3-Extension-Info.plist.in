@@ -34,7 +34,7 @@
 					<key>manufacturer</key>
 					<string>@MPLUG_AUV3_MANUFACTURER@</string>
 					<key>name</key>
-					<string>MPlug: @MPLUG_AUV3_PLUGIN_CLASS@</string>
+					<string>@MPLUG_AUV3_MANUFACTURER@: @MPLUG_AUV3_DISPLAY_NAME@</string>
 					<key>sandboxSafe</key>
 					<true/>
 					<key>subtype</key>

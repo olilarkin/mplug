@@ -72,13 +72,18 @@ endif()
 function(mplug_add_vst3 target_name)
   cmake_parse_arguments(VST3
     ""
-    "PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;VENDOR;URL;EMAIL;VERSION;CATEGORY"
+    "PLUGIN_CLASS;DISPLAY_NAME;PLUGIN_HEADER;PLUGIN_ID;VENDOR;URL;EMAIL;VERSION;CATEGORY"
     "SOURCES"
     ${ARGN}
   )
 
   if(NOT VST3_PLUGIN_CLASS)
     message(FATAL_ERROR "mplug_add_vst3: PLUGIN_CLASS is required")
+  endif()
+
+  # Host-facing name (falls back to the class name).
+  if(NOT VST3_DISPLAY_NAME)
+    set(VST3_DISPLAY_NAME "${VST3_PLUGIN_CLASS}")
   endif()
 
   if(NOT VST3_PLUGIN_HEADER)
@@ -131,7 +136,7 @@ bool DeinitModule() { return true; }
 MPLUG_VST3(
   ${VST3_PLUGIN_CLASS},
   (0x${FUID_A}, 0x${FUID_B}, 0x${FUID_C}, 0x${FUID_D}),
-  \"${VST3_PLUGIN_CLASS}\",
+  \"${VST3_DISPLAY_NAME}\",
   \"${VST3_CATEGORY}\",
   \"${VST3_VERSION}\",
   \"${VST3_VENDOR}\",

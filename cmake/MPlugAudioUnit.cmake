@@ -14,13 +14,18 @@ include(MPlugDeploy)
 function(mplug_add_audiounit target_name)
   cmake_parse_arguments(AU
     ""
-    "PLUGIN_CLASS;PLUGIN_HEADER;FACTORY_NAME;IDENTIFIER;MANUFACTURER;SUBTYPE;TYPE;VERSION"
+    "PLUGIN_CLASS;DISPLAY_NAME;PLUGIN_HEADER;FACTORY_NAME;IDENTIFIER;MANUFACTURER;SUBTYPE;TYPE;VERSION"
     "SOURCES"
     ${ARGN}
   )
 
   if(NOT AU_PLUGIN_CLASS)
     message(FATAL_ERROR "mplug_add_audiounit: PLUGIN_CLASS is required")
+  endif()
+
+  # Host-facing name (falls back to the class name).
+  if(NOT AU_DISPLAY_NAME)
+    set(AU_DISPLAY_NAME "${AU_PLUGIN_CLASS}")
   endif()
 
   if(NOT AU_PLUGIN_HEADER)
@@ -60,6 +65,8 @@ function(mplug_add_audiounit target_name)
 
   # Configure Info.plist (use plugin class name, not target name with suffix)
   set(MPLUG_AU_BUNDLE_NAME ${AU_PLUGIN_CLASS})
+  # Host-facing name for the AudioComponents entry (free-form; may have spaces).
+  set(MPLUG_AU_DISPLAY_NAME "${AU_DISPLAY_NAME}")
   set(MPLUG_AU_BUNDLE_IDENTIFIER ${AU_IDENTIFIER})
   set(MPLUG_AU_VERSION ${AU_VERSION})
   set(MPLUG_AU_VERSION_HEX ${AU_VERSION_HEX})

@@ -37,6 +37,8 @@ include(MPlugVST3)
 # Parameters:
 #   NAME_PREFIX      - Base name for targets (e.g., "MPlugGain" -> MPlugGainClap, MPlugGainVST3, etc.)
 #   PLUGIN_CLASS     - C++ class name (required)
+#   DISPLAY_NAME     - Host-facing plugin name shown in DAW browsers for VST3/AU/CLAP/AUv3
+#                      (default: PLUGIN_CLASS). May contain spaces/punctuation, unlike the class.
 #   PLUGIN_HEADER    - Path to plugin header file (required)
 #   PLUGIN_ID        - Reverse-domain identifier (required, e.g., "com.mplug.gain")
 #   VERSION          - Plugin version (default: "1.0.0")
@@ -61,7 +63,7 @@ include(MPlugVST3)
 function(mplug_add_plugin name_prefix)
   cmake_parse_arguments(PLUG
     "MAX_ENABLED"
-    "PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;VERSION;VENDOR;AU_SUBTYPE;AUV3_SUBTYPE;AU_TYPE;AU_FACTORY;AU_MANUFACTURER;CLAP_DESCRIPTION;VST3_CATEGORY;VST2_ID;AAX_CATEGORY;AAX_MANUFACTURER_ID;AAX_PRODUCT_ID;AAX_TYPE_ID;APP_NAME;MAX_NAME;PYTHON_MODULE"
+    "PLUGIN_CLASS;DISPLAY_NAME;PLUGIN_HEADER;PLUGIN_ID;VERSION;VENDOR;AU_SUBTYPE;AUV3_SUBTYPE;AU_TYPE;AU_FACTORY;AU_MANUFACTURER;CLAP_DESCRIPTION;VST3_CATEGORY;VST2_ID;AAX_CATEGORY;AAX_MANUFACTURER_ID;AAX_PRODUCT_ID;AAX_TYPE_ID;APP_NAME;MAX_NAME;PYTHON_MODULE"
     "SOURCES;CLAP_FEATURES;EDITOR_SOURCES;LINK_LIBRARIES"
     ${ARGN}
   )
@@ -146,6 +148,14 @@ function(mplug_add_plugin name_prefix)
     string(STRIP "${PLUG_APP_NAME}" PLUG_APP_NAME)
   endif()
 
+  # Host-facing plugin name shown in DAW plugin browsers (VST3/AU/CLAP/AUv3).
+  # Unlike PLUGIN_CLASS (a C++ identifier that also names the binary and bundle),
+  # this is a free-form string and may contain spaces/punctuation. Defaults to
+  # the class name so existing plugins are unchanged.
+  if(NOT PLUG_DISPLAY_NAME)
+    set(PLUG_DISPLAY_NAME "${PLUG_PLUGIN_CLASS}")
+  endif()
+
   if(NOT PLUG_PYTHON_MODULE)
     # Default Python module name to lowercase plugin class
     string(TOLOWER "${PLUG_PLUGIN_CLASS}" PLUG_PYTHON_MODULE)
@@ -161,6 +171,7 @@ function(mplug_add_plugin name_prefix)
   # AudioUnit v2
   mplug_add_audiounit(${name_prefix}AUv2
     PLUGIN_CLASS ${PLUG_PLUGIN_CLASS}
+    DISPLAY_NAME "${PLUG_DISPLAY_NAME}"
     PLUGIN_HEADER ${PLUG_PLUGIN_HEADER}
     FACTORY_NAME ${PLUG_AU_FACTORY}
     IDENTIFIER "${PLUG_PLUGIN_ID}"
@@ -185,6 +196,7 @@ function(mplug_add_plugin name_prefix)
 
     mplug_add_auv3(${name_prefix}AUv3
       PLUGIN_CLASS ${PLUG_PLUGIN_CLASS}
+      DISPLAY_NAME "${PLUG_DISPLAY_NAME}"
       PLUGIN_HEADER ${PLUG_PLUGIN_HEADER}
       IDENTIFIER "${PLUG_PLUGIN_ID}"
       MANUFACTURER "${PLUG_AU_MANUFACTURER}"
@@ -203,6 +215,7 @@ function(mplug_add_plugin name_prefix)
   # CLAP
   mplug_add_clap(${name_prefix}Clap
     PLUGIN_CLASS ${PLUG_PLUGIN_CLASS}
+    DISPLAY_NAME "${PLUG_DISPLAY_NAME}"
     PLUGIN_HEADER ${PLUG_PLUGIN_HEADER}
     PLUGIN_ID "${PLUG_PLUGIN_ID}"
     VENDOR "${PLUG_VENDOR}"
@@ -218,6 +231,7 @@ function(mplug_add_plugin name_prefix)
   # VST3
   mplug_add_vst3(${name_prefix}VST3
     PLUGIN_CLASS ${PLUG_PLUGIN_CLASS}
+    DISPLAY_NAME "${PLUG_DISPLAY_NAME}"
     PLUGIN_HEADER ${PLUG_PLUGIN_HEADER}
     PLUGIN_ID "${PLUG_PLUGIN_ID}"
     VENDOR "${PLUG_VENDOR}"

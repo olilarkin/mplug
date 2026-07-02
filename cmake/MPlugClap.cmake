@@ -6,13 +6,18 @@ include(MPlugDeploy)
 function(mplug_add_clap target_name)
   cmake_parse_arguments(CLAP
     ""
-    "PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;VENDOR;URL;VERSION;DESCRIPTION"
+    "PLUGIN_CLASS;DISPLAY_NAME;PLUGIN_HEADER;PLUGIN_ID;VENDOR;URL;VERSION;DESCRIPTION"
     "SOURCES;FEATURES"
     ${ARGN}
   )
 
   if(NOT CLAP_PLUGIN_CLASS)
     message(FATAL_ERROR "mplug_add_clap: PLUGIN_CLASS is required")
+  endif()
+
+  # Host-facing name (falls back to the class name).
+  if(NOT CLAP_DISPLAY_NAME)
+    set(CLAP_DISPLAY_NAME "${CLAP_PLUGIN_CLASS}")
   endif()
 
   if(NOT CLAP_PLUGIN_HEADER)
@@ -152,7 +157,7 @@ MPLUG_CLAP(${CLAP_PLUGIN_CLASS})
     PRIVATE
       MPLUG_BUILDING_CLAP=1
       MPLUG_CLAP_ID="${CLAP_PLUGIN_ID}"
-      MPLUG_CLAP_NAME="${CLAP_PLUGIN_CLASS}"
+      MPLUG_CLAP_NAME="${CLAP_DISPLAY_NAME}"
       MPLUG_CLAP_VENDOR="${CLAP_VENDOR}"
       MPLUG_CLAP_URL="${CLAP_URL}"
       MPLUG_CLAP_VERSION="${CLAP_VERSION}"

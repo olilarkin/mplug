@@ -63,13 +63,18 @@ enable_language(Swift)
 function(mplug_add_auv3 target_name)
   cmake_parse_arguments(AUV3
     ""
-    "PLUGIN_CLASS;PLUGIN_HEADER;IDENTIFIER;MANUFACTURER;SUBTYPE;TYPE;VERSION;DESCRIPTION;TEAM_ID"
+    "PLUGIN_CLASS;DISPLAY_NAME;PLUGIN_HEADER;IDENTIFIER;MANUFACTURER;SUBTYPE;TYPE;VERSION;DESCRIPTION;TEAM_ID"
     "SOURCES"
     ${ARGN}
   )
 
   if(NOT AUV3_PLUGIN_CLASS)
     message(FATAL_ERROR "mplug_add_auv3: PLUGIN_CLASS is required")
+  endif()
+
+  # Host-facing name (falls back to the class name).
+  if(NOT AUV3_DISPLAY_NAME)
+    set(AUV3_DISPLAY_NAME "${AUV3_PLUGIN_CLASS}")
   endif()
 
   if(NOT AUV3_PLUGIN_HEADER)
@@ -132,6 +137,7 @@ function(mplug_add_auv3 target_name)
 
   # Configure template variables for plists
   set(MPLUG_AUV3_PLUGIN_CLASS ${AUV3_PLUGIN_CLASS})
+  set(MPLUG_AUV3_DISPLAY_NAME "${AUV3_DISPLAY_NAME}")
   set(MPLUG_AUV3_FRAMEWORK_NAME ${FRAMEWORK_NAME})
   set(MPLUG_AUV3_EXTENSION_NAME ${EXTENSION_NAME})
   set(MPLUG_AUV3_FRAMEWORK_IDENTIFIER ${FRAMEWORK_IDENTIFIER})
