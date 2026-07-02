@@ -1446,6 +1446,22 @@ public:
     return 300;
   }
 
+  bool editorResizable() const override
+  {
+    return mplug::editorResizable<PluginType>();
+  }
+
+  void onEditorResize(int width, int height) override
+  {
+    if constexpr (mplug::hasEditor<PluginType>())
+    {
+      if constexpr (requires(PluginType& p) { p.onEditorResize(int{}, int{}); })
+      {
+        mPlugin.onEditorResize(width, height);
+      }
+    }
+  }
+
 private:
   static constexpr std::size_t countChannelConfigurations()
   {

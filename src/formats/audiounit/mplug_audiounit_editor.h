@@ -20,6 +20,13 @@ public:
   virtual void destroyEditor() = 0;
   virtual int getDefaultEditorWidth() const = 0;
   virtual int getDefaultEditorHeight() const = 0;
+
+  // Whether the editor opts in to host-driven resizing.
+  virtual bool editorResizable() const = 0;
+
+  // Notify the plugin that the host resized the Cocoa view to width x height
+  // (logical points). Default no-op so non-resizable plugins need do nothing.
+  virtual void onEditorResize(int /*width*/, int /*height*/) {}
 };
 
 } // namespace mplug::au

@@ -667,11 +667,12 @@ protected:
     {
       return false;
     }
+    constexpr auto def = defaultEditorSize<PluginType>();
     hints->can_resize_horizontally = editorResizable<PluginType>();
     hints->can_resize_vertically = editorResizable<PluginType>();
-    hints->preserve_aspect_ratio = false;
-    hints->aspect_ratio_width = 1;
-    hints->aspect_ratio_height = 1;
+    hints->preserve_aspect_ratio = editorPreserveAspectRatio<PluginType>();
+    hints->aspect_ratio_width = def.width > 0 ? static_cast<uint32_t>(def.width) : 1;
+    hints->aspect_ratio_height = def.height > 0 ? static_cast<uint32_t>(def.height) : 1;
     return true;
   }
 
@@ -681,14 +682,11 @@ protected:
     {
       return false;
     }
-    if constexpr (requires(PluginType& p, int& w, int& h) { p.constrainEditorSize(w, h); })
-    {
-      int w = static_cast<int>(*width);
-      int h = static_cast<int>(*height);
-      mPlugin.constrainEditorSize(w, h);
-      *width = static_cast<uint32_t>(w);
-      *height = static_cast<uint32_t>(h);
-    }
+    int w = static_cast<int>(*width);
+    int h = static_cast<int>(*height);
+    applyEditorSizeConstraints(mPlugin, w, h);
+    *width = static_cast<uint32_t>(w);
+    *height = static_cast<uint32_t>(h);
     return true;
   }
 

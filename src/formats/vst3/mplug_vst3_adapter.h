@@ -218,14 +218,11 @@ public:
       return Steinberg::kResultFalse;
     }
 
-    if constexpr (requires(PluginType& p, int& w, int& h) { p.constrainEditorSize(w, h); })
-    {
-      int w = rectToCheck->getWidth();
-      int h = rectToCheck->getHeight();
-      mAdapter->getPlugin().constrainEditorSize(w, h);
-      rectToCheck->right = rectToCheck->left + w;
-      rectToCheck->bottom = rectToCheck->top + h;
-    }
+    int w = rectToCheck->getWidth();
+    int h = rectToCheck->getHeight();
+    applyEditorSizeConstraints(mAdapter->getPlugin(), w, h);
+    rectToCheck->right = rectToCheck->left + w;
+    rectToCheck->bottom = rectToCheck->top + h;
 
     return Steinberg::kResultOk;
   }

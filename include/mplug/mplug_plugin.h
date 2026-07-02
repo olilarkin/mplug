@@ -161,4 +161,77 @@ constexpr bool editorResizable()
   return false;
 }
 
+// Minimum / maximum editor size (in logical pixels). A zero on either axis means
+// "unconstrained" on that axis. Plugins opt in by declaring a static
+// editorMinSize()/editorMaxSize() returning EditorSize.
+template<Plugin T>
+constexpr EditorSize editorMinSize()
+{
+  if constexpr (requires { { T::editorMinSize() } -> std::same_as<EditorSize>; })
+  {
+    return T::editorMinSize();
+  }
+  return {0, 0};
+}
+
+template<Plugin T>
+constexpr EditorSize editorMaxSize()
+{
+  if constexpr (requires { { T::editorMaxSize() } -> std::same_as<EditorSize>; })
+  {
+    return T::editorMaxSize();
+  }
+  return {0, 0};
+}
+
+// When true, the editor's aspect ratio is locked to defaultEditorSize()'s ratio
+// during resize. Plugins opt in by declaring static editorPreserveAspectRatio().
+template<Plugin T>
+constexpr bool editorPreserveAspectRatio()
+{
+  if constexpr (requires { { T::editorPreserveAspectRatio() } -> std::convertible_to<bool>; })
+  {
+    return T::editorPreserveAspectRatio();
+  }
+  return false;
+}
+
+// Apply a plugin's editor size constraints to a host-proposed (w, h), in place.
+//
+// A plugin that needs full control can define a constrainEditorSize(int&, int&)
+// member; it wins outright. Otherwise we (optionally) snap to defaultEditorSize()'s
+// aspect ratio, then clamp to the declared min/max. Every format wrapper that
+// negotiates editor size with the host routes through this so the constraint
+// policy lives in one place.
+template<Plugin T>
+inline void applyEditorSizeConstraints(T& plugin, int& w, int& h)
+{
+  if constexpr (requires(T& p, int& a, int& b) { p.constrainEditorSize(a, b); })
+  {
+    plugin.constrainEditorSize(w, h);
+    return;
+  }
+
+  if constexpr (editorPreserveAspectRatio<T>())
+  {
+    constexpr auto def = defaultEditorSize<T>();
+    if constexpr (def.width > 0 && def.height > 0)
+    {
+      // Derive height from width so the locked ratio is preserved.
+      h = (w * def.height) / def.width;
+    }
+  }
+
+  constexpr auto mn = editorMinSize<T>();
+  constexpr auto mx = editorMaxSize<T>();
+  if (mn.width > 0 && w < mn.width)
+    w = mn.width;
+  if (mn.height > 0 && h < mn.height)
+    h = mn.height;
+  if (mx.width > 0 && w > mx.width)
+    w = mx.width;
+  if (mx.height > 0 && h > mx.height)
+    h = mx.height;
+}
+
 } // namespace mplug
