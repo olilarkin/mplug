@@ -123,16 +123,29 @@ MPLUG_CLAP(${CLAP_PLUGIN_CLASS})
     # On Linux/Windows, CLAP plugins are .clap shared libraries. Set OUTPUT_NAME
     # to the plugin class (as on macOS) so the file is "<Class>.clap" rather than
     # the raw target name ("<Class>Clap.clap").
+    # Set the per-config *_<CONFIG> output-dir variants too (mirroring VST3), not
+    # just the config-agnostic one. On multi-config generators (Visual Studio,
+    # used for the Windows ARM64/ARM64EC cross-builds) CMake otherwise appends the
+    # config name, landing the .clap in out/Release/ instead of out/ — diverging
+    # from the flat out/ layout the single-config Ninja x64 build produces.
     set_target_properties(${target_name} PROPERTIES
       PREFIX ""
       SUFFIX ".clap"
       OUTPUT_NAME "${CLAP_PLUGIN_CLASS}"
       LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out"
+      LIBRARY_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/out"
+      LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/out"
+      LIBRARY_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}/out"
+      LIBRARY_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_BINARY_DIR}/out"
       # The loadable module is out/<Class>.clap. MSVC also emits an unused import
       # lib/.exp; give it a unique name AND a build-dir home so it neither
       # collides with the VST3's "<Class>.lib"/".exp" nor pollutes out/.
       ARCHIVE_OUTPUT_NAME "${target_name}"
       ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/import-lib"
+      ARCHIVE_OUTPUT_DIRECTORY_DEBUG "${CMAKE_CURRENT_BINARY_DIR}/import-lib"
+      ARCHIVE_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_BINARY_DIR}/import-lib"
+      ARCHIVE_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_CURRENT_BINARY_DIR}/import-lib"
+      ARCHIVE_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_CURRENT_BINARY_DIR}/import-lib"
     )
   endif()
 

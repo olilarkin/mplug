@@ -292,8 +292,16 @@ int main(int argc, const char* argv[])
     )
 
   elseif(WIN32)
+    # Set the per-config *_<CONFIG> variants too, so multi-config generators
+    # (Visual Studio, used for the Windows ARM64/ARM64EC cross-builds) put the
+    # .exe straight in out/ rather than out/Release/ — matching the flat layout
+    # the single-config Ninja x64 build produces.
     set_target_properties(${target_name} PROPERTIES
       RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out"
+      RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/out"
+      RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/out"
+      RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}/out"
+      RUNTIME_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_BINARY_DIR}/out"
       OUTPUT_NAME "${APP_APP_NAME}"
     )
 
