@@ -14,7 +14,7 @@ include(MPlugDeploy)
 function(mplug_add_audiounit target_name)
   cmake_parse_arguments(AU
     ""
-    "PLUGIN_CLASS;DISPLAY_NAME;PLUGIN_HEADER;FACTORY_NAME;IDENTIFIER;MANUFACTURER;VENDOR;SUBTYPE;TYPE;VERSION"
+    "PLUGIN_CLASS;DISPLAY_NAME;PLUGIN_HEADER;FACTORY_NAME;IDENTIFIER;MANUFACTURER;VENDOR;BUNDLE_NAME;SUBTYPE;TYPE;VERSION"
     "SOURCES"
     ${ARGN}
   )
@@ -50,6 +50,12 @@ function(mplug_add_audiounit target_name)
     set(AU_VENDOR "${AU_MANUFACTURER}")
   endif()
 
+  # Artifact/bundle file name (free-form, e.g. "my-plug"); the C++ class keeps
+  # naming code-level identifiers (factory functions, entry points).
+  if(NOT AU_BUNDLE_NAME)
+    set(AU_BUNDLE_NAME "${AU_PLUGIN_CLASS}")
+  endif()
+
   if(NOT AU_SUBTYPE)
     message(FATAL_ERROR "mplug_add_audiounit: SUBTYPE is required (4-char code)")
   endif()
@@ -70,7 +76,7 @@ function(mplug_add_audiounit target_name)
   math(EXPR AU_VERSION_HEX "(${VERSION_MAJOR} << 16) | (${VERSION_MINOR} << 8) | ${VERSION_PATCH}")
 
   # Configure Info.plist (use plugin class name, not target name with suffix)
-  set(MPLUG_AU_BUNDLE_NAME ${AU_PLUGIN_CLASS})
+  set(MPLUG_AU_BUNDLE_NAME ${AU_BUNDLE_NAME})
   # Host-facing name for the AudioComponents entry (free-form; may have spaces).
   set(MPLUG_AU_DISPLAY_NAME "${AU_DISPLAY_NAME}")
   set(MPLUG_AU_BUNDLE_IDENTIFIER ${AU_IDENTIFIER})
@@ -114,7 +120,7 @@ MPLUG_AUDIOUNIT_FULL(${AU_PLUGIN_CLASS}, ${AU_FACTORY_NAME}, \"${AU_IDENTIFIER}\
     BUNDLE_EXTENSION "component"
     MACOSX_BUNDLE_INFO_PLIST "${INFO_PLIST_OUT}"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out"
-    OUTPUT_NAME "${AU_PLUGIN_CLASS}"
+    OUTPUT_NAME "${AU_BUNDLE_NAME}"
     XCODE_ATTRIBUTE_WRAPPER_EXTENSION "component"
     XCODE_ATTRIBUTE_GENERATE_PKGINFO_FILE "YES"
     XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC "YES"
@@ -170,7 +176,7 @@ MPLUG_AUDIOUNIT_FULL(${AU_PLUGIN_CLASS}, ${AU_FACTORY_NAME}, \"${AU_IDENTIFIER}\
   mplug_deploy_plugin(${target_name}
     FORMAT AU
     BUNDLE_PATH "$<TARGET_BUNDLE_DIR:${target_name}>"
-    PLUGIN_NAME "${AU_PLUGIN_CLASS}.component"
+    PLUGIN_NAME "${AU_BUNDLE_NAME}.component"
   )
 
 endfunction()

@@ -72,7 +72,7 @@ endif()
 function(mplug_add_vst3 target_name)
   cmake_parse_arguments(VST3
     ""
-    "PLUGIN_CLASS;DISPLAY_NAME;PLUGIN_HEADER;PLUGIN_ID;VENDOR;URL;EMAIL;VERSION;CATEGORY"
+    "PLUGIN_CLASS;DISPLAY_NAME;PLUGIN_HEADER;PLUGIN_ID;BUNDLE_NAME;VENDOR;URL;EMAIL;VERSION;CATEGORY"
     "SOURCES"
     ${ARGN}
   )
@@ -96,6 +96,12 @@ function(mplug_add_vst3 target_name)
 
   if(NOT VST3_VENDOR)
     set(VST3_VENDOR "MPlug")
+  endif()
+
+  # Artifact/bundle file name (free-form, e.g. "my-plug"); the C++ class keeps
+  # naming code-level identifiers (factory functions, entry points).
+  if(NOT VST3_BUNDLE_NAME)
+    set(VST3_BUNDLE_NAME "${VST3_PLUGIN_CLASS}")
   endif()
 
   if(NOT VST3_URL)
@@ -163,13 +169,13 @@ MPLUG_VST3(
       BUNDLE TRUE
       BUNDLE_EXTENSION "vst3"
       LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out"
-      OUTPUT_NAME "${VST3_PLUGIN_CLASS}"
+      OUTPUT_NAME "${VST3_BUNDLE_NAME}"
       XCODE_ATTRIBUTE_WRAPPER_EXTENSION "vst3"
       XCODE_ATTRIBUTE_GENERATE_PKGINFO_FILE "YES"
     )
 
     # Configure Info.plist for macOS bundle
-    set(MPLUG_VST3_BUNDLE_NAME ${VST3_PLUGIN_CLASS})
+    set(MPLUG_VST3_BUNDLE_NAME ${VST3_BUNDLE_NAME})
     set(MPLUG_VST3_BUNDLE_ID ${VST3_PLUGIN_ID})
     set(MPLUG_VST3_VERSION ${VST3_VERSION})
 
@@ -231,10 +237,10 @@ MPLUG_VST3(
     endif()
 
     # Build directly into bundle structure
-    set(VST3_OUTPUT_DIR "${CMAKE_BINARY_DIR}/out/${VST3_PLUGIN_CLASS}.vst3/Contents/${VST3_ARCH}")
+    set(VST3_OUTPUT_DIR "${CMAKE_BINARY_DIR}/out/${VST3_BUNDLE_NAME}.vst3/Contents/${VST3_ARCH}")
 
     set_target_properties(${target_name} PROPERTIES
-      OUTPUT_NAME "${VST3_PLUGIN_CLASS}"
+      OUTPUT_NAME "${VST3_BUNDLE_NAME}"
       SUFFIX ".vst3"
       LIBRARY_OUTPUT_DIRECTORY "${VST3_OUTPUT_DIR}"
       LIBRARY_OUTPUT_DIRECTORY_DEBUG "${VST3_OUTPUT_DIR}"
@@ -246,7 +252,7 @@ MPLUG_VST3(
     # Create Resources folder for bundle completeness
     add_custom_command(TARGET ${target_name} POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E make_directory
-        "${CMAKE_BINARY_DIR}/out/${VST3_PLUGIN_CLASS}.vst3/Contents/Resources"
+        "${CMAKE_BINARY_DIR}/out/${VST3_BUNDLE_NAME}.vst3/Contents/Resources"
       COMMENT "Creating VST3 bundle structure for ${VST3_PLUGIN_CLASS}"
     )
 
@@ -261,11 +267,11 @@ MPLUG_VST3(
     set(VST3_ARCH "${LINUX_ARCH}-linux")
 
     # Build directly into bundle structure
-    set(VST3_OUTPUT_DIR "${CMAKE_BINARY_DIR}/out/${VST3_PLUGIN_CLASS}.vst3/Contents/${VST3_ARCH}")
+    set(VST3_OUTPUT_DIR "${CMAKE_BINARY_DIR}/out/${VST3_BUNDLE_NAME}.vst3/Contents/${VST3_ARCH}")
 
     set_target_properties(${target_name} PROPERTIES
       PREFIX ""
-      OUTPUT_NAME "${VST3_PLUGIN_CLASS}"
+      OUTPUT_NAME "${VST3_BUNDLE_NAME}"
       SUFFIX ".so"
       LIBRARY_OUTPUT_DIRECTORY "${VST3_OUTPUT_DIR}"
     )
@@ -273,7 +279,7 @@ MPLUG_VST3(
     # Create Resources folder
     add_custom_command(TARGET ${target_name} POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E make_directory
-        "${CMAKE_BINARY_DIR}/out/${VST3_PLUGIN_CLASS}.vst3/Contents/Resources"
+        "${CMAKE_BINARY_DIR}/out/${VST3_BUNDLE_NAME}.vst3/Contents/Resources"
       COMMENT "Creating VST3 bundle structure for ${VST3_PLUGIN_CLASS}"
     )
   endif()
@@ -299,13 +305,13 @@ MPLUG_VST3(
   if(APPLE)
     set(VST3_BUNDLE_PATH "$<TARGET_BUNDLE_DIR:${target_name}>")
   else()
-    set(VST3_BUNDLE_PATH "${CMAKE_BINARY_DIR}/out/${VST3_PLUGIN_CLASS}.vst3")
+    set(VST3_BUNDLE_PATH "${CMAKE_BINARY_DIR}/out/${VST3_BUNDLE_NAME}.vst3")
   endif()
 
   mplug_deploy_plugin(${target_name}
     FORMAT VST3
     BUNDLE_PATH "${VST3_BUNDLE_PATH}"
-    PLUGIN_NAME "${VST3_PLUGIN_CLASS}.vst3"
+    PLUGIN_NAME "${VST3_BUNDLE_NAME}.vst3"
   )
 
 endfunction()

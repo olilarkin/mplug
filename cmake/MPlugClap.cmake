@@ -6,7 +6,7 @@ include(MPlugDeploy)
 function(mplug_add_clap target_name)
   cmake_parse_arguments(CLAP
     ""
-    "PLUGIN_CLASS;DISPLAY_NAME;PLUGIN_HEADER;PLUGIN_ID;VENDOR;URL;VERSION;DESCRIPTION"
+    "PLUGIN_CLASS;DISPLAY_NAME;PLUGIN_HEADER;PLUGIN_ID;BUNDLE_NAME;VENDOR;URL;VERSION;DESCRIPTION"
     "SOURCES;FEATURES"
     ${ARGN}
   )
@@ -30,6 +30,12 @@ function(mplug_add_clap target_name)
 
   if(NOT CLAP_VENDOR)
     set(CLAP_VENDOR "MPlug")
+  endif()
+
+  # Artifact/bundle file name (free-form, e.g. "my-plug"); the C++ class keeps
+  # naming code-level identifiers (factory functions, entry points).
+  if(NOT CLAP_BUNDLE_NAME)
+    set(CLAP_BUNDLE_NAME "${CLAP_PLUGIN_CLASS}")
   endif()
 
   if(NOT CLAP_URL)
@@ -75,13 +81,13 @@ MPLUG_CLAP(${CLAP_PLUGIN_CLASS})
       BUNDLE TRUE
       BUNDLE_EXTENSION "clap"
       LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out"
-      OUTPUT_NAME "${CLAP_PLUGIN_CLASS}"
+      OUTPUT_NAME "${CLAP_BUNDLE_NAME}"
       XCODE_ATTRIBUTE_WRAPPER_EXTENSION "clap"
       XCODE_ATTRIBUTE_GENERATE_PKGINFO_FILE "YES"
     )
 
     # Configure Info.plist for macOS bundle
-    set(MPLUG_CLAP_BUNDLE_NAME ${CLAP_PLUGIN_CLASS})
+    set(MPLUG_CLAP_BUNDLE_NAME ${CLAP_BUNDLE_NAME})
     set(MPLUG_CLAP_BUNDLE_IDENTIFIER ${CLAP_PLUGIN_ID})
     set(MPLUG_CLAP_VERSION ${CLAP_VERSION})
 
@@ -131,7 +137,7 @@ MPLUG_CLAP(${CLAP_PLUGIN_CLASS})
     set_target_properties(${target_name} PROPERTIES
       PREFIX ""
       SUFFIX ".clap"
-      OUTPUT_NAME "${CLAP_PLUGIN_CLASS}"
+      OUTPUT_NAME "${CLAP_BUNDLE_NAME}"
       LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out"
       LIBRARY_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/out"
       LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/out"
@@ -188,7 +194,7 @@ MPLUG_CLAP(${CLAP_PLUGIN_CLASS})
   mplug_deploy_plugin(${target_name}
     FORMAT CLAP
     BUNDLE_PATH "${CLAP_BUNDLE_PATH}"
-    PLUGIN_NAME "${CLAP_PLUGIN_CLASS}.clap"
+    PLUGIN_NAME "${CLAP_BUNDLE_NAME}.clap"
   )
 
 endfunction()

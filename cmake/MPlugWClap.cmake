@@ -9,10 +9,16 @@ endif()
 function(mplug_add_wclap target_name)
   cmake_parse_arguments(WCLAP
     ""
-    "PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;VENDOR;URL;VERSION;DESCRIPTION"
+    "PLUGIN_CLASS;PLUGIN_HEADER;PLUGIN_ID;BUNDLE_NAME;VENDOR;URL;VERSION;DESCRIPTION"
     "SOURCES;FEATURES"
     ${ARGN}
   )
+
+  # Artifact/bundle file name (free-form, e.g. "my-plug"); the C++ class keeps
+  # naming code-level identifiers (factory functions, entry points).
+  if(NOT WCLAP_BUNDLE_NAME)
+    set(WCLAP_BUNDLE_NAME "${WCLAP_PLUGIN_CLASS}")
+  endif()
 
   if(NOT WCLAP_PLUGIN_CLASS)
     message(FATAL_ERROR "mplug_add_wclap: PLUGIN_CLASS is required")
@@ -93,7 +99,7 @@ MPLUG_WCLAP(${WCLAP_PLUGIN_CLASS})
   set_target_properties(${target_name} PROPERTIES
     OUTPUT_NAME "module"
     SUFFIX ".wasm"
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out/${WCLAP_PLUGIN_CLASS}.wclap"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out/${WCLAP_BUNDLE_NAME}.wclap"
   )
 
   # Include paths
