@@ -14,7 +14,7 @@ include(MPlugDeploy)
 function(mplug_add_audiounit target_name)
   cmake_parse_arguments(AU
     ""
-    "PLUGIN_CLASS;DISPLAY_NAME;PLUGIN_HEADER;FACTORY_NAME;IDENTIFIER;MANUFACTURER;SUBTYPE;TYPE;VERSION"
+    "PLUGIN_CLASS;DISPLAY_NAME;PLUGIN_HEADER;FACTORY_NAME;IDENTIFIER;MANUFACTURER;VENDOR;SUBTYPE;TYPE;VERSION"
     "SOURCES"
     ${ARGN}
   )
@@ -44,6 +44,12 @@ function(mplug_add_audiounit target_name)
     set(AU_MANUFACTURER "MPlg")
   endif()
 
+  # Human-readable vendor for the host-facing "Vendor: Name" string; the
+  # 4-char MANUFACTURER code stays the component's manufacturer OSType.
+  if(NOT AU_VENDOR)
+    set(AU_VENDOR "${AU_MANUFACTURER}")
+  endif()
+
   if(NOT AU_SUBTYPE)
     message(FATAL_ERROR "mplug_add_audiounit: SUBTYPE is required (4-char code)")
   endif()
@@ -71,6 +77,7 @@ function(mplug_add_audiounit target_name)
   set(MPLUG_AU_VERSION ${AU_VERSION})
   set(MPLUG_AU_VERSION_HEX ${AU_VERSION_HEX})
   set(MPLUG_AU_MANUFACTURER ${AU_MANUFACTURER})
+  set(MPLUG_AU_VENDOR "${AU_VENDOR}")
   set(MPLUG_AU_SUBTYPE ${AU_SUBTYPE})
   set(MPLUG_AU_TYPE ${AU_TYPE})
   set(MPLUG_AU_FACTORY_NAME ${AU_FACTORY_NAME})

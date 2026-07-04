@@ -63,7 +63,7 @@ enable_language(Swift)
 function(mplug_add_auv3 target_name)
   cmake_parse_arguments(AUV3
     ""
-    "PLUGIN_CLASS;DISPLAY_NAME;PLUGIN_HEADER;IDENTIFIER;MANUFACTURER;SUBTYPE;TYPE;VERSION;DESCRIPTION;TEAM_ID"
+    "PLUGIN_CLASS;DISPLAY_NAME;PLUGIN_HEADER;IDENTIFIER;MANUFACTURER;VENDOR;SUBTYPE;TYPE;VERSION;DESCRIPTION;TEAM_ID"
     "SOURCES"
     ${ARGN}
   )
@@ -87,6 +87,12 @@ function(mplug_add_auv3 target_name)
 
   if(NOT AUV3_MANUFACTURER)
     set(AUV3_MANUFACTURER "MPlg")
+  endif()
+
+  # Human-readable vendor for the host-facing "Vendor: Name" string; the
+  # 4-char MANUFACTURER code stays the component's manufacturer OSType.
+  if(NOT AUV3_VENDOR)
+    set(AUV3_VENDOR "${AUV3_MANUFACTURER}")
   endif()
 
   if(NOT AUV3_SUBTYPE)
@@ -145,6 +151,7 @@ function(mplug_add_auv3 target_name)
   set(MPLUG_AUV3_VERSION ${AUV3_VERSION})
   set(MPLUG_AUV3_VERSION_HEX ${AUV3_VERSION_HEX})
   set(MPLUG_AUV3_MANUFACTURER ${AUV3_MANUFACTURER})
+  set(MPLUG_AUV3_VENDOR "${AUV3_VENDOR}")
   set(MPLUG_AUV3_SUBTYPE ${AUV3_SUBTYPE})
   set(MPLUG_AUV3_TYPE ${AUV3_TYPE})
   set(MPLUG_AUV3_TAG ${AUV3_TAG})
