@@ -21,7 +21,7 @@
 	url = https://github.com/apple/AudioUnitSDK.git
 [submodule "modules/choc"]
 	path = modules/choc
-	url = https://github.com/iPlug3/choc.git
+	url = git@github.com:iPlug3/choc.git
 [submodule "modules/clap-validator"]
 	path = modules/clap-validator
 	url = https://github.com/free-audio/clap-validator.git
