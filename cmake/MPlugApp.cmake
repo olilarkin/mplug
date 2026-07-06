@@ -82,6 +82,7 @@ function(mplug_add_app target_name)
 #include \"mplug_app_settings.h\"
 
 #include <choc/audio/io/choc_RtAudioPlayer.h>
+#include <choc/gui/choc_DesktopWindow.h>
 #include <choc/gui/choc_MessageLoop.h>
 #include <iostream>
 
@@ -90,6 +91,12 @@ static constexpr const char* kAppName = \"${APP_APP_NAME}\";
 int main(int argc, const char* argv[])
 {
   using PluginType = ${APP_PLUGIN_CLASS};
+
+  // Mark the process per-monitor DPI-aware before any window is created.
+  // Without this, a standalone .exe runs DPI-unaware and Windows bitmap-stretches
+  // the whole window (including the WebView2 content) on scaled displays, giving a
+  // blurry low-DPI look. Must run before the first HWND exists. No-op off Windows.
+  choc::ui::setWindowsDPIAwareness();
 
   // Parse command line arguments
   auto parsed = mplug::app::parseArguments<PluginType>(argc, argv);
