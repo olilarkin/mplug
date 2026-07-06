@@ -85,11 +85,8 @@ public:
   explicit Vst3PluginView(Vst3Adapter<PluginType>* adapter)
     : mAdapter(adapter)
   {
-    const auto size = defaultEditorSize<PluginType>();
-    rect.left = 0;
-    rect.top = 0;
-    rect.right = size.width;
-    rect.bottom = size.height;
+    mLogicalSize = defaultEditorSize<PluginType>();
+    updateRectFromLogical();
   }
 
   ~Vst3PluginView() override
@@ -176,6 +173,15 @@ public:
       return Steinberg::kResultFalse;
     }
 
+    // Fit the native child window to the current physical rect. This covers the
+    // case where the host set the DPI scale factor after the plugin already sized
+    // its window (or a plugin backend that sizes in logical pixels): getSize()
+    // reports the scaled rect, so the child must match it.
+    if constexpr (requires(PluginType& p) { p.onEditorResize(int{}, int{}); })
+    {
+      mAdapter->getPlugin().onEditorResize(rect.getWidth(), rect.getHeight());
+    }
+
     return CPluginView::attached(parent, type);
   }
 
@@ -198,6 +204,11 @@ public:
 
     rect = *newSize;
 
+    // The host reports the new size in physical pixels; remember the logical size
+    // so it survives a later DPI-scale change.
+    mLogicalSize.width = toLogicalPixels(rect.getWidth(), dpiScale());
+    mLogicalSize.height = toLogicalPixels(rect.getHeight(), dpiScale());
+
     if constexpr (requires(PluginType& p) { p.onEditorResize(int{}, int{}); })
     {
       mAdapter->getPlugin().onEditorResize(rect.getWidth(), rect.getHeight());
@@ -218,11 +229,13 @@ public:
       return Steinberg::kResultFalse;
     }
 
-    int w = rectToCheck->getWidth();
-    int h = rectToCheck->getHeight();
+    // The host proposes a size in physical pixels; the plugin's constraints
+    // (min/max/aspect) are declared in logical pixels — convert, clamp, convert back.
+    int w = toLogicalPixels(rectToCheck->getWidth(), dpiScale());
+    int h = toLogicalPixels(rectToCheck->getHeight(), dpiScale());
     applyEditorSizeConstraints(mAdapter->getPlugin(), w, h);
-    rectToCheck->right = rectToCheck->left + w;
-    rectToCheck->bottom = rectToCheck->top + h;
+    rectToCheck->right = rectToCheck->left + toPhysicalPixels(w, dpiScale());
+    rectToCheck->bottom = rectToCheck->top + toPhysicalPixels(h, dpiScale());
 
     return Steinberg::kResultOk;
   }
@@ -230,6 +243,11 @@ public:
   // IPlugViewContentScaleSupport (Windows DPI)
   Steinberg::tresult PLUGIN_API setContentScaleFactor(ScaleFactor factor) override
   {
+    if (factor <= 0.0f)
+    {
+      return Steinberg::kResultFalse;
+    }
+
     mScaleFactor = factor;
 
     if constexpr (requires(PluginType& p) { p.setEditorScale(float{}); })
@@ -237,8 +255,15 @@ public:
       mAdapter->getPlugin().setEditorScale(factor);
     }
 
-    // If we have a plugFrame, we may need to resize the view
-    // based on the new scale factor
+    // Recompute the physical rect for the new scale, keeping the logical size
+    // fixed, and ask the host to resize the view to match. The host then drives
+    // the round-trip back through onSize(), which re-fits the native child window.
+    updateRectFromLogical();
+    if (plugFrame)
+    {
+      plugFrame->resizeView(this, &rect);
+    }
+
     return Steinberg::kResultOk;
   }
 
@@ -253,9 +278,30 @@ public:
   DELEGATE_REFCOUNT(CPluginView)
 
 private:
+  // The DPI scale factor is only meaningful on Windows, where the plugin-GUI
+  // window API uses physical pixels. On macOS/Linux the window API is logical, so
+  // sizing stays 1:1 regardless of any scale the host might report.
+  double dpiScale() const
+  {
+#if defined(_WIN32)
+    return mScaleFactor;
+#else
+    return 1.0;
+#endif
+  }
+
+  void updateRectFromLogical()
+  {
+    rect.left = 0;
+    rect.top = 0;
+    rect.right = toPhysicalPixels(mLogicalSize.width, dpiScale());
+    rect.bottom = toPhysicalPixels(mLogicalSize.height, dpiScale());
+  }
+
   Vst3Adapter<PluginType>* mAdapter = nullptr;
   void* mEditorView = nullptr;
   ScaleFactor mScaleFactor = 1.0f;
+  EditorSize mLogicalSize{};  // current editor size in logical pixels
 };
 
 template<Plugin PluginType>

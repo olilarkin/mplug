@@ -611,7 +611,7 @@ protected:
       return false;
     }
     mEditorApi = api;
-    mEditorSize = defaultEditorSize<PluginType>();
+    mLogicalSize = defaultEditorSize<PluginType>();
     return true;
   }
 
@@ -651,8 +651,10 @@ protected:
     {
       return false;
     }
-    *width = static_cast<uint32_t>(mEditorSize.width);
-    *height = static_cast<uint32_t>(mEditorSize.height);
+    // The win32 window API uses physical pixels; scale the logical size up by the
+    // host-reported DPI factor (1.0 on macOS/Linux, whose APIs are logical).
+    *width = static_cast<uint32_t>(toPhysicalPixels(mLogicalSize.width, dpiScale()));
+    *height = static_cast<uint32_t>(toPhysicalPixels(mLogicalSize.height, dpiScale()));
     return true;
   }
 
@@ -682,11 +684,13 @@ protected:
     {
       return false;
     }
-    int w = static_cast<int>(*width);
-    int h = static_cast<int>(*height);
+    // Host proposes physical pixels; the plugin's constraints are in logical
+    // pixels — convert down, clamp, convert back up.
+    int w = toLogicalPixels(static_cast<int>(*width), dpiScale());
+    int h = toLogicalPixels(static_cast<int>(*height), dpiScale());
     applyEditorSizeConstraints(mPlugin, w, h);
-    *width = static_cast<uint32_t>(w);
-    *height = static_cast<uint32_t>(h);
+    *width = static_cast<uint32_t>(toPhysicalPixels(w, dpiScale()));
+    *height = static_cast<uint32_t>(toPhysicalPixels(h, dpiScale()));
     return true;
   }
 
@@ -696,11 +700,14 @@ protected:
     {
       return false;
     }
-    mEditorSize.width = static_cast<int>(width);
-    mEditorSize.height = static_cast<int>(height);
+    // The host gives the new size in physical pixels; remember the logical size so
+    // it survives a later DPI-scale change, and hand the physical size to the
+    // plugin's native child window.
+    mLogicalSize.width = toLogicalPixels(static_cast<int>(width), dpiScale());
+    mLogicalSize.height = toLogicalPixels(static_cast<int>(height), dpiScale());
     if constexpr (requires(PluginType& p) { p.onEditorResize(int{}, int{}); })
     {
-      mPlugin.onEditorResize(mEditorSize.width, mEditorSize.height);
+      mPlugin.onEditorResize(static_cast<int>(width), static_cast<int>(height));
     }
     return true;
   }
@@ -753,7 +760,21 @@ protected:
       }
 
       mEditorView = mPlugin.createEditor(parentView, windowType);
-      return mEditorView != nullptr;
+      if (!mEditorView)
+      {
+        return false;
+      }
+
+      // Fit the native child window to the current physical size. Covers a host
+      // that set the DPI scale after the plugin sized its window, or a backend
+      // that sizes in logical pixels — guiGetSize() reports the scaled size, so
+      // the child window must match it.
+      if constexpr (requires(PluginType& p) { p.onEditorResize(int{}, int{}); })
+      {
+        mPlugin.onEditorResize(toPhysicalPixels(mLogicalSize.width, dpiScale()),
+                               toPhysicalPixels(mLogicalSize.height, dpiScale()));
+      }
+      return true;
     }
   }
 
@@ -1050,10 +1071,22 @@ private:
   std::vector<Sample> mSilenceBuffer;
   std::vector<Sample> mDiscardBuffer;
 
+  // The DPI scale factor only affects sizing on Windows, whose plugin-GUI window
+  // API uses physical pixels. macOS/Linux window APIs are logical (HiDPI handled
+  // by the OS), so hosts leave the scale at 1.0 there and sizing stays 1:1.
+  double dpiScale() const
+  {
+#if defined(_WIN32)
+    return mEditorScale;
+#else
+    return 1.0;
+#endif
+  }
+
   // Editor state
   void* mEditorView = nullptr;
   const char* mEditorApi = nullptr;
-  EditorSize mEditorSize{};
+  EditorSize mLogicalSize{};  // current editor size in logical pixels
   float mEditorScale = 1.0f;
 };
 

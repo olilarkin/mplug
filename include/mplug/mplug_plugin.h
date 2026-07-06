@@ -2,6 +2,7 @@
 
 #include "mplug_types.h"
 
+#include <cmath>
 #include <concepts>
 #include <cstddef>
 #include <string_view>
@@ -137,6 +138,26 @@ constexpr EditorSize defaultEditorSize()
     return T::defaultEditorSize();
   }
   return {0, 0};
+}
+
+// Logical <-> physical pixel conversion for high-DPI displays.
+//
+// A plugin declares its editor sizes (default/min/max) in *logical* pixels. On
+// Windows the plugin-GUI window APIs (VST3 IPlugView rect, CLAP win32 get/set_size)
+// speak *physical* pixels, and the host reports the display scale factor via
+// IPlugViewContentScaleSupport::setContentScaleFactor / clap gui set_scale. These
+// convert between the two spaces so the reported size and the native child window
+// come up at the right physical size on scaled displays. macOS/Linux window APIs
+// use logical pixels and handle HiDPI themselves, so hosts leave the scale at 1.0
+// there and these are inert.
+inline int toPhysicalPixels(int logical, double scale)
+{
+  return static_cast<int>(std::lround(logical * scale));
+}
+
+inline int toLogicalPixels(int physical, double scale)
+{
+  return scale > 0.0 ? static_cast<int>(std::lround(physical / scale)) : physical;
 }
 
 // Helper to get plugin latency in samples (0 if not declared)
