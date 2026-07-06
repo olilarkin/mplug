@@ -105,6 +105,13 @@ endif()
 if(NOT EMSCRIPTEN)
   set(LIBREMIDI_EXAMPLES OFF CACHE BOOL "" FORCE)
   set(LIBREMIDI_TESTS OFF CACHE BOOL "" FORCE)
+  # The WinUWP/WinMIDI back-ends need cppwinrt headers generated from the Windows
+  # SDK, which only works with MSVC + the Visual Studio generator. Disable them so
+  # the Clang/Ninja toolchain configures cleanly; WinMM covers MIDI on Windows.
+  if(WIN32)
+    set(LIBREMIDI_NO_WINUWP ON CACHE BOOL "" FORCE)
+    set(LIBREMIDI_NO_WINMIDI ON CACHE BOOL "" FORCE)
+  endif()
   add_subdirectory(modules/libremidi)
 endif()
 
