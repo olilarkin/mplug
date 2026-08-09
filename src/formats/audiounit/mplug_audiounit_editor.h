@@ -2,6 +2,8 @@
 
 #include <AudioUnit/AudioUnit.h>
 
+#include <memory>
+
 namespace mplug::au
 {
 
@@ -27,6 +29,21 @@ public:
   // Notify the plugin that the host resized the Cocoa view to width x height
   // (logical points). Default no-op so non-resizable plugins need do nothing.
   virtual void onEditorResize(int /*width*/, int /*height*/) {}
+
+  // Lifetime token shared with the Cocoa view. AUv2 gives the view and the
+  // AudioUnit independent lifetimes: a host may release the view before or
+  // after disposing the AU. The view keeps a copy of this flag and may only
+  // call back into the host while it reads true; the adapter's destructor
+  // flips it to false.
+  virtual std::shared_ptr<const bool> hostAliveFlag() const = 0;
+
+  // Called by the Cocoa container view when the host releases it — AUv2's only
+  // "editor window closed" signal. viewHandle is the content view handle that
+  // createEditor returned for THIS view. The adapter must tear the editor down
+  // only if that handle is still the current editor: hosts (e.g. REAPER) open a
+  // replacement view before releasing the old one, so a stale release must not
+  // destroy the newer view's editor.
+  virtual void onCocoaViewReleased(void* viewHandle) = 0;
 };
 
 } // namespace mplug::au

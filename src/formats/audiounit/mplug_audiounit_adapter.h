@@ -73,6 +73,7 @@ public:
   ~AudioUnitAdapter() override
   {
     destroyEditor();
+    *mHostAlive = false;
   }
 
   // Non-copyable
@@ -1406,6 +1407,14 @@ public:
     if constexpr (mplug::hasEditor<PluginType>())
     {
       // Hand the plugin its upward channel to the host before building the editor.
+      // Hosts (e.g. REAPER) can request a replacement view before releasing the
+      // old one. Destroy the previous editor first, or it leaks with its timers
+      // still running — and once the AU is disposed those fire into freed memory.
+      if (mEditorView)
+      {
+        destroyEditor();
+      }
+
       if constexpr (requires(PluginType& p) { p.setEditorHost(static_cast<mplug::EditorHost*>(nullptr)); })
       {
         mPlugin.setEditorHost(getEditorHost());
@@ -1425,6 +1434,21 @@ public:
         mPlugin.destroyEditor();
         mEditorView = nullptr;
       }
+    }
+  }
+
+  std::shared_ptr<const bool> hostAliveFlag() const override
+  {
+    return mHostAlive;
+  }
+
+  void onCocoaViewReleased(void* viewHandle) override
+  {
+    // Ignore stale releases: if the host already opened a replacement view,
+    // mEditorView belongs to that newer view and must stay alive.
+    if (mEditorView && mEditorView == viewHandle)
+    {
+      destroyEditor();
     }
   }
 
@@ -1591,6 +1615,11 @@ private:
 
   // Editor view handle
   void* mEditorView = nullptr;
+
+  // Shared with the Cocoa view (see MPlugAUEditorHost::hostAliveFlag): flipped
+  // to false in the destructor so a view the host releases after disposing the
+  // AU doesn't call back into freed memory.
+  const std::shared_ptr<bool> mHostAlive = std::make_shared<bool>(true);
 };
 
 } // namespace mplug::au
