@@ -187,7 +187,7 @@ function(mplug_add_plugin name_prefix)
     VERSION "${PLUG_VERSION}"
     SOURCES ${GUI_SOURCES}
   )
-  if(PLUG_LINK_LIBRARIES)
+  if(TARGET ${name_prefix}AUv2 AND PLUG_LINK_LIBRARIES)
     target_link_libraries(${name_prefix}AUv2 PRIVATE ${PLUG_LINK_LIBRARIES})
   endif()
 
