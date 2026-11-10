@@ -8,16 +8,19 @@ Gaps in the plugin abstraction, prioritized by impact.
 - Multi-bus audio I/O with BusInfo (Main, Aux, SideChain), flexible channels, surround up to 7.1
 - Parameters with name, range, flags (Automatable, Stepped, Hidden, Bypass, ReadOnly), units, value strings
 - Parameter formatting utilities (`formatParameterValue` / `parseParameterValue`)
-- State persistence with versioned binary format (magic + version + param values)
+- State persistence: auto-serialized parameters, optional `saveCustomState()`/`loadCustomState()`, or raw `saveState()`/`loadState()`
+- Static latency reporting via `T::latency()` (CLAP, VST3, AUv2, AUv3, AAX, VST2, WCLAP)
 - Optional MIDI via `processesMidi()`/`generatesMidi()` compile-time detection
-- Sample-accurate MIDI events across all formats
+- Sample-accurate MIDI input in CLAP, VST3, AAX, VST2, AUv2, AUv3
 - MIDI output via `generatesMidi()` + `midiOutput()` (CLAP, VST3, VST2, AUv2, AUv3, WCLAP, standalone app)
-- MPE support in SynthEngine/VoiceAllocator (per-channel pitch bend, pressure, timbre)
-- Optional editor with embed, resize, DPI scaling, constrain
 - Tail length via optional `tailSeconds()`, fixed or state-dependent (CLAP, VST3, VST2, AUv2, AUv3, WCLAP)
-- Adapters: CLAP, VST3, AUv2, AUv3, AAX, Standalone App, CLI, WCLAP, MCP App, Python, Faust
-- RTSan integration for real-time safety testing
 - Host transport via optional `setTransport(const TransportInfo&)`: tempo, time signature, play/record/loop state, song position (CLAP, VST3, VST2, AUv2, AUv3, AAX, WCLAP)
+- MPE support in SynthEngine/VoiceAllocator (per-channel pitch bend, pressure, timbre)
+- Optional editor with embed, resize, DPI scaling, min/max/aspect-ratio constraints
+- `EditorHost`: parameter gestures (UI → host) and host → UI parameter sync (CLAP, VST3, AUv2, VST2)
+- Float or double processing via `SampleType`
+- Adapters: CLAP, VST3, VST2, AUv2, AUv3, AAX, Standalone App, CLI, WCLAP, MCP App, Max/MSP, Python, Faust
+- RTSan integration for real-time safety testing
 
 ---
 
@@ -25,17 +28,20 @@ Gaps in the plugin abstraction, prioritized by impact.
 
 Expected by most hosts and plugin developers.
 
-### Latency Reporting
-Hardcoded to 0 in all adapters. No `T::latency()` in the Plugin concept. Plugins like lookahead limiters can't declare latency to the host.
-
-### Parameter Change Notifications (Plugin → Host)
-No `beginEdit()`/`endEdit()` gesture tracking. No way for a plugin to tell the host a parameter changed from the GUI. CLAP never writes to `out_events` in `paramsFlush()`, VST3 never calls `performEdit()`. DAW automation recording from the GUI won't work correctly without this.
-
-### Sample-Accurate Parameter Automation
-VST3 reads only the last point in each parameter queue. CLAP applies parameter values instantly. No per-sample automation ramps available to plugins.
-
 ### MIDI Output in AAX and Max
 AAX needs an output MIDI node declared in the effect description; Max has no MIDI outlet. Neither sends `midiOutput()` events.
+
+### Sample-Accurate Parameter Automation
+VST3 reads only the last point in each parameter queue. AUv2 ramped events jump straight to the end value. CLAP applies parameter values without splitting the block. No per-sample automation ramps are available to plugins.
+
+### Value Text in Format Adapters
+`mplug_parameter_format.h` is only used by the app and Max adapters. CLAP and AUv2 hand-roll their own formatting, VST3 has no `getParamStringByValue`/`getParamValueByString` override, and AUv3 passes `valueStrings:nil`. Only VST2 uses `ParameterInfo::valueStrings`. Route every adapter through `formatParameterValue`/`parseParameterValue` so enum parameters show their labels in every host.
+
+### Stable Parameter IDs
+A parameter's index is its host-facing ID in every format, and state is stored as an index-ordered vector. Reordering, inserting or removing a parameter breaks saved automation and sessions. Add an explicit stable ID to `ParameterInfo` before more plugins are written against the current API.
+
+### EditorHost in AUv3 and AAX
+Neither adapter hands an `EditorHost` to the plugin, so GUI edits are not reported to the host (no automation recording) and host-originated changes don't reach the editor.
 
 ---
 
@@ -43,26 +49,29 @@ AAX needs an output MIDI node declared in the effect description; Max has no MID
 
 Needed for more advanced plugins.
 
-### Parameter Groups / Hierarchy
-Flat parameter lists only. No `group` or `module` field in `ParameterInfo`. CLAP module path is empty, VST3 has no `IUnitInfo`. Large plugins become hard to navigate in host UIs.
+### State Versioning / Migration
+No version field or hook for plugins to handle state upgrades when parameters are added, removed, or reordered between versions. Closely tied to stable parameter IDs.
 
-### Custom State Data
-Only parameter values are serialized. No hook for saving wavetables, sample paths, IR references, or other custom binary data alongside parameters.
+### Dynamic Latency
+`T::latency()` is static and evaluated at compile time. Plugins whose latency depends on a parameter (lookahead time, oversampling quality) can't change it or notify the host.
+
+### Parameter Groups / Hierarchy
+Flat parameter lists only. No `group` or `module` field in `ParameterInfo`. CLAP module path is empty, VST3 has no `IUnitInfo`, AU has no clumps. Large plugins become hard to navigate in host UIs.
+
+### Non-Linear Parameter Scaling
+No log/exp curves in the parameter system. Normalization is always linear min–max, which makes frequency and time parameters awkward on host generic UIs and automation lanes.
 
 ### Note Expressions
 CLAP `CLAP_EVENT_NOTE_EXPRESSION` and VST3 note expression events are not bridged to the plugin. Per-note volume, pan, tuning, vibrato, and brightness are unavailable.
-
-### Value Strings in CLAP / VST3
-`ParameterInfo::valueStrings` exists and works in the app/CLI UI, but CLAP `paramsValueToText` and VST3 `toString` don't use it — they fall through to numeric formatting for enum/stepped parameters.
-
-### State Versioning / Migration
-Version field is hardcoded to 1. No mechanism for plugins to handle state upgrades when parameters are added, removed, or reordered between versions.
 
 ### Bus Activation Callbacks
 Plugins can declare optional buses but can't react when the host activates or deactivates them. Adapters track active channel counts internally but don't inform the plugin.
 
 ### Preset Management
-No user preset API, no CLAP `preset-load` extension, no VST3 program lists. Plugins can't expose factory presets to the host.
+No factory or user preset API, no CLAP `preset-load` extension, no VST3 program lists.
+
+### Linux Editors
+CLAP, VST3 and VST2 accept X11 parent windows, but no example ships a Linux editor (gain has macOS and Windows only) and the Faust editor is macOS only. There is no shared embedding helper for X11.
 
 ---
 
@@ -70,15 +79,16 @@ No user preset API, no CLAP `preset-load` extension, no VST3 program lists. Plug
 
 Nice to have for niche or advanced use cases.
 
-- **Non-linear parameter scaling** — No log/exp curves in the parameter system. Values are always linear min–max.
 - **Parameter modulation** — No CLAP `CLAP_EVENT_PARAM_MOD` support. Host can't modulate parameters separately from automation.
-- **Floating editor windows** — Only embedded editors. `guiSetTransient()` returns false.
-- **Double (64-bit) processing** — VST3 only handles `kSample32`.
+- **Floating editor windows** — Only embedded editors.
+- **AAX editor resizing** — `GetViewSize` reports the default size only.
 - **MIDI 2.0 / SysEx / Program Change** — Not in `MidiEvent` types.
 - **MPE host negotiation** — `AllocatorConfig` has MPE settings but they aren't communicated to the host via CLAP/VST3 extensions.
-- **Timer / idle callback** — No periodic callback for UI updates (meter animation, etc.). Plugins must roll their own.
+- **Timer / idle callback** — No framework-provided periodic UI callback. Editors run their own timer to drain `EditorHost::popParameterChange()`.
 - **Dynamic bus configuration** — Bus topology is fixed at compile time. Can't add/remove buses at runtime.
 - **Channel layout semantics** — Buses declare a raw channel count, not a named layout (e.g., "5.1" vs "5.1 cinema").
+- **WCLAP MIDI input** — Only note on/off events are handled; raw MIDI (CC, pitch bend, pressure) is ignored.
+- **Tail length in AAX** — `tailSeconds()` is not reported to Pro Tools.
 - **Tail change notifications** — Hosts are not told when `tailSeconds()` changes (CLAP `host_tail->changed`, AU property listeners); they see the new value the next time they query.
 - **Dirty state tracking** — No mechanism to tell the host the plugin state has changed (for save prompts).
 - **Offline / render mode** — No quality vs realtime flag in process context.
@@ -88,6 +98,7 @@ Nice to have for niche or advanced use cases.
 - **Track / context info** — No track name, color from host.
 - **Undo integration** — No host undo/redo hooks.
 - **MIDI CC to parameter mapping** — No declarative CC-to-parameter binding.
+- **Screenshot capture on Windows/Linux** — `mplug_app_capture_generic.cpp` is a stub; only macOS captures.
 
 ---
 
@@ -95,13 +106,12 @@ Nice to have for niche or advanced use cases.
 
 ### VST3
 - `IParamValueQueue` — sample-accurate automation (currently only last point read)
+- `getParamStringByValue` / `getParamValueByString` — value text
 - `INoteExpressionController` — note expressions
 - `IUnitInfo` — parameter groups and program lists
 - `IMidiMapping` — CC-to-parameter
-- `kSample64` — double processing
 
 ### CLAP
-- `CLAP_EXT_LATENCY` / `CLAP_EXT_TAIL`
 - `CLAP_EVENT_PARAM_MOD` — parameter modulation
 - `CLAP_EVENT_NOTE_EXPRESSION` — note expressions
 - `CLAP_EXT_VOICE_INFO` — polyphony reporting
@@ -109,6 +119,11 @@ Nice to have for niche or advanced use cases.
 - `CLAP_EXT_TRACK_INFO` — track metadata
 
 ### AudioUnit
-- `kAudioUnitProperty_Latency` / `kAudioUnitProperty_TailTime`
 - `kAudioUnitProperty_ParameterClumpName` — parameter groups
-- `kAudioUnitProperty_MIDIOutputCallbackInfo` — MIDI output
+- `EditorHost` for AUv3 view controllers
+
+### AAX
+- `EditorHost` — parameter gestures from the GUI
+- MIDI output node
+- Tail length
+- Resizable editor
