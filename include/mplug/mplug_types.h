@@ -233,6 +233,66 @@ struct MidiEvent
     } channelPressure;
   };
 
+  // Decode a raw MIDI 1.0 channel voice message, for format wrappers whose hosts
+  // deliver MIDI as bytes. Returns nothing for messages MidiEvent does not
+  // represent (program change, system messages). A note-on with velocity 0
+  // decodes as a note-off, as the MIDI specification defines it.
+  static std::optional<MidiEvent> fromBytes(uint8_t status, uint8_t data1, uint8_t data2, int32_t offset = 0)
+  {
+    const auto channel = static_cast<uint8_t>(status & 0x0F);
+    const auto first = static_cast<uint8_t>(data1 & 0x7F);
+    const auto second = static_cast<uint8_t>(data2 & 0x7F);
+
+    MidiEvent e;
+    e.sampleOffset = offset;
+
+    switch (status & 0xF0)
+    {
+      case 0x90:
+        e.type = second > 0 ? Type::NoteOn : Type::NoteOff;
+        e.note.channel = channel;
+        e.note.note = first;
+        e.note.velocity = static_cast<float>(second) / 127.0f;
+        return e;
+
+      case 0x80:
+        e.type = Type::NoteOff;
+        e.note.channel = channel;
+        e.note.note = first;
+        e.note.velocity = static_cast<float>(second) / 127.0f;
+        return e;
+
+      case 0xA0:
+        e.type = Type::Aftertouch;
+        e.aftertouch.channel = channel;
+        e.aftertouch.note = first;
+        e.aftertouch.pressure = static_cast<float>(second) / 127.0f;
+        return e;
+
+      case 0xB0:
+        e.type = Type::ControlChange;
+        e.control.channel = channel;
+        e.control.controller = first;
+        e.control.value = static_cast<float>(second) / 127.0f;
+        return e;
+
+      case 0xD0:
+        e.type = Type::ChannelPressure;
+        e.channelPressure.channel = channel;
+        e.channelPressure.pressure = static_cast<float>(first) / 127.0f;
+        return e;
+
+      case 0xE0:
+        e.type = Type::PitchBend;
+        e.pitchBend.channel = channel;
+        e.pitchBend.value = static_cast<float>(((second << 7) | first) - 8192) / 8192.0f;
+        return e;
+
+      default:
+        return std::nullopt;
+    }
+  }
+
   // Factory methods for creating events
   static MidiEvent noteOn(uint8_t channel, uint8_t noteNum, float vel, int32_t offset = 0)
   {
@@ -274,6 +334,27 @@ struct MidiEvent
     e.sampleOffset = offset;
     e.pitchBend.channel = channel;
     e.pitchBend.value = val;
+    return e;
+  }
+
+  static MidiEvent aftertouchEvent(uint8_t channel, uint8_t noteNum, float pressure, int32_t offset = 0)
+  {
+    MidiEvent e;
+    e.type = Type::Aftertouch;
+    e.sampleOffset = offset;
+    e.aftertouch.channel = channel;
+    e.aftertouch.note = noteNum;
+    e.aftertouch.pressure = pressure;
+    return e;
+  }
+
+  static MidiEvent channelPressureEvent(uint8_t channel, float pressure, int32_t offset = 0)
+  {
+    MidiEvent e;
+    e.type = Type::ChannelPressure;
+    e.sampleOffset = offset;
+    e.channelPressure.channel = channel;
+    e.channelPressure.pressure = pressure;
     return e;
   }
 };

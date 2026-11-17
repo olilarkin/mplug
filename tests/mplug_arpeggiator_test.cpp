@@ -30,12 +30,11 @@ static int blocksUntilFirstNoteOn(MPlugMidiArpeggiator& arp, int maxBlocks = 100
 
   for (int block = 1; block <= maxBlocks; ++block)
   {
-    arp.clearGeneratedMidi();
     arp.process(inputs, outputs);
 
-    for (const auto& event : arp.getGeneratedMidi())
+    for (const auto& event : arp.midiOutput())
     {
-      if ((event.status & 0xF0) == 0x90)
+      if (event.type == mplug::MidiEvent::Type::NoteOn)
       {
         return block;
       }
@@ -200,11 +199,9 @@ TEST_CASE("MPlugMidiArpeggiator reset clears state", "[arp][reset]")
   // After reset, held notes should be cleared
   // Process should produce no output
   arp.process(inputs, outputs);
-  const auto& events = arp.getGeneratedMidi();
 
-  // After reset, no notes are held, so no new note-on events
-  // (there might be a note-off for the last triggered note)
-  REQUIRE(true);
+  // After reset, no notes are held and the last triggered note is forgotten
+  REQUIRE(arp.midiOutput().empty());
 }
 
 // =============================================================================
@@ -227,7 +224,7 @@ TEST_CASE("MPlugMidiArpeggiator generates note-off before note-on", "[arp][event
   for (int i = 0; i < 100; ++i)
   {
     arp.process(inputs, outputs);
-    const auto& events = arp.getGeneratedMidi();
+    const auto events = arp.midiOutput();
 
     if (events.size() >= 2)
     {
@@ -239,12 +236,12 @@ TEST_CASE("MPlugMidiArpeggiator generates note-off before note-on", "[arp][event
 
       for (size_t j = 0; j < events.size(); ++j)
       {
-        if ((events[j].status & 0xF0) == 0x80)
+        if (events[j].type == mplug::MidiEvent::Type::NoteOff)
         {
           foundNoteOff = true;
           noteOffIndex = static_cast<int>(j);
         }
-        if ((events[j].status & 0xF0) == 0x90)
+        if (events[j].type == mplug::MidiEvent::Type::NoteOn)
         {
           foundNoteOn = true;
           noteOnIndex = static_cast<int>(j);
@@ -257,7 +254,6 @@ TEST_CASE("MPlugMidiArpeggiator generates note-off before note-on", "[arp][event
         return;  // Test passed
       }
     }
-    arp.clearGeneratedMidi();
   }
 
   // If we didn't find both events together, that's also acceptable
@@ -265,7 +261,39 @@ TEST_CASE("MPlugMidiArpeggiator generates note-off before note-on", "[arp][event
   REQUIRE(true);
 }
 
-TEST_CASE("MPlugMidiArpeggiator clearGeneratedMidi works", "[arp][events]")
+TEST_CASE("MPlugMidiArpeggiator emits the held note with its channel and velocity", "[arp][events]")
+{
+  MPlugMidiArpeggiator arp;
+  arp.prepare(44100.0, 256);
+  arp.setParameterValue(0, 16.0);
+  arp.setParameterValue(1, 1.0);  // Single octave, so the first step is the held note itself
+
+  sendNoteOn(arp, 5, 60, 0.5f);
+
+  mplug::AudioInputsView inputs;
+  mplug::AudioOutputsView outputs;
+
+  for (int i = 0; i < 100; ++i)
+  {
+    arp.process(inputs, outputs);
+
+    for (const auto& event : arp.midiOutput())
+    {
+      if (event.type == mplug::MidiEvent::Type::NoteOn)
+      {
+        REQUIRE(event.note.channel == 5);
+        REQUIRE(event.note.note == 60);
+        REQUIRE(event.note.velocity == 0.5f);
+        REQUIRE(event.sampleOffset == 0);
+        return;
+      }
+    }
+  }
+
+  FAIL("The arpeggiator never emitted a note-on");
+}
+
+TEST_CASE("MPlugMidiArpeggiator midiOutput only holds the latest block's events", "[arp][events]")
 {
   MPlugMidiArpeggiator arp;
   arp.prepare(44100.0, 256);
@@ -276,19 +304,52 @@ TEST_CASE("MPlugMidiArpeggiator clearGeneratedMidi works", "[arp][events]")
   mplug::AudioInputsView inputs;
   mplug::AudioOutputsView outputs;
 
-  // Process until we get some events
-  for (int i = 0; i < 100; ++i)
+  // Process until a block produces some events
+  bool producedEvents = false;
+  for (int i = 0; i < 100 && !producedEvents; ++i)
   {
     arp.process(inputs, outputs);
-    if (!arp.getGeneratedMidi().empty())
+    producedEvents = !arp.midiOutput().empty();
+  }
+  REQUIRE(producedEvents);
+
+  // The very next block is too soon for another step, so it must report nothing
+  // rather than repeating the previous block's events
+  arp.process(inputs, outputs);
+  REQUIRE(arp.midiOutput().empty());
+}
+
+TEST_CASE("MPlugMidiArpeggiator sends a note-off when the last key is released", "[arp][events]")
+{
+  MPlugMidiArpeggiator arp;
+  arp.prepare(44100.0, 256);
+  arp.setParameterValue(0, 16.0);
+  arp.setParameterValue(1, 1.0);
+
+  sendNoteOn(arp, 2, 60, 0.8f);
+
+  mplug::AudioInputsView inputs;
+  mplug::AudioOutputsView outputs;
+
+  // Run until the arpeggiator has a sounding note
+  bool sounding = false;
+  for (int i = 0; i < 100 && !sounding; ++i)
+  {
+    arp.process(inputs, outputs);
+    for (const auto& event : arp.midiOutput())
     {
-      break;
+      sounding = sounding || event.type == mplug::MidiEvent::Type::NoteOn;
     }
   }
+  REQUIRE(sounding);
 
-  // Clear events
-  arp.clearGeneratedMidi();
-  REQUIRE(arp.getGeneratedMidi().empty());
+  sendNoteOff(arp, 2, 60);
+
+  const auto output = arp.midiOutput();
+  REQUIRE(output.size() == 1);
+  REQUIRE(output[0].type == mplug::MidiEvent::Type::NoteOff);
+  REQUIRE(output[0].note.channel == 2);
+  REQUIRE(output[0].note.note == 60);
 }
 
 // =============================================================================

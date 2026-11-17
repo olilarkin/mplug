@@ -4,6 +4,7 @@ include(Catch)
 add_executable(mplug_tests
   mplug_plugin_test.cpp
   mplug_types_test.cpp
+  mplug_midi_test.cpp
   mplug_plugin_helpers_test.cpp
   mplug_dsp_test.cpp
   mplug_parameter_format_test.cpp

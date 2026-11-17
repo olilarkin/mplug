@@ -1,5 +1,6 @@
 #pragma once
 
+#include <mplug/mplug_midi.h>
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_rtsan.h>
 
@@ -605,22 +606,16 @@ public:
       }
     }
 
-    // Handle MIDI output from plugins that generate MIDI
+    // Send the plugin's generated MIDI to the selected MIDI output device
     if constexpr (generatesMidi<PluginType>())
     {
-      // Check if plugin has getGeneratedMidi() method
-      if constexpr (requires { mPlugin.getGeneratedMidi(); mPlugin.clearGeneratedMidi(); })
+      for (const auto& event : mPlugin.midiOutput())
       {
-        const auto& outputEvents = mPlugin.getGeneratedMidi();
-
-        for (const auto& event : outputEvents)
+        const auto bytes = mplug::toMidiBytes(event);
+        if (bytes.size > 0)
         {
-          // Convert plugin MIDI event to MIDI 1.0 bytes and send
-          uint8_t midiData[3] = {event.status, event.data1, event.data2};
-          mMidiManager.sendMessage(midiData, 3);
+          mMidiManager.sendMessage(bytes.data.data(), bytes.size);
         }
-
-        mPlugin.clearGeneratedMidi();
       }
     }
   }

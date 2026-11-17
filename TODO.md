@@ -11,8 +11,10 @@ Gaps in the plugin abstraction, prioritized by impact.
 - State persistence with versioned binary format (magic + version + param values)
 - Optional MIDI via `processesMidi()`/`generatesMidi()` compile-time detection
 - Sample-accurate MIDI events across all formats
+- MIDI output via `generatesMidi()` + `midiOutput()` (CLAP, VST3, VST2, AUv2, AUv3, WCLAP, standalone app)
 - MPE support in SynthEngine/VoiceAllocator (per-channel pitch bend, pressure, timbre)
 - Optional editor with embed, resize, DPI scaling, constrain
+- Tail length via optional `tailSeconds()`, fixed or state-dependent (CLAP, VST3, VST2, AUv2, AUv3, WCLAP)
 - Adapters: CLAP, VST3, AUv2, AUv3, AAX, Standalone App, CLI, WCLAP, MCP App, Python, Faust
 - RTSan integration for real-time safety testing
 - Host transport via optional `setTransport(const TransportInfo&)`: tempo, time signature, play/record/loop state, song position (CLAP, VST3, VST2, AUv2, AUv3, AAX, WCLAP)
@@ -26,17 +28,17 @@ Expected by most hosts and plugin developers.
 ### Latency Reporting
 Hardcoded to 0 in all adapters. No `T::latency()` in the Plugin concept. Plugins like lookahead limiters can't declare latency to the host.
 
-### Tail Length
-Hardcoded to `kNoTail`/0. Reverbs and delays can't report tail time, causing hosts to cut output prematurely.
-
 ### Parameter Change Notifications (Plugin → Host)
 No `beginEdit()`/`endEdit()` gesture tracking. No way for a plugin to tell the host a parameter changed from the GUI. CLAP never writes to `out_events` in `paramsFlush()`, VST3 never calls `performEdit()`. DAW automation recording from the GUI won't work correctly without this.
 
 ### Sample-Accurate Parameter Automation
 VST3 reads only the last point in each parameter queue. CLAP applies parameter values instantly. No per-sample automation ramps available to plugins.
 
-### MIDI Output from Adapters
-The arpeggiator generates `OutputMidiEvent` but no adapter actually sends them to the host. The plugin-side plumbing exists but the adapter last mile is missing in CLAP, VST3, AU, and AAX.
+### MIDI Input in AudioUnit Adapters
+The AUv2 adapter accepts host MIDI but discards it, and the AUv3 adapter only calls duck-typed `noteOn()`/`noteOff()` methods. Neither passes `MidiEvent`s to `process()`, so MIDI-driven plugins (including the arpeggiator) receive no input as AudioUnits.
+
+### MIDI Output in AAX and Max
+AAX needs an output MIDI node declared in the effect description; Max has no MIDI outlet. Neither sends `midiOutput()` events.
 
 ---
 
@@ -80,6 +82,7 @@ Nice to have for niche or advanced use cases.
 - **Timer / idle callback** — No periodic callback for UI updates (meter animation, etc.). Plugins must roll their own.
 - **Dynamic bus configuration** — Bus topology is fixed at compile time. Can't add/remove buses at runtime.
 - **Channel layout semantics** — Buses declare a raw channel count, not a named layout (e.g., "5.1" vs "5.1 cinema").
+- **Tail change notifications** — Hosts are not told when `tailSeconds()` changes (CLAP `host_tail->changed`, AU property listeners); they see the new value the next time they query.
 - **Dirty state tracking** — No mechanism to tell the host the plugin state has changed (for save prompts).
 - **Offline / render mode** — No quality vs realtime flag in process context.
 - **Transport in hostless wrappers** — The standalone app, CLI, Python, Max and MCP App host never call `setTransport()`; there is no internal tempo/play clock for tempo-synced plugins outside a DAW.

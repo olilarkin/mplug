@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mplug/mplug_editor_host.h>
+#include <mplug/mplug_midi.h>
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_rtsan.h>
 #include <mplug/mplug_state.h>
@@ -14,6 +15,7 @@
 #include <choc/containers/choc_SingleReaderSingleWriterFIFO.h>
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <CoreMIDI/MIDIServices.h>
 
 #include <algorithm>
 #include <atomic>
@@ -69,6 +71,13 @@ public:
 
     // Pre-size the host->UI parameter queue so the render thread never allocates.
     mEditorParamFifo.reset(mplug::kEditorParameterQueueCapacity);
+
+    // Likewise the incoming MIDI queue and the per-block event list it drains into
+    if constexpr (processesMidi<PluginType>())
+    {
+      mMidiInputFifo.reset(kMidiInputQueueCapacity);
+      mMidiEvents.reserve(kMidiInputQueueCapacity);
+    }
   }
 
   ~AudioUnitAdapter() override
@@ -287,6 +296,26 @@ public:
           return noErr;
         }
         return kAudioUnitErr_InvalidScope;
+
+      case kAudioUnitProperty_MIDIOutputCallbackInfo:
+        if constexpr (generatesMidi<PluginType>())
+        {
+          if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope;
+          if (dataSize) *dataSize = sizeof(CFArrayRef);
+          if (writable) *writable = false;
+          return noErr;
+        }
+        return kAudioUnitErr_InvalidProperty;
+
+      case kAudioUnitProperty_MIDIOutputCallback:
+        if constexpr (generatesMidi<PluginType>())
+        {
+          if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope;
+          if (dataSize) *dataSize = sizeof(AUMIDIOutputCallbackStruct);
+          if (writable) *writable = true;
+          return noErr;
+        }
+        return kAudioUnitErr_InvalidProperty;
 
       case kAudioUnitProperty_CocoaUI:
         if constexpr (mplug::hasEditor<PluginType>())
@@ -591,7 +620,7 @@ public:
       case kAudioUnitProperty_TailTime:
         if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope;
         if (*dataSize < sizeof(Float64)) return kAudioUnitErr_InvalidPropertyValue;
-        *static_cast<Float64*>(data) = 0.0;
+        *static_cast<Float64*>(data) = static_cast<Float64>(tailSeconds(mPlugin));
         *dataSize = sizeof(Float64);
         return noErr;
 
@@ -709,6 +738,22 @@ public:
         *static_cast<CFDictionaryRef*>(data) = dict;
         *dataSize = sizeof(CFDictionaryRef);
         return noErr;
+      }
+
+      case kAudioUnitProperty_MIDIOutputCallbackInfo:
+      {
+        // The names of our MIDI outputs; the host owns (and releases) the array
+        if constexpr (generatesMidi<PluginType>())
+        {
+          if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope;
+          if (*dataSize < sizeof(CFArrayRef)) return kAudioUnitErr_InvalidPropertyValue;
+          CFStringRef outputName = CFSTR("MIDI Out");
+          *static_cast<CFArrayRef*>(data) =
+            CFArrayCreate(kCFAllocatorDefault, reinterpret_cast<const void**>(&outputName), 1, &kCFTypeArrayCallBacks);
+          *dataSize = sizeof(CFArrayRef);
+          return noErr;
+        }
+        return kAudioUnitErr_InvalidProperty;
       }
 
       case kAudioUnitProperty_CocoaUI:
@@ -935,6 +980,17 @@ public:
         return noErr;
       }
 
+      case kAudioUnitProperty_MIDIOutputCallback:
+        // The host hands us the callback that render() sends generated MIDI to
+        if constexpr (generatesMidi<PluginType>())
+        {
+          if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope;
+          if (dataSize < sizeof(AUMIDIOutputCallbackStruct)) return kAudioUnitErr_InvalidPropertyValue;
+          mMidiOutputCallback = *static_cast<const AUMIDIOutputCallbackStruct*>(data);
+          return noErr;
+        }
+        return kAudioUnitErr_InvalidProperty;
+
       case kAudioUnitProperty_MakeConnection:
       {
         if (scope != kAudioUnitScope_Input) return kAudioUnitErr_InvalidScope;
@@ -1092,14 +1148,21 @@ public:
     return noErr;
   }
 
-  OSStatus midiEvent(UInt32 status, UInt32 data1, UInt32 data2, UInt32)
+  OSStatus midiEvent(UInt32 status, UInt32 data1, UInt32 data2, UInt32 offsetSampleFrame)
   {
-    // For now, just accept MIDI events (they go to the plugin via a proper MIDI interface)
-    // This satisfies auval's test that the AU can receive MIDI
-    // A full implementation would queue these events for the plugin to process
-    (void)status;
-    (void)data1;
-    (void)data2;
+    // The host calls this once per incoming message, normally on the render
+    // thread just ahead of the render() the message belongs to. Queue it
+    // lock-free; render() drains the queue and hands the events to process().
+    // Messages MidiEvent cannot represent, and any beyond the queue's capacity,
+    // are dropped.
+    if constexpr (processesMidi<PluginType>())
+    {
+      if (const auto event = MidiEvent::fromBytes(static_cast<uint8_t>(status), static_cast<uint8_t>(data1), static_cast<uint8_t>(data2),
+                                                  static_cast<int32_t>(offsetSampleFrame)))
+      {
+        mMidiInputFifo.push(*event);
+      }
+    }
     return noErr;
   }
 
@@ -1280,6 +1343,11 @@ public:
       }
     }
 
+    // Collect the MIDI the host queued for this render cycle. This comes after
+    // the input pull and the pre-render notifications, either of which a host
+    // may use to deliver MIDI for the block about to be processed.
+    collectMidiInput(frameCount);
+
     // Hand the host transport (tempo, play state, song position) to the plugin
     if constexpr (receivesTransport<PluginType>())
     {
@@ -1304,7 +1372,14 @@ public:
           static_cast<choc::buffer::FrameCount>(frameCount)
         );
 
-        mPlugin.process(inputView, outputView);
+        if constexpr (hasMidiProcess<PluginType>())
+        {
+          mPlugin.process(inputView, outputView, MidiEventsView{mMidiEvents});
+        }
+        else
+        {
+          mPlugin.process(inputView, outputView);
+        }
       }
       else
       {
@@ -1346,7 +1421,14 @@ public:
           static_cast<choc::buffer::FrameCount>(frameCount)
         );
 
-        mPlugin.process(inputView, outputView);
+        if constexpr (hasMidiProcess<PluginType>())
+        {
+          mPlugin.process(inputView, outputView, MidiEventsView{mMidiEvents});
+        }
+        else
+        {
+          mPlugin.process(inputView, outputView);
+        }
 
         // Convert double output back to float
         for (std::size_t ch = 0; ch < usableOutputChannels; ++ch)
@@ -1356,6 +1438,9 @@ public:
             hostOutputPointers[ch][i] = static_cast<float>(src[i]);
         }
       }
+
+      // Send the plugin's generated MIDI to the host
+      sendMidiOutput(timestamp, frameCount);
     }
     else if (actualInputChannels > 0)
     {
@@ -1522,6 +1607,35 @@ public:
   }
 
 private:
+  // Send the events generated by the last process() call to the host's MIDI
+  // output callback (kAudioUnitProperty_MIDIOutputCallback). Each event goes out
+  // as its own single-packet list, timestamped with its sample offset in the
+  // block, which needs no CoreMIDI list-building calls on the audio thread.
+  void sendMidiOutput(const AudioTimeStamp* timestamp, UInt32 frameCount) noexcept
+  {
+    if constexpr (generatesMidi<PluginType>())
+    {
+      if (mMidiOutputCallback.midiOutputCallback == nullptr)
+        return;
+
+      for (const auto& event : mPlugin.midiOutput())
+      {
+        const auto bytes = toMidiBytes(event);
+        if (bytes.size == 0)
+          continue;
+
+        MIDIPacketList packetList;
+        packetList.numPackets = 1;
+        packetList.packet[0].timeStamp = static_cast<MIDITimeStamp>(clampSampleOffset(event.sampleOffset, frameCount));
+        packetList.packet[0].length = bytes.size;
+        for (std::size_t i = 0; i < bytes.size; ++i)
+          packetList.packet[0].data[i] = bytes.data[i];
+
+        mMidiOutputCallback.midiOutputCallback(mMidiOutputCallback.userData, timestamp, 0, &packetList);
+      }
+    }
+  }
+
   static constexpr std::size_t countChannelConfigurations()
   {
     // Flexible channel plugins report a single {-1, -2} configuration
@@ -1648,6 +1762,26 @@ private:
     AUEventListenerNotify(nullptr, nullptr, &event);
   }
 
+  // Move the MIDI queued by midiEvent() into this block's event list, clamping
+  // each sample offset into the block. Runs every render() - bypassed or not -
+  // so stale events never pile up in the queue.
+  void collectMidiInput(UInt32 frameCount) noexcept
+  {
+    if constexpr (processesMidi<PluginType>())
+    {
+      mMidiEvents.clear();
+
+      const auto lastFrame = frameCount > 0 ? static_cast<int32_t>(frameCount - 1) : 0;
+
+      MidiEvent event;
+      while (mMidiEvents.size() < mMidiEvents.capacity() && mMidiInputFifo.pop(event))
+      {
+        event.sampleOffset = std::clamp(event.sampleOffset, 0, lastFrame);
+        mMidiEvents.push_back(event);
+      }
+    }
+  }
+
   void notifyPropertyListeners(AudioUnitPropertyID property,
                                AudioUnitScope scope,
                                AudioUnitElement element)
@@ -1698,6 +1832,9 @@ private:
   AudioUnit mConnectedUnit = nullptr;
   UInt32 mConnectedOutputBus = 0;
 
+  // MIDI output callback set by the host
+  AUMIDIOutputCallbackStruct mMidiOutputCallback = {};
+
   // Property listeners
   std::mutex mListenerMutex;
   std::map<AudioUnitPropertyID, std::vector<PropertyListener>> mPropertyListeners;
@@ -1712,6 +1849,12 @@ private:
   std::vector<RenderNotify> mRenderNotifyCallbacks;
 
   std::vector<float> mInputBuffer;
+
+  // Incoming MIDI: midiEvent() pushes, render() drains into mMidiEvents, which
+  // is the event list handed to process() for the current block.
+  static constexpr std::size_t kMidiInputQueueCapacity = 1024;
+  choc::fifo::SingleReaderSingleWriterFIFO<MidiEvent> mMidiInputFifo;
+  std::vector<MidiEvent> mMidiEvents;
 
   // Conversion buffers for double plugins (AUv2 host provides float only)
   std::vector<Sample> mConvInputBuffer;

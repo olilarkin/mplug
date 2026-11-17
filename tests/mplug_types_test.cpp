@@ -346,3 +346,106 @@ TEST_CASE("AudioUnitInfo struct", "[types][audiounit]")
   REQUIRE(info.manufacturer == 0x4D506C67);
   REQUIRE(info.identifier == "com.mplug.gain");
 }
+
+// =============================================================================
+// MidiEvent::fromBytes Tests
+// =============================================================================
+
+TEST_CASE("MidiEvent::fromBytes decodes note on", "[types][midi]")
+{
+  const auto event = MidiEvent::fromBytes(0x93, 60, 127, 42);
+
+  REQUIRE(event.has_value());
+  REQUIRE(event->type == MidiEvent::Type::NoteOn);
+  REQUIRE(event->sampleOffset == 42);
+  REQUIRE(event->note.channel == 3);
+  REQUIRE(event->note.note == 60);
+  REQUIRE(event->note.velocity == 1.0f);
+}
+
+TEST_CASE("MidiEvent::fromBytes treats note on with velocity 0 as note off", "[types][midi]")
+{
+  const auto event = MidiEvent::fromBytes(0x90, 60, 0);
+
+  REQUIRE(event.has_value());
+  REQUIRE(event->type == MidiEvent::Type::NoteOff);
+  REQUIRE(event->note.note == 60);
+  REQUIRE(event->note.velocity == 0.0f);
+}
+
+TEST_CASE("MidiEvent::fromBytes decodes note off", "[types][midi]")
+{
+  const auto event = MidiEvent::fromBytes(0x8F, 72, 64);
+
+  REQUIRE(event.has_value());
+  REQUIRE(event->type == MidiEvent::Type::NoteOff);
+  REQUIRE(event->sampleOffset == 0);
+  REQUIRE(event->note.channel == 15);
+  REQUIRE(event->note.note == 72);
+  REQUIRE(event->note.velocity == 64.0f / 127.0f);
+}
+
+TEST_CASE("MidiEvent::fromBytes decodes control change", "[types][midi]")
+{
+  const auto event = MidiEvent::fromBytes(0xB1, 74, 127);
+
+  REQUIRE(event.has_value());
+  REQUIRE(event->type == MidiEvent::Type::ControlChange);
+  REQUIRE(event->control.channel == 1);
+  REQUIRE(event->control.controller == 74);
+  REQUIRE(event->control.value == 1.0f);
+}
+
+TEST_CASE("MidiEvent::fromBytes decodes pitch bend", "[types][midi]")
+{
+  const auto centre = MidiEvent::fromBytes(0xE2, 0x00, 0x40);
+  REQUIRE(centre.has_value());
+  REQUIRE(centre->type == MidiEvent::Type::PitchBend);
+  REQUIRE(centre->pitchBend.channel == 2);
+  REQUIRE(centre->pitchBend.value == 0.0f);
+
+  const auto down = MidiEvent::fromBytes(0xE0, 0x00, 0x00);
+  REQUIRE(down->pitchBend.value == -1.0f);
+
+  const auto up = MidiEvent::fromBytes(0xE0, 0x7F, 0x7F);
+  REQUIRE(up->pitchBend.value == 8191.0f / 8192.0f);
+}
+
+TEST_CASE("MidiEvent::fromBytes decodes polyphonic aftertouch", "[types][midi]")
+{
+  const auto event = MidiEvent::fromBytes(0xA4, 64, 127);
+
+  REQUIRE(event.has_value());
+  REQUIRE(event->type == MidiEvent::Type::Aftertouch);
+  REQUIRE(event->aftertouch.channel == 4);
+  REQUIRE(event->aftertouch.note == 64);
+  REQUIRE(event->aftertouch.pressure == 1.0f);
+}
+
+TEST_CASE("MidiEvent::fromBytes decodes channel pressure from its single data byte", "[types][midi]")
+{
+  const auto event = MidiEvent::fromBytes(0xD5, 127, 0);
+
+  REQUIRE(event.has_value());
+  REQUIRE(event->type == MidiEvent::Type::ChannelPressure);
+  REQUIRE(event->channelPressure.channel == 5);
+  REQUIRE(event->channelPressure.pressure == 1.0f);
+}
+
+TEST_CASE("MidiEvent::fromBytes rejects messages MidiEvent cannot represent", "[types][midi]")
+{
+  REQUIRE_FALSE(MidiEvent::fromBytes(0xC0, 5, 0).has_value());   // Program change
+  REQUIRE_FALSE(MidiEvent::fromBytes(0xF0, 0, 0).has_value());   // SysEx start
+  REQUIRE_FALSE(MidiEvent::fromBytes(0xF8, 0, 0).has_value());   // Timing clock
+  REQUIRE_FALSE(MidiEvent::fromBytes(0x40, 60, 100).has_value()); // Not a status byte
+}
+
+TEST_CASE("MidiEvent::fromBytes ignores the high bit of data bytes", "[types][midi]")
+{
+  const auto event = MidiEvent::fromBytes(0x90, 0xBC, 0xFF);
+
+  REQUIRE(event.has_value());
+  REQUIRE(event->type == MidiEvent::Type::NoteOn);
+  REQUIRE(event->note.note == 0x3C);
+  REQUIRE(event->note.velocity == 1.0f);
+}

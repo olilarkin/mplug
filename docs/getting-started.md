@@ -684,6 +684,46 @@ void MyPlugin::process(mplug::AudioInputsView inputs,
 }
 ```
 
+### MIDI Output
+
+Plugins that generate MIDI (arpeggiators, sequencers, chord tools) declare `generatesMidi()` and expose the events from their most recent `process()` call through `midiOutput()`. The format wrapper reads it on the audio thread straight after each `process()` and forwards the events to the host:
+
+```cpp
+class MyNoteGenerator
+{
+public:
+  MyNoteGenerator() { mOutputEvents.reserve(256); }  // Sized once: process() must not allocate
+
+  // ... the usual Plugin concept members ...
+
+  static constexpr bool processesMidi() { return true; }
+  static constexpr bool generatesMidi() { return true; }
+
+  void process(mplug::AudioInputsView, mplug::AudioOutputsView, mplug::MidiEventsView midiIn) noexcept
+  {
+    mOutputEvents.clear();  // Only this block's events
+
+    for (const auto& event : midiIn)
+    {
+      if (event.type == mplug::MidiEvent::Type::NoteOn && mOutputEvents.size() < mOutputEvents.capacity())
+      {
+        // Echo each note an octave up, at the same sample offset
+        mOutputEvents.push_back(mplug::MidiEvent::noteOn(event.note.channel, event.note.note + 12, event.note.velocity, event.sampleOffset));
+      }
+    }
+  }
+
+  mplug::MidiEventsView midiOutput() const noexcept { return mOutputEvents; }
+
+private:
+  std::vector<mplug::MidiEvent> mOutputEvents;
+};
+```
+
+Events use the same `MidiEvent` type as MIDI input and must be in ascending `sampleOffset` order. `mplug::toMidiBytes()` in `mplug/mplug_midi.h` converts an event to raw MIDI bytes if you need them.
+
+MIDI output is delivered by the CLAP, VST3, VST2, AudioUnit v2/v3, and WCLAP wrappers and by the standalone app (to the selected MIDI output device). AAX, Max, the CLI, and Python do not send it. For CLAP and WCLAP the plugin must also declare `processesMidi()` for its note ports to be exposed.
+
 ### Real-Time Safety Rules
 
 In `process()`, you **must NOT**:
@@ -699,6 +739,31 @@ In `process()`, you **must NOT**:
 - Math operations
 - Accessing pre-allocated buffers
 - Calling inline/constexpr functions
+
+### Tail Length
+
+Reverbs, delays, and other effects that keep sounding after their input stops should report a tail, so hosts keep processing (and extend offline renders) until the sound has rung out. Opt in by declaring `tailSeconds()`:
+
+```cpp
+class MyReverb
+{
+public:
+  // ... the usual Plugin concept members ...
+
+  // Can be called on the audio thread: must be noexcept and real-time safe
+  double tailSeconds() const noexcept
+  {
+    return mDecaySeconds.load(std::memory_order_relaxed);
+  }
+
+private:
+  std::atomic<double> mDecaySeconds{2.0};
+};
+```
+
+For a fixed tail, a `static constexpr double tailSeconds() noexcept` works too. Return `mplug::kInfiniteTail` if the output never decays to silence (e.g. a self-oscillating effect). Plugins that don't declare `tailSeconds()` report no tail.
+
+The tail is reported by the CLAP, VST3, VST2, AudioUnit v2/v3, and WCLAP wrappers. AAX has no tail property, so Pro Tools is not told.
 
 ### DSP Utilities
 
