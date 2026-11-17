@@ -13,6 +13,7 @@ Gaps in the plugin abstraction, prioritized by impact.
 - Sample-accurate MIDI events across all formats
 - MPE support in SynthEngine/VoiceAllocator (per-channel pitch bend, pressure, timbre)
 - Optional editor with embed, resize, DPI scaling, constrain
+- Tail length via optional `tailSeconds()`, fixed or state-dependent (CLAP, VST3, VST2, AUv2, AUv3, WCLAP)
 - Adapters: CLAP, VST3, AUv2, AUv3, AAX, Standalone App, CLI, WCLAP, MCP App, Python, Faust
 - RTSan integration for real-time safety testing
 
@@ -27,9 +28,6 @@ No `TransportInfo` struct. VST3's `ProcessContext` is ignored, CLAP transport ex
 
 ### Latency Reporting
 Hardcoded to 0 in all adapters. No `T::latency()` in the Plugin concept. Plugins like lookahead limiters can't declare latency to the host.
-
-### Tail Length
-Hardcoded to `kNoTail`/0. Reverbs and delays can't report tail time, causing hosts to cut output prematurely.
 
 ### Parameter Change Notifications (Plugin → Host)
 No `beginEdit()`/`endEdit()` gesture tracking. No way for a plugin to tell the host a parameter changed from the GUI. CLAP never writes to `out_events` in `paramsFlush()`, VST3 never calls `performEdit()`. DAW automation recording from the GUI won't work correctly without this.
@@ -82,6 +80,7 @@ Nice to have for niche or advanced use cases.
 - **Timer / idle callback** — No periodic callback for UI updates (meter animation, etc.). Plugins must roll their own.
 - **Dynamic bus configuration** — Bus topology is fixed at compile time. Can't add/remove buses at runtime.
 - **Channel layout semantics** — Buses declare a raw channel count, not a named layout (e.g., "5.1" vs "5.1 cinema").
+- **Tail change notifications** — Hosts are not told when `tailSeconds()` changes (CLAP `host_tail->changed`, AU property listeners); they see the new value the next time they query.
 - **Dirty state tracking** — No mechanism to tell the host the plugin state has changed (for save prompts).
 - **Offline / render mode** — No quality vs realtime flag in process context.
 - **Voice info** — No way for instruments to report active voice count.
