@@ -397,12 +397,11 @@ private:
       const auto data1 = event->length > 1 ? event->data[1] : uint8_t{0};
       const auto data2 = event->length > 2 ? event->data[2] : uint8_t{0};
 
-      // An event is stamped either with an absolute sample time, or with
-      // AUEventSampleTimeImmediate (a large negative value) plus a small offset
-      // into this render cycle.
-      const auto sampleTime = event->eventSampleTime;
-      const auto offset = sampleTime < 0 ? sampleTime - AUEventSampleTimeImmediate
-                                         : sampleTime - static_cast<AUEventSampleTime>(timestamp->mSampleTime);
+      // Events carry an absolute sample time, so the offset into this render
+      // cycle is its distance from the cycle's timestamp. Sample times can be
+      // negative, so the sign says nothing about the event. An event outside
+      // the cycle (including an untranslated "immediate" one) is clamped into it.
+      const auto offset = event->eventSampleTime - static_cast<AUEventSampleTime>(timestamp->mSampleTime);
       const auto lastFrame = mCurrentFrameCount > 0 ? static_cast<AUEventSampleTime>(mCurrentFrameCount - 1) : AUEventSampleTime{0};
 
       // Queue the event for process(). Messages MidiEvent cannot represent are dropped.
