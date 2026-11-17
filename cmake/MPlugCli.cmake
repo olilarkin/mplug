@@ -2,6 +2,13 @@
 # CMake module for creating CLI tool targets
 
 function(mplug_add_cli target_name)
+  # The CLI is a command-line executable using AppKit's run loop on Apple
+  # platforms, so it is macOS-only among them
+  if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    message(STATUS "Skipping ${target_name} (CLI is not available on ${CMAKE_SYSTEM_NAME})")
+    return()
+  endif()
+
   cmake_parse_arguments(CLI
     ""
     "PLUGIN_CLASS;PLUGIN_HEADER"

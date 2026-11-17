@@ -55,7 +55,9 @@ void* MPlugGain::createEditor(void* parentView, mplug::WindowType windowType)
   MPlugGainEditorView* editorView = [[MPlugGainEditorView alloc] initWithFrame:frame];
   [parent addSubview:editorView];
 
-  mEditorView = (void*)editorView;
+  // Keep our own reference to the view until destroyEditor() (under ARC the
+  // bridge cast retains it; without ARC we already own it from alloc/init)
+  mEditorView = (__bridge_retained void*)editorView;
   return mEditorView;
 }
 
@@ -63,9 +65,12 @@ void MPlugGain::destroyEditor()
 {
   if (mEditorView)
   {
-    NSView* view = (NSView*)mEditorView;
+    // Hand our reference back: ARC releases it at the end of this scope
+    NSView* view = (__bridge_transfer NSView*)mEditorView;
     [view removeFromSuperview];
+#if !__has_feature(objc_arc)
     [view release];
+#endif
     mEditorView = nullptr;
   }
 }
