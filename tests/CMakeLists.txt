@@ -44,4 +44,7 @@ target_include_directories(mplug_tests
     ${CMAKE_SOURCE_DIR}/modules/clap/include
 )
 
-catch_discover_tests(mplug_tests)
+# Listing the tests means running the test executable. Do that when ctest runs
+# rather than as a post-build step, so builds for another architecture than the
+# build machine (e.g. ARM64 on an x64 host) still succeed.
+catch_discover_tests(mplug_tests DISCOVERY_MODE PRE_TEST)

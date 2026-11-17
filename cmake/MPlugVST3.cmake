@@ -3,6 +3,14 @@
 
 include(MPlugDeploy)
 
+# Among Apple platforms VST3 is macOS-only: the SDK's Apple support links Cocoa
+if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+  function(mplug_add_vst3 target_name)
+    message(STATUS "Skipping VST3 ${target_name} (not available on ${CMAKE_SYSTEM_NAME})")
+  endfunction()
+  return()
+endif()
+
 # Define VST3 SDK paths
 set(VST3_SDK_DIR "${MPLUG_SOURCE_DIR}/modules/vst3sdk")
 
