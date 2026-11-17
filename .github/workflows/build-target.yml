@@ -10,7 +10,7 @@ on:
         options:
           - macos-15
           - ubuntu-24.04
-          - windows-latest
+          - windows-2022
       preset:
         description: 'CMake preset'
         required: true
@@ -71,7 +71,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build ccache libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev
           if [[ "${{ inputs.preset }}" == "rtsan" ]]; then
-            sudo apt-get install -y clang-18
+            # -fsanitize=realtime needs Clang 20+, newer than the runner image provides
+            wget -q https://apt.llvm.org/llvm.sh
+            chmod +x llvm.sh
+            sudo ./llvm.sh 20
           fi
 
       - name: Setup MSVC
@@ -86,8 +89,8 @@ jobs:
       - name: Configure
         run: cmake --preset ${{ inputs.preset }}
         env:
-          CC: ${{ inputs.preset == 'rtsan' && 'clang-18' || '' }}
-          CXX: ${{ inputs.preset == 'rtsan' && 'clang++-18' || '' }}
+          CC: ${{ inputs.preset == 'rtsan' && 'clang-20' || '' }}
+          CXX: ${{ inputs.preset == 'rtsan' && 'clang++-20' || '' }}
 
       - name: Build
         run: cmake --build --preset ${{ inputs.preset }} ${{ inputs.target && format('--target {0}', inputs.target) || '' }}
