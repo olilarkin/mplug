@@ -1162,9 +1162,6 @@ public:
       return kAudioUnitErr_TooManyFramesToProcess;
     }
 
-    // Collect the MIDI the host queued for this render cycle
-    collectMidiInput(frameCount);
-
     const auto maxInputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
     const auto maxOutputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
     const auto numBuffers = static_cast<std::size_t>(bufferList->mNumberBuffers);
@@ -1267,6 +1264,11 @@ public:
         notify.proc(notify.userData, &preFlags, timestamp, busNumber, frameCount, bufferList);
       }
     }
+
+    // Collect the MIDI the host queued for this render cycle. This comes after
+    // the input pull and the pre-render notifications, either of which a host
+    // may use to deliver MIDI for the block about to be processed.
+    collectMidiInput(frameCount);
 
     // Process audio
     if (!mBypassed)
