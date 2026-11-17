@@ -7,12 +7,34 @@
 namespace mplug::clap
 {
 
+// Whether generated notes must go to this host as raw MIDI instead of CLAP note
+// events: true when the host reports its note dialects and supports MIDI but not
+// CLAP notes. A host that does not report dialects gets CLAP note events, the
+// note port's preferred dialect. Main thread only.
+inline bool hostNeedsNotesAsMidi(const clap_host* host) noexcept
+{
+  if (host == nullptr || host->get_extension == nullptr)
+  {
+    return false;
+  }
+
+  const auto* notePorts = static_cast<const clap_host_note_ports*>(host->get_extension(host, CLAP_EXT_NOTE_PORTS));
+  if (notePorts == nullptr || notePorts->supported_dialects == nullptr)
+  {
+    return false;
+  }
+
+  const auto dialects = notePorts->supported_dialects(host);
+  return (dialects & CLAP_NOTE_DIALECT_CLAP) == 0 && (dialects & CLAP_NOTE_DIALECT_MIDI) != 0;
+}
+
 // Push a plugin's generated MIDI to the host's output event queue. Shared by the
 // native CLAP and WCLAP wrappers. Notes go out as CLAP note events (the note
-// port's preferred dialect, keeping full velocity resolution); everything else
-// goes out as raw MIDI. Events must already be in ascending sample-offset order,
-// as CLAP requires of the output queue. Real-time safe.
-inline void pushMidiOutput(const clap_output_events* out, MidiEventsView events, uint32_t frameCount, int16_t portIndex = 0) noexcept
+// port's preferred dialect, keeping full velocity resolution) unless notesAsMidi
+// is set for a host that only takes MIDI (see hostNeedsNotesAsMidi); everything
+// else goes out as raw MIDI. Events must already be in ascending sample-offset
+// order, as CLAP requires of the output queue. Real-time safe.
+inline void pushMidiOutput(const clap_output_events* out, MidiEventsView events, uint32_t frameCount, bool notesAsMidi = false, int16_t portIndex = 0) noexcept
 {
   if (out == nullptr)
   {
@@ -23,7 +45,7 @@ inline void pushMidiOutput(const clap_output_events* out, MidiEventsView events,
   {
     const auto time = clampSampleOffset(event.sampleOffset, frameCount);
 
-    if (event.type == MidiEvent::Type::NoteOn || event.type == MidiEvent::Type::NoteOff)
+    if (!notesAsMidi && (event.type == MidiEvent::Type::NoteOn || event.type == MidiEvent::Type::NoteOff))
     {
       clap_event_note note{};
       note.header.size = sizeof(note);

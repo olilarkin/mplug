@@ -288,3 +288,78 @@ TEST_CASE("CLAP MIDI output clamps event times into the block", "[midi][clap]")
   REQUIRE(captured.header(0)->time == 0);
   REQUIRE(captured.header(1)->time == 255);
 }
+
+TEST_CASE("CLAP MIDI output sends notes as raw MIDI when the host only takes MIDI", "[midi][clap]")
+{
+  CapturedEvents captured;
+  const std::array<MidiEvent, 2> events = {MidiEvent::noteOn(3, 64, 1.0f, 10), MidiEvent::noteOff(3, 64, 0.0f, 200)};
+
+  clap::pushMidiOutput(&captured.queue, events, 512, true);
+
+  REQUIRE(captured.events.size() == 2);
+
+  const auto* noteOn = captured.as<clap_event_midi>(0);
+  REQUIRE(noteOn->header.size == sizeof(clap_event_midi));
+  REQUIRE(noteOn->header.type == CLAP_EVENT_MIDI);
+  REQUIRE(noteOn->header.time == 10);
+  REQUIRE(noteOn->data[0] == 0x93);
+  REQUIRE(noteOn->data[1] == 64);
+  REQUIRE(noteOn->data[2] == 127);
+
+  const auto* noteOff = captured.as<clap_event_midi>(1);
+  REQUIRE(noteOff->header.type == CLAP_EVENT_MIDI);
+  REQUIRE(noteOff->header.time == 200);
+  REQUIRE(noteOff->data[0] == 0x83);
+  REQUIRE(noteOff->data[1] == 64);
+}
+
+namespace
+{
+
+// A minimal host that optionally implements the note ports extension
+struct FakeHost
+{
+  explicit FakeHost(bool hasNotePorts, uint32_t dialects = 0)
+    : supportsNotePorts(hasNotePorts)
+    , supportedDialects(dialects)
+  {
+    host.host_data = this;
+    host.get_extension = [](const clap_host* h, const char* id) -> const void* {
+      const auto* self = static_cast<const FakeHost*>(h->host_data);
+      if (self->supportsNotePorts && std::strcmp(id, CLAP_EXT_NOTE_PORTS) == 0)
+      {
+        return &self->notePorts;
+      }
+      return nullptr;
+    };
+    notePorts.supported_dialects = [](const clap_host* h) -> uint32_t { return static_cast<const FakeHost*>(h->host_data)->supportedDialects; };
+  }
+
+  clap_host host{};
+  clap_host_note_ports notePorts{};
+  bool supportsNotePorts;
+  uint32_t supportedDialects;
+};
+
+bool needsNotesAsMidi(bool hasNotePorts, uint32_t dialects = 0)
+{
+  const FakeHost fake(hasNotePorts, dialects);
+  return clap::hostNeedsNotesAsMidi(&fake.host);
+}
+
+} // namespace
+
+TEST_CASE("CLAP hosts get MIDI notes only when they take MIDI but not CLAP notes", "[midi][clap]")
+{
+  REQUIRE_FALSE(clap::hostNeedsNotesAsMidi(nullptr));
+
+  // No note ports extension: keep the preferred CLAP dialect
+  REQUIRE_FALSE(needsNotesAsMidi(false));
+
+  REQUIRE_FALSE(needsNotesAsMidi(true, CLAP_NOTE_DIALECT_CLAP));
+  REQUIRE_FALSE(needsNotesAsMidi(true, CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI));
+  REQUIRE_FALSE(needsNotesAsMidi(true, 0));
+
+  REQUIRE(needsNotesAsMidi(true, CLAP_NOTE_DIALECT_MIDI));
+  REQUIRE(needsNotesAsMidi(true, CLAP_NOTE_DIALECT_MIDI | CLAP_NOTE_DIALECT_MIDI_MPE));
+}

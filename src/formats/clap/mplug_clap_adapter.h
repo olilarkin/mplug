@@ -107,6 +107,12 @@ protected:
     mSampleRate = sampleRate;
     mMaxFrameCount = maxFrameCount;
 
+    // Ask the host (main thread) which note dialect it takes, for MIDI output
+    if constexpr (generatesMidi<PluginType>())
+    {
+      mSendNotesAsMidi = hostNeedsNotesAsMidi(_host.host());
+    }
+
     // Allocate scratch buffers for silence/discard
     mSilenceBuffer.resize(maxFrameCount, Sample{0});
     mDiscardBuffer.resize(maxFrameCount, Sample{0});
@@ -255,7 +261,7 @@ protected:
     // events, which are all at time 0, so the output queue stays in time order.
     if constexpr (generatesMidi<PluginType>())
     {
-      pushMidiOutput(processContext->out_events, mPlugin.midiOutput(), frameCount);
+      pushMidiOutput(processContext->out_events, mPlugin.midiOutput(), frameCount, mSendNotesAsMidi);
     }
 
     return CLAP_PROCESS_CONTINUE;
@@ -1061,6 +1067,7 @@ private:
   PluginType mPlugin;
   double mSampleRate = 44100.0;
   uint32_t mMaxFrameCount = 1024;
+  bool mSendNotesAsMidi = false;  // Host takes MIDI but not CLAP note events
 
   // Bidirectional editor parameter sync.
   choc::fifo::SingleReaderSingleWriterFIFO<mplug::ParameterChange> mEditorParamFifo;  // host -> UI
