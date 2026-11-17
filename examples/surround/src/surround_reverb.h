@@ -49,6 +49,12 @@ public:
 
   void process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept;
 
+  // The reverb keeps ringing for its pre-delay plus decay time after the input stops
+  double tailSeconds() const noexcept
+  {
+    return mPreDelayMs.load(std::memory_order_relaxed) / 1000.0 + mDecay.load(std::memory_order_relaxed);
+  }
+
 private:
   static constexpr std::size_t kNumChannels = 6;
   static constexpr std::size_t kMaxDelayLength = 192000; // 1 second at 192kHz
