@@ -700,6 +700,31 @@ In `process()`, you **must NOT**:
 - Accessing pre-allocated buffers
 - Calling inline/constexpr functions
 
+### Tail Length
+
+Reverbs, delays, and other effects that keep sounding after their input stops should report a tail, so hosts keep processing (and extend offline renders) until the sound has rung out. Opt in by declaring `tailSeconds()`:
+
+```cpp
+class MyReverb
+{
+public:
+  // ... the usual Plugin concept members ...
+
+  // Can be called on the audio thread: must be noexcept and real-time safe
+  double tailSeconds() const noexcept
+  {
+    return mDecaySeconds.load(std::memory_order_relaxed);
+  }
+
+private:
+  std::atomic<double> mDecaySeconds{2.0};
+};
+```
+
+For a fixed tail, a `static constexpr double tailSeconds() noexcept` works too. Return `mplug::kInfiniteTail` if the output never decays to silence (e.g. a self-oscillating effect). Plugins that don't declare `tailSeconds()` report no tail.
+
+The tail is reported by the CLAP, VST3, VST2, AudioUnit v2/v3, and WCLAP wrappers. AAX has no tail property, so Pro Tools is not told.
+
 ### DSP Utilities
 
 MPlug provides DSP helpers in `mplug/mplug_dsp.h`:

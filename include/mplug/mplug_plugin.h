@@ -5,6 +5,8 @@
 #include <cmath>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <string_view>
 
 namespace mplug
@@ -169,6 +171,64 @@ constexpr uint32_t latency()
     return T::latency();
   }
   return 0;
+}
+
+// Tail length: how long a plugin keeps producing sound after its input goes
+// silent (reverb/delay decay). Hosts use it to keep processing, and to extend
+// offline renders, until the tail has rung out.
+//
+// A plugin opts in by declaring
+//   double tailSeconds() const noexcept;
+// It may be a static constexpr function for a fixed tail, or a member that
+// follows a parameter such as decay time. It can be called on the audio thread,
+// so it must be noexcept and real-time safe. Return kInfiniteTail for a plugin
+// whose output never decays to silence.
+inline constexpr double kInfiniteTail = std::numeric_limits<double>::infinity();
+
+// Sample-count form of an infinite tail (the value VST3 and CLAP use for it)
+inline constexpr uint32_t kInfiniteTailSamples = std::numeric_limits<uint32_t>::max();
+
+// Helper to check if a plugin declares a tail length
+template<Plugin T>
+constexpr bool hasTail()
+{
+  if constexpr (requires(const T& plugin) { { plugin.tailSeconds() } -> std::convertible_to<double>; })
+  {
+    static_assert(noexcept(std::declval<const T&>().tailSeconds()), "tailSeconds() can run on the audio thread and must be noexcept");
+    return true;
+  }
+  return false;
+}
+
+// Helper to get a plugin's tail length in seconds (0 if not declared).
+// Negative and NaN values are treated as no tail.
+template<Plugin T>
+constexpr double tailSeconds(const T& plugin) noexcept
+{
+  if constexpr (hasTail<T>())
+  {
+    const double seconds = plugin.tailSeconds();
+    return seconds > 0.0 ? seconds : 0.0;
+  }
+  return 0.0;
+}
+
+// Helper to get a plugin's tail length in samples at the given sample rate,
+// rounded up. Returns kInfiniteTailSamples for an infinite (or unrepresentably
+// long) tail.
+template<Plugin T>
+inline uint32_t tailSamples(const T& plugin, double sampleRate) noexcept
+{
+  const double samples = tailSeconds(plugin) * sampleRate;
+  if (!(samples > 0.0))
+  {
+    return 0;
+  }
+  if (samples >= static_cast<double>(kInfiniteTailSamples))
+  {
+    return kInfiniteTailSamples;
+  }
+  return static_cast<uint32_t>(std::ceil(samples));
 }
 
 // Helper to check if editor is resizable

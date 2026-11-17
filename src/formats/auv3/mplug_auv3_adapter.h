@@ -322,6 +322,7 @@ public:
   static constexpr std::size_t paramCount() { return PluginType::parameterCount(); }
 
   double sampleRate() const { return mSampleRate; }
+  double tailSeconds() const noexcept { return mplug::tailSeconds(mPlugin); }
   AUAudioFrameCount maxFrames() const { return mMaxFrames; }
 
 private:

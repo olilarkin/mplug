@@ -256,6 +256,10 @@ protected:
   bool implementsLatency() const noexcept override { return latency<PluginType>() > 0; }
   uint32_t latencyGet() const noexcept override { return latency<PluginType>(); }
 
+  // Tail extension
+  bool implementsTail() const noexcept override { return hasTail<PluginType>(); }
+  uint32_t tailGet() const noexcept override { return tailSamples(mPlugin, mSampleRate); }
+
   // Audio Ports Extension
   bool implementsAudioPorts() const noexcept override
   {

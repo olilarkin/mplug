@@ -255,6 +255,13 @@ private:
         return &sLatencyExtension;
       }
     }
+    if constexpr (hasTail<PluginType>())
+    {
+      if (std::strcmp(id, CLAP_EXT_TAIL) == 0)
+      {
+        return &sTailExtension;
+      }
+    }
     if constexpr (processesMidi<PluginType>())
     {
       if (std::strcmp(id, CLAP_EXT_NOTE_PORTS) == 0)
@@ -597,6 +604,17 @@ private:
 
   static constexpr clap_plugin_latency sLatencyExtension = {
     .get = latencyGet,
+  };
+
+  // Tail Extension
+  static uint32_t tailGet(const clap_plugin* plugin)
+  {
+    const auto* self = static_cast<const WClapAdapter*>(plugin->plugin_data);
+    return tailSamples(self->mPlugin, self->mSampleRate);
+  }
+
+  static constexpr clap_plugin_tail sTailExtension = {
+    .get = tailGet,
   };
 
   // Member variables

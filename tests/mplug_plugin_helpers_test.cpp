@@ -472,3 +472,118 @@ TEST_CASE("latency returns declared value for plugin with latency method", "[plu
   static_assert(lat == 256, "Plugin with latency() should return declared value");
   REQUIRE(lat == 256);
 }
+
+// =============================================================================
+// Tail Length Tests
+// =============================================================================
+
+// A plugin with a fixed tail declared as a static constexpr function
+class MockFixedTailPlugin : public MockLatencyPlugin
+{
+public:
+  static constexpr std::string_view name() { return "Mock Fixed Tail"; }
+  static constexpr double tailSeconds() noexcept { return 2.0; }
+};
+
+// A plugin whose tail follows its state (e.g. a reverb decay parameter)
+class MockVariableTailPlugin : public MockLatencyPlugin
+{
+public:
+  static constexpr std::string_view name() { return "Mock Variable Tail"; }
+  double tailSeconds() const noexcept { return mTailSeconds; }
+
+  double mTailSeconds = 0.5;
+};
+
+static_assert(Plugin<MockFixedTailPlugin>, "MockFixedTailPlugin should satisfy Plugin concept");
+static_assert(Plugin<MockVariableTailPlugin>, "MockVariableTailPlugin should satisfy Plugin concept");
+
+TEST_CASE("hasTail returns false for plugin without tailSeconds method", "[plugin][tail]")
+{
+  static_assert(!hasTail<MockStereoEffect>(), "Plugin without tailSeconds() should have no tail");
+  REQUIRE_FALSE(hasTail<MockStereoEffect>());
+}
+
+TEST_CASE("hasTail returns true for static and member tailSeconds", "[plugin][tail]")
+{
+  static_assert(hasTail<MockFixedTailPlugin>(), "Static tailSeconds() should be detected");
+  static_assert(hasTail<MockVariableTailPlugin>(), "Member tailSeconds() should be detected");
+  REQUIRE(hasTail<MockFixedTailPlugin>());
+  REQUIRE(hasTail<MockVariableTailPlugin>());
+}
+
+TEST_CASE("tailSeconds returns 0 for plugin without tailSeconds method", "[plugin][tail]")
+{
+  MockStereoEffect plugin;
+  REQUIRE(tailSeconds(plugin) == 0.0);
+  REQUIRE(tailSamples(plugin, 48000.0) == 0);
+}
+
+TEST_CASE("tailSeconds returns the declared fixed tail", "[plugin][tail]")
+{
+  constexpr MockFixedTailPlugin plugin;
+  static_assert(tailSeconds(plugin) == 2.0, "Fixed tail should be usable at compile time");
+  REQUIRE(tailSeconds(plugin) == 2.0);
+}
+
+TEST_CASE("tailSeconds follows plugin state", "[plugin][tail]")
+{
+  MockVariableTailPlugin plugin;
+  REQUIRE(tailSeconds(plugin) == 0.5);
+
+  plugin.mTailSeconds = 8.0;
+  REQUIRE(tailSeconds(plugin) == 8.0);
+}
+
+TEST_CASE("tailSeconds treats negative and NaN tails as no tail", "[plugin][tail]")
+{
+  MockVariableTailPlugin plugin;
+
+  plugin.mTailSeconds = -1.0;
+  REQUIRE(tailSeconds(plugin) == 0.0);
+  REQUIRE(tailSamples(plugin, 48000.0) == 0);
+
+  plugin.mTailSeconds = std::numeric_limits<double>::quiet_NaN();
+  REQUIRE(tailSeconds(plugin) == 0.0);
+  REQUIRE(tailSamples(plugin, 48000.0) == 0);
+}
+
+TEST_CASE("tailSamples converts seconds at the given sample rate", "[plugin][tail]")
+{
+  MockFixedTailPlugin plugin;
+  REQUIRE(tailSamples(plugin, 48000.0) == 96000);
+  REQUIRE(tailSamples(plugin, 44100.0) == 88200);
+}
+
+TEST_CASE("tailSamples rounds a partial sample up", "[plugin][tail]")
+{
+  MockVariableTailPlugin plugin;
+  plugin.mTailSeconds = 1.5 / 48000.0;
+  REQUIRE(tailSamples(plugin, 48000.0) == 2);
+}
+
+TEST_CASE("tailSamples returns 0 when the sample rate is not yet known", "[plugin][tail]")
+{
+  MockFixedTailPlugin plugin;
+  REQUIRE(tailSamples(plugin, 0.0) == 0);
+
+  MockVariableTailPlugin infinite;
+  infinite.mTailSeconds = kInfiniteTail;
+  REQUIRE(tailSamples(infinite, 0.0) == 0);
+}
+
+TEST_CASE("tailSamples reports an infinite tail", "[plugin][tail]")
+{
+  MockVariableTailPlugin plugin;
+  plugin.mTailSeconds = kInfiniteTail;
+
+  REQUIRE(tailSeconds(plugin) == kInfiniteTail);
+  REQUIRE(tailSamples(plugin, 48000.0) == kInfiniteTailSamples);
+}
+
+TEST_CASE("tailSamples saturates a tail too long to represent", "[plugin][tail]")
+{
+  MockVariableTailPlugin plugin;
+  plugin.mTailSeconds = 1.0e9;  // ~31 years
+  REQUIRE(tailSamples(plugin, 48000.0) == kInfiniteTailSamples);
+}
