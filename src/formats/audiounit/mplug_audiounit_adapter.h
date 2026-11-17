@@ -68,6 +68,13 @@ public:
 
     // Pre-size the host->UI parameter queue so the render thread never allocates.
     mEditorParamFifo.reset(mplug::kEditorParameterQueueCapacity);
+
+    // Likewise the incoming MIDI queue and the per-block event list it drains into
+    if constexpr (processesMidi<PluginType>())
+    {
+      mMidiInputFifo.reset(kMidiInputQueueCapacity);
+      mMidiEvents.reserve(kMidiInputQueueCapacity);
+    }
   }
 
   ~AudioUnitAdapter() override
@@ -1063,14 +1070,21 @@ public:
     return noErr;
   }
 
-  OSStatus midiEvent(UInt32 status, UInt32 data1, UInt32 data2, UInt32)
+  OSStatus midiEvent(UInt32 status, UInt32 data1, UInt32 data2, UInt32 offsetSampleFrame)
   {
-    // For now, just accept MIDI events (they go to the plugin via a proper MIDI interface)
-    // This satisfies auval's test that the AU can receive MIDI
-    // A full implementation would queue these events for the plugin to process
-    (void)status;
-    (void)data1;
-    (void)data2;
+    // The host calls this once per incoming message, normally on the render
+    // thread just ahead of the render() the message belongs to. Queue it
+    // lock-free; render() drains the queue and hands the events to process().
+    // Messages MidiEvent cannot represent, and any beyond the queue's capacity,
+    // are dropped.
+    if constexpr (processesMidi<PluginType>())
+    {
+      if (const auto event = MidiEvent::fromBytes(static_cast<uint8_t>(status), static_cast<uint8_t>(data1), static_cast<uint8_t>(data2),
+                                                  static_cast<int32_t>(offsetSampleFrame)))
+      {
+        mMidiInputFifo.push(*event);
+      }
+    }
     return noErr;
   }
 
@@ -1147,6 +1161,9 @@ public:
     {
       return kAudioUnitErr_TooManyFramesToProcess;
     }
+
+    // Collect the MIDI the host queued for this render cycle
+    collectMidiInput(frameCount);
 
     const auto maxInputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
     const auto maxOutputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
@@ -1269,7 +1286,14 @@ public:
           static_cast<choc::buffer::FrameCount>(frameCount)
         );
 
-        mPlugin.process(inputView, outputView);
+        if constexpr (hasMidiProcess<PluginType>())
+        {
+          mPlugin.process(inputView, outputView, MidiEventsView{mMidiEvents});
+        }
+        else
+        {
+          mPlugin.process(inputView, outputView);
+        }
       }
       else
       {
@@ -1311,7 +1335,14 @@ public:
           static_cast<choc::buffer::FrameCount>(frameCount)
         );
 
-        mPlugin.process(inputView, outputView);
+        if constexpr (hasMidiProcess<PluginType>())
+        {
+          mPlugin.process(inputView, outputView, MidiEventsView{mMidiEvents});
+        }
+        else
+        {
+          mPlugin.process(inputView, outputView);
+        }
 
         // Convert double output back to float
         for (std::size_t ch = 0; ch < usableOutputChannels; ++ch)
@@ -1543,6 +1574,26 @@ private:
     AUEventListenerNotify(nullptr, nullptr, &event);
   }
 
+  // Move the MIDI queued by midiEvent() into this block's event list, clamping
+  // each sample offset into the block. Runs every render() - bypassed or not -
+  // so stale events never pile up in the queue.
+  void collectMidiInput(UInt32 frameCount) noexcept
+  {
+    if constexpr (processesMidi<PluginType>())
+    {
+      mMidiEvents.clear();
+
+      const auto lastFrame = frameCount > 0 ? static_cast<int32_t>(frameCount - 1) : 0;
+
+      MidiEvent event;
+      while (mMidiEvents.size() < mMidiEvents.capacity() && mMidiInputFifo.pop(event))
+      {
+        event.sampleOffset = std::clamp(event.sampleOffset, 0, lastFrame);
+        mMidiEvents.push_back(event);
+      }
+    }
+  }
+
   void notifyPropertyListeners(AudioUnitPropertyID property,
                                AudioUnitScope scope,
                                AudioUnitElement element)
@@ -1606,6 +1657,12 @@ private:
   std::vector<RenderNotify> mRenderNotifyCallbacks;
 
   std::vector<float> mInputBuffer;
+
+  // Incoming MIDI: midiEvent() pushes, render() drains into mMidiEvents, which
+  // is the event list handed to process() for the current block.
+  static constexpr std::size_t kMidiInputQueueCapacity = 1024;
+  choc::fifo::SingleReaderSingleWriterFIFO<MidiEvent> mMidiInputFifo;
+  std::vector<MidiEvent> mMidiEvents;
 
   // Conversion buffers for double plugins (AUv2 host provides float only)
   std::vector<Sample> mConvInputBuffer;

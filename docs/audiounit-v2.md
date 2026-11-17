@@ -339,6 +339,8 @@ The adapter implements all properties required to pass `auval` validation:
 ### MIDI Properties
 - `kMusicDeviceMIDIEventSelect` (only for plugins with `processesMidi() = true`)
 
+Incoming messages are queued lock-free and delivered to the plugin's `process(inputs, outputs, midiEvents)` overload on the next render, each with its sample offset in the block. Messages `MidiEvent` cannot represent (program change, SysEx) are dropped.
+
 ## Channel Configuration Reporting
 
 The adapter reports channel capabilities via `kAudioUnitProperty_SupportedNumChannels`:
