@@ -26,6 +26,9 @@ namespace mplug::vst2
 inline constexpr VstInt32 kAudioMasterBeginEdit = 43;
 inline constexpr VstInt32 kAudioMasterEndEdit = 44;
 
+// Host time-info opcode (VST 2.x), for the same reason.
+inline constexpr VstInt32 kAudioMasterGetTime = 7;
+
 template<Plugin PluginType>
 class Vst2Adapter : public mplug::EditorHost
 {
@@ -147,6 +150,57 @@ private:
     return info.minValue + static_cast<double>(normalized) * (info.maxValue - info.minValue);
   }
 
+  // --- Transport ---
+
+  // Ask the host for its time info and hand it to the plugin. Called on the
+  // audio thread at the start of each process callback. Real-time safe.
+  void updateTransport() noexcept
+  {
+    if constexpr (receivesTransport<PluginType>())
+    {
+      TransportInfo info;
+
+      const VstIntPtr requestMask = kVstTempoValid | kVstPpqPosValid | kVstBarsValid | kVstCyclePosValid | kVstTimeSigValid;
+      const auto* timeInfo = mHostCallback
+                               ? reinterpret_cast<const VstTimeInfo*>(mHostCallback(&mAEffect, kAudioMasterGetTime, 0, requestMask, nullptr, 0.0f))
+                               : nullptr;
+
+      if (timeInfo != nullptr)
+      {
+        const auto flags = timeInfo->flags;
+
+        info.isPlaying = (flags & kVstTransportPlaying) != 0;
+        info.isRecording = (flags & kVstTransportRecording) != 0;
+        info.isLooping = (flags & kVstTransportCycleActive) != 0;
+
+        // samplePos and sampleRate are always valid
+        info.positionSamples = static_cast<int64_t>(timeInfo->samplePos);
+        if (timeInfo->sampleRate > 0.0)
+          info.positionSeconds = timeInfo->samplePos / timeInfo->sampleRate;
+
+        if (flags & kVstTempoValid)
+          info.tempo = timeInfo->tempo;
+
+        if (flags & kVstTimeSigValid)
+          info.timeSignature = TimeSignature{static_cast<int>(timeInfo->timeSigNumerator), static_cast<int>(timeInfo->timeSigDenominator)};
+
+        if (flags & kVstPpqPosValid)
+          info.positionBeats = timeInfo->ppqPos;
+
+        if (flags & kVstBarsValid)
+          info.barStartBeats = timeInfo->barStartPos;
+
+        if (flags & kVstCyclePosValid)
+        {
+          info.loopStartBeats = timeInfo->cycleStartPos;
+          info.loopEndBeats = timeInfo->cycleEndPos;
+        }
+      }
+
+      mPlugin.setTransport(info);
+    }
+  }
+
   // --- Static callbacks ---
 
   static float VSTCALLBACK getParameterCallback(AEffect* effect, VstInt32 index)
@@ -172,6 +226,8 @@ private:
   {
     auto* adapter = fromEffect(effect);
     MPLUG_RTSAN_SCOPED_REALTIME();
+
+    adapter->updateTransport();
 
     const auto frameCount = static_cast<choc::buffer::FrameCount>(sampleFrames);
     const auto numInputChannels = static_cast<choc::buffer::ChannelCount>(totalInputChannels<PluginType>());
@@ -239,6 +295,8 @@ private:
     {
       auto* adapter = fromEffect(effect);
       MPLUG_RTSAN_SCOPED_REALTIME();
+
+      adapter->updateTransport();
 
       const auto frameCount = static_cast<choc::buffer::FrameCount>(sampleFrames);
       const auto numInputChannels = static_cast<choc::buffer::ChannelCount>(totalInputChannels<PluginType>());
