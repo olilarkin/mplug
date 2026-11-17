@@ -314,13 +314,13 @@ private:
 
 /// Convert MIDI note number to frequency in Hz
 /// A4 (note 69) = 440 Hz
-inline constexpr float midiNoteToFrequency(float note)
+inline float midiNoteToFrequency(float note)
 {
   return 440.0f * std::pow(2.0f, (note - 69.0f) / 12.0f);
 }
 
 /// Convert frequency in Hz to MIDI note number
-inline constexpr float frequencyToMidiNote(float frequencyHz)
+inline float frequencyToMidiNote(float frequencyHz)
 {
   return 69.0f + 12.0f * std::log2(frequencyHz / 440.0f);
 }

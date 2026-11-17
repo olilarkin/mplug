@@ -1,10 +1,10 @@
 # MPlugAudioUnit.cmake
 # CMake module for creating AudioUnit v2 bundles
 
-# AudioUnit is only available on Apple platforms
-if(NOT APPLE)
+# AudioUnit v2 is macOS-only (iOS and visionOS use AudioUnit v3)
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin")
   function(mplug_add_audiounit target_name)
-    message(STATUS "Skipping AudioUnit ${target_name} (not building on Apple platform)")
+    message(STATUS "Skipping AudioUnit ${target_name} (AudioUnit v2 is only available on macOS)")
   endfunction()
   return()
 endif()

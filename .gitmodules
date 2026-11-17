@@ -21,7 +21,7 @@
 	url = https://github.com/apple/AudioUnitSDK.git
 [submodule "modules/choc"]
 	path = modules/choc
-	url = git@github.com:iPlug3/choc.git
+	url = https://github.com/iPlug3/choc.git
 [submodule "modules/clap-validator"]
 	path = modules/clap-validator
 	url = https://github.com/free-audio/clap-validator.git
@@ -30,4 +30,4 @@
 	url = https://github.com/izzyreal/rtsan-libs-cmake.git
 [submodule "modules/mcp-ext-apps"]
 	path = modules/mcp-ext-apps
-	url = git@github.com:modelcontextprotocol/ext-apps.git
+	url = https://github.com/modelcontextprotocol/ext-apps.git
