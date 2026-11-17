@@ -34,9 +34,6 @@ No `beginEdit()`/`endEdit()` gesture tracking. No way for a plugin to tell the h
 ### Sample-Accurate Parameter Automation
 VST3 reads only the last point in each parameter queue. CLAP applies parameter values instantly. No per-sample automation ramps available to plugins.
 
-### MIDI Input in AudioUnit Adapters
-The AUv2 adapter accepts host MIDI but discards it, and the AUv3 adapter only calls duck-typed `noteOn()`/`noteOff()` methods. Neither passes `MidiEvent`s to `process()`, so MIDI-driven plugins (including the arpeggiator) receive no input as AudioUnits.
-
 ### MIDI Output in AAX and Max
 AAX needs an output MIDI node declared in the effect description; Max has no MIDI outlet. Neither sends `midiOutput()` events.
 
