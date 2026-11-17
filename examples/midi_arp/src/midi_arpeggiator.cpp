@@ -20,6 +20,15 @@ void MPlugMidiArpeggiator::reset()
   mOutputEvents.clear();
 }
 
+void MPlugMidiArpeggiator::addOutputEvent(const mplug::MidiEvent& event) noexcept
+{
+  // Never grow on the audio thread: drop events beyond the reserved capacity
+  if (mOutputEvents.size() < mOutputEvents.capacity())
+  {
+    mOutputEvents.push_back(event);
+  }
+}
+
 void MPlugMidiArpeggiator::addHeldNote(int note)
 {
   // Don't add duplicates
@@ -164,12 +173,7 @@ void MPlugMidiArpeggiator::process(mplug::AudioInputsView, mplug::AudioOutputsVi
       // If no notes held, turn off last triggered note
       if (mNumHeldNotes == 0 && mLastNote >= 0)
       {
-        OutputMidiEvent evt{};
-        evt.offset = 0;
-        evt.status = static_cast<uint8_t>(0x80 | mMidiChannel);  // Note Off
-        evt.data1 = static_cast<uint8_t>(mLastNote);
-        evt.data2 = 0;
-        mOutputEvents.push_back(evt);
+        addOutputEvent(mplug::MidiEvent::noteOff(static_cast<uint8_t>(mMidiChannel), static_cast<uint8_t>(mLastNote)));
         mLastNote = -1;
       }
     }
@@ -193,24 +197,14 @@ void MPlugMidiArpeggiator::process(mplug::AudioInputsView, mplug::AudioOutputsVi
     // Send note off for previous note
     if (mLastNote >= 0)
     {
-      OutputMidiEvent noteOff{};
-      noteOff.offset = 0;
-      noteOff.status = static_cast<uint8_t>(0x80 | mMidiChannel);
-      noteOff.data1 = static_cast<uint8_t>(mLastNote);
-      noteOff.data2 = 0;
-      mOutputEvents.push_back(noteOff);
+      addOutputEvent(mplug::MidiEvent::noteOff(static_cast<uint8_t>(mMidiChannel), static_cast<uint8_t>(mLastNote)));
     }
 
     // Get next arp note
     const int note = getNextArpNote();
     if (note >= 0 && note < 128)
     {
-      OutputMidiEvent noteOn{};
-      noteOn.offset = 0;
-      noteOn.status = static_cast<uint8_t>(0x90 | mMidiChannel);
-      noteOn.data1 = static_cast<uint8_t>(note);
-      noteOn.data2 = static_cast<uint8_t>(mLastVelocity * 127.0f);
-      mOutputEvents.push_back(noteOn);
+      addOutputEvent(mplug::MidiEvent::noteOn(static_cast<uint8_t>(mMidiChannel), static_cast<uint8_t>(note), mLastVelocity));
       mLastNote = note;
     }
 
