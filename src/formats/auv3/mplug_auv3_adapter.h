@@ -150,6 +150,15 @@ public:
     mPlugin.reset();
   }
 
+  // The host's musical context / transport state blocks, captured by the audio
+  // unit in allocateRenderResources (and cleared with nil on deallocate) so the
+  // render thread never touches Objective-C properties.
+  void setHostTransportBlocks(AUHostMusicalContextBlock musicalContextBlock, AUHostTransportStateBlock transportStateBlock)
+  {
+    mMusicalContextBlock = musicalContextBlock;
+    mTransportStateBlock = transportStateBlock;
+  }
+
   void processWithEvents(const AudioTimeStamp* timestamp,
                          AUAudioFrameCount frameCount,
                          const AURenderEvent* eventListHead,
@@ -169,6 +178,12 @@ public:
     const auto outputChannels = outputBufferList ? outputBufferList->mNumberBuffers : 0u;
     const auto usableInputCh = std::min(inputChannels, static_cast<UInt32>(mInputChannelPointers.size()));
     const auto usableOutputCh = std::min(outputChannels, static_cast<UInt32>(mOutputChannelPointers.size()));
+
+    // Hand the host transport (tempo, play state, song position) to the plugin
+    if constexpr (receivesTransport<PluginType>())
+    {
+      mPlugin.setTransport(makeTransportInfo());
+    }
 
     // Create buffer views and process
     if (!mBypassed)
@@ -325,6 +340,57 @@ public:
   AUAudioFrameCount maxFrames() const { return mMaxFrames; }
 
 private:
+  // Query the host blocks and convert the result to mplug's format-neutral
+  // TransportInfo. Each field is only filled in when the host supplied the
+  // block and it succeeded. Called from the render thread.
+  TransportInfo makeTransportInfo() const
+  {
+    TransportInfo info;
+
+    if (mMusicalContextBlock)
+    {
+      double currentTempo = 0.0;
+      double timeSignatureNumerator = 0.0;
+      NSInteger timeSignatureDenominator = 0;
+      double currentBeatPosition = 0.0;
+      NSInteger sampleOffsetToNextBeat = 0;
+      double currentMeasureDownbeatPosition = 0.0;
+
+      if (mMusicalContextBlock(&currentTempo, &timeSignatureNumerator, &timeSignatureDenominator, &currentBeatPosition,
+                               &sampleOffsetToNextBeat, &currentMeasureDownbeatPosition))
+      {
+        info.tempo = currentTempo;
+        info.timeSignature = TimeSignature{static_cast<int>(timeSignatureNumerator), static_cast<int>(timeSignatureDenominator)};
+        info.positionBeats = currentBeatPosition;
+        info.barStartBeats = currentMeasureDownbeatPosition;
+      }
+    }
+
+    if (mTransportStateBlock)
+    {
+      AUHostTransportStateFlags flags = 0;
+      double currentSamplePosition = 0.0;
+      double cycleStartBeatPosition = 0.0;
+      double cycleEndBeatPosition = 0.0;
+
+      if (mTransportStateBlock(&flags, &currentSamplePosition, &cycleStartBeatPosition, &cycleEndBeatPosition))
+      {
+        info.isPlaying = (flags & AUHostTransportStateMoving) != 0;
+        info.isRecording = (flags & AUHostTransportStateRecording) != 0;
+        info.isLooping = (flags & AUHostTransportStateCycling) != 0;
+        info.positionSamples = static_cast<int64_t>(currentSamplePosition);
+        if (mSampleRate > 0.0)
+        {
+          info.positionSeconds = currentSamplePosition / mSampleRate;
+        }
+        info.loopStartBeats = cycleStartBeatPosition;
+        info.loopEndBeats = cycleEndBeatPosition;
+      }
+    }
+
+    return info;
+  }
+
   void handleEvent(const AURenderEvent* event, const AudioTimeStamp* timestamp)
   {
     switch (event->head.eventType)
@@ -396,6 +462,9 @@ private:
   double mSampleRate = 44100.0;
   AUAudioFrameCount mMaxFrames = 1024;
   bool mBypassed = false;
+
+  AUHostMusicalContextBlock mMusicalContextBlock = nil;
+  AUHostTransportStateBlock mTransportStateBlock = nil;
 
   std::vector<const float*> mInputChannelPointers;
   std::vector<float*> mOutputChannelPointers;

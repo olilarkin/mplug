@@ -220,6 +220,8 @@ using PluginAdapter = mplug::auv3::AUv3Adapter<PluginClass>;                    
     mMidiOutputEventBlock = self.MIDIOutputEventBlock;                                                                             \
   }                                                                                                                                \
                                                                                                                                    \
+  mAdapter->setHostTransportBlocks(self.musicalContextBlock, self.transportStateBlock);                                            \
+                                                                                                                                   \
   mAdapter->prepare(sampleRate, maxFrames);                                                                                        \
                                                                                                                                    \
   return YES;                                                                                                                      \
@@ -230,6 +232,7 @@ using PluginAdapter = mplug::auv3::AUv3Adapter<PluginClass>;                    
   for (auto& bus : mBufferedInputBuses) bus.deallocate();                                                                          \
   for (auto& bus : mBufferedOutputBuses) bus.deallocate();                                                                         \
   mMidiOutputEventBlock = nil;                                                                                                     \
+  mAdapter->setHostTransportBlocks(nil, nil);                                                                                      \
   mAdapter->reset();                                                                                                               \
   [super deallocateRenderResources];                                                                                               \
 }                                                                                                                                  \
