@@ -61,6 +61,16 @@ public:
     process(inputs, outputs, mplug::MidiEventsView{});
   }
 
+  // Follow the host tempo. Called by the format wrapper before each process();
+  // hosts that report no tempo leave the arpeggiator at its current tempo.
+  void setTransport(const mplug::TransportInfo& transport) noexcept
+  {
+    if (transport.tempo && *transport.tempo > 0.0)
+    {
+      mTempo = *transport.tempo;
+    }
+  }
+
   // Interface for getting generated MIDI events (called by host/adapter)
   struct OutputMidiEvent
   {
@@ -91,7 +101,7 @@ private:
   float mLastVelocity = 0.8f;
 
   double mSampleRate = 44100.0;
-  double mTempo = 120.0;  // BPM (would come from host in real implementation)
+  double mTempo = 120.0;  // BPM; follows the host via setTransport(), 120 until the host reports a tempo
 
   std::vector<OutputMidiEvent> mOutputEvents;
 

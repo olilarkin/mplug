@@ -22,6 +22,29 @@ static void sendNoteOff(MPlugMidiArpeggiator& arp, uint8_t channel, uint8_t note
   arp.process(inputs, outputs, mplug::MidiEventsView{&event, 1});
 }
 
+// Number of process() calls until the arpeggiator first emits a note-on
+static int blocksUntilFirstNoteOn(MPlugMidiArpeggiator& arp, int maxBlocks = 1000)
+{
+  mplug::AudioInputsView inputs;
+  mplug::AudioOutputsView outputs;
+
+  for (int block = 1; block <= maxBlocks; ++block)
+  {
+    arp.clearGeneratedMidi();
+    arp.process(inputs, outputs);
+
+    for (const auto& event : arp.getGeneratedMidi())
+    {
+      if ((event.status & 0xF0) == 0x90)
+      {
+        return block;
+      }
+    }
+  }
+
+  return -1;
+}
+
 // =============================================================================
 // MPlugMidiArpeggiator Concept Tests
 // =============================================================================
@@ -411,4 +434,86 @@ TEST_CASE("MPlugMidiArpeggiator prepare clears state", "[arp][lifecycle]")
   arp.process(inputs, outputs);
 
   REQUIRE(true);
+}
+
+// =============================================================================
+// Host Transport Tests
+// =============================================================================
+
+TEST_CASE("MPlugMidiArpeggiator receives host transport", "[arp][transport]")
+{
+  static_assert(mplug::receivesTransport<MPlugMidiArpeggiator>(), "Should receive host transport");
+  REQUIRE(mplug::receivesTransport<MPlugMidiArpeggiator>());
+}
+
+TEST_CASE("MPlugMidiArpeggiator follows host tempo", "[arp][transport]")
+{
+  const auto blocksAtTempo = [](double tempo) {
+    MPlugMidiArpeggiator arp;
+    arp.prepare(44100.0, 512);
+
+    mplug::TransportInfo transport;
+    transport.isPlaying = true;
+    transport.tempo = tempo;
+    arp.setTransport(transport);
+
+    sendNoteOn(arp, 0, 60, 0.8f);
+    return blocksUntilFirstNoteOn(arp);
+  };
+
+  const int slow = blocksAtTempo(60.0);
+  const int medium = blocksAtTempo(120.0);
+  const int fast = blocksAtTempo(240.0);
+
+  REQUIRE(slow > 0);
+  REQUIRE(medium > 0);
+  REQUIRE(fast > 0);
+
+  // Doubling the tempo halves the time to the next step
+  REQUIRE(fast < medium);
+  REQUIRE(medium < slow);
+}
+
+TEST_CASE("MPlugMidiArpeggiator defaults to 120 BPM without host tempo", "[arp][transport]")
+{
+  MPlugMidiArpeggiator withoutTransport;
+  withoutTransport.prepare(44100.0, 512);
+  sendNoteOn(withoutTransport, 0, 60, 0.8f);
+
+  MPlugMidiArpeggiator atDefaultTempo;
+  atDefaultTempo.prepare(44100.0, 512);
+  mplug::TransportInfo transport;
+  transport.tempo = 120.0;
+  atDefaultTempo.setTransport(transport);
+  sendNoteOn(atDefaultTempo, 0, 60, 0.8f);
+
+  REQUIRE(blocksUntilFirstNoteOn(withoutTransport) == blocksUntilFirstNoteOn(atDefaultTempo));
+}
+
+TEST_CASE("MPlugMidiArpeggiator keeps its tempo when the host reports none", "[arp][transport]")
+{
+  const auto blocksAfter = [](const mplug::TransportInfo& second) {
+    MPlugMidiArpeggiator arp;
+    arp.prepare(44100.0, 512);
+
+    mplug::TransportInfo first;
+    first.tempo = 240.0;
+    arp.setTransport(first);
+    arp.setTransport(second);
+
+    sendNoteOn(arp, 0, 60, 0.8f);
+    return blocksUntilFirstNoteOn(arp);
+  };
+
+  mplug::TransportInfo sameTempo;
+  sameTempo.tempo = 240.0;
+
+  mplug::TransportInfo noTempo;
+
+  mplug::TransportInfo zeroTempo;
+  zeroTempo.tempo = 0.0;
+
+  const int expected = blocksAfter(sameTempo);
+  REQUIRE(blocksAfter(noTempo) == expected);
+  REQUIRE(blocksAfter(zeroTempo) == expected);
 }
