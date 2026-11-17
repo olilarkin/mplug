@@ -8,6 +8,8 @@
 
 #include <clap/clap.h>
 
+#include "../clap/mplug_clap_transport.h"
+
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -220,6 +222,12 @@ private:
       mOutputChannelPointers.data(),
       static_cast<choc::buffer::ChannelCount>(actualOutputChannels),
       static_cast<choc::buffer::FrameCount>(frameCount));
+
+    // Hand the host transport (tempo, play state, song position) to the plugin
+    if constexpr (receivesTransport<PluginType>())
+    {
+      mPlugin.setTransport(mplug::clap::makeTransportInfo(processContext->transport, mSampleRate));
+    }
 
     // Call appropriate process variant based on plugin capabilities
     if constexpr (processesMidi<PluginType>())
