@@ -514,8 +514,20 @@ private:
     }
     const auto beats = [ticksPerQuarter](int64_t ticks) { return static_cast<double>(ticks) / static_cast<double>(ticksPerQuarter); };
 
+    // The native sample location is the position of this callback's buffers, and
+    // is only reported during playback.
+    int64_t sampleLocation = 0;
+    const bool haveSampleLocation = transport->GetCurrentNativeSampleLocation(&sampleLocation) == AAX_SUCCESS;
+
+    // Convert that location to ticks, so the beat position describes the same
+    // audio as the sample position: under delay compensation the transport
+    // counter can be elsewhere. Fall back to the counter when stopped.
     int64_t tickPosition = 0;
-    if (transport->GetCurrentTickPosition(&tickPosition) == AAX_SUCCESS)
+    if (haveSampleLocation && transport->GetCustomTickPosition(&tickPosition, sampleLocation) == AAX_SUCCESS)
+    {
+      info.positionBeats = beats(tickPosition);
+    }
+    else if (transport->GetCurrentTickPosition(&tickPosition) == AAX_SUCCESS)
     {
       info.positionBeats = beats(tickPosition);
     }
@@ -530,8 +542,7 @@ private:
       info.loopEndBeats = beats(loopEndTick);
     }
 
-    int64_t sampleLocation = 0;
-    if (transport->GetCurrentNativeSampleLocation(&sampleLocation) == AAX_SUCCESS)
+    if (haveSampleLocation)
     {
       info.positionSamples = sampleLocation;
 
