@@ -143,6 +143,12 @@ public:
     mInputChannelPointers.resize(inputChannels);
     mOutputChannelPointers.resize(outputChannels);
 
+    // Sized here so the render thread never allocates when collecting MIDI
+    if constexpr (processesMidi<PluginType>())
+    {
+      mMidiEvents.reserve(kMaxMidiEventsPerBlock);
+    }
+
     mPlugin.prepare(sampleRate, static_cast<int>(maxFrames));
   }
 
@@ -158,6 +164,10 @@ public:
                          AudioBufferList* outputBufferList)
   {
     MPLUG_RTSAN_SCOPED_REALTIME();
+
+    // Start this block's MIDI event list afresh
+    mMidiEvents.clear();
+    mCurrentFrameCount = frameCount;
 
     // Process events (parameters and MIDI)
     for (const AURenderEvent* event = eventListHead; event != nullptr; event = event->head.next)
@@ -195,7 +205,14 @@ public:
           static_cast<choc::buffer::FrameCount>(frameCount)
         );
 
-        mPlugin.process(inputView, outputView);
+        if constexpr (hasMidiProcess<PluginType>())
+        {
+          mPlugin.process(inputView, outputView, MidiEventsView{mMidiEvents});
+        }
+        else
+        {
+          mPlugin.process(inputView, outputView);
+        }
       }
       else
       {
@@ -235,7 +252,14 @@ public:
           static_cast<choc::buffer::FrameCount>(frameCount)
         );
 
-        mPlugin.process(inputView, outputView);
+        if constexpr (hasMidiProcess<PluginType>())
+        {
+          mPlugin.process(inputView, outputView, MidiEventsView{mMidiEvents});
+        }
+        else
+        {
+          mPlugin.process(inputView, outputView);
+        }
 
         // Convert double output back to float
         for (UInt32 ch = 0; ch < usableOutputCh; ++ch)
@@ -373,32 +397,28 @@ private:
   {
     if constexpr (processesMidi<PluginType>())
     {
+      if (event->length == 0 || mMidiEvents.size() >= mMidiEvents.capacity())
+      {
+        return;
+      }
+
       // Extract MIDI data
       const auto status = event->data[0];
-      const auto data1 = event->length > 1 ? event->data[1] : 0;
-      const auto data2 = event->length > 2 ? event->data[2] : 0;
+      const auto data1 = event->length > 1 ? event->data[1] : uint8_t{0};
+      const auto data2 = event->length > 2 ? event->data[2] : uint8_t{0};
 
-      // Handle note on/off if the plugin has these methods
-      const auto messageType = status & 0xF0;
-      const auto channel = status & 0x0F;
+      // Events carry an absolute sample time, so the offset into this render
+      // cycle is its distance from the cycle's timestamp. Sample times can be
+      // negative, so the sign says nothing about the event. An event outside
+      // the cycle (including an untranslated "immediate" one) is clamped into it.
+      const auto offset = event->eventSampleTime - static_cast<AUEventSampleTime>(timestamp->mSampleTime);
+      const auto lastFrame = mCurrentFrameCount > 0 ? static_cast<AUEventSampleTime>(mCurrentFrameCount - 1) : AUEventSampleTime{0};
 
-      if constexpr (requires(PluginType& p) { p.noteOn(0, 0, 0); })
+      // Queue the event for process(). Messages MidiEvent cannot represent are dropped.
+      if (const auto midiEvent = MidiEvent::fromBytes(status, data1, data2, static_cast<int32_t>(std::clamp<AUEventSampleTime>(offset, 0, lastFrame))))
       {
-        if (messageType == 0x90 && data2 > 0)
-        {
-          mPlugin.noteOn(channel, data1, data2);
-        }
+        mMidiEvents.push_back(*midiEvent);
       }
-
-      if constexpr (requires(PluginType& p) { p.noteOff(0, 0, 0); })
-      {
-        if (messageType == 0x80 || (messageType == 0x90 && data2 == 0))
-        {
-          mPlugin.noteOff(channel, data1, data2);
-        }
-      }
-
-      // TODO: Handle other MIDI events (CC, pitch bend, etc.) when plugin API supports it
     }
   }
 
@@ -432,6 +452,11 @@ private:
 
   std::vector<const float*> mInputChannelPointers;
   std::vector<float*> mOutputChannelPointers;
+
+  // MIDI events for the current block, collected from the render event list
+  static constexpr std::size_t kMaxMidiEventsPerBlock = 1024;
+  std::vector<MidiEvent> mMidiEvents;
+  AUAudioFrameCount mCurrentFrameCount = 0;
 
   // Conversion buffers for double plugins (AUv3 host provides float only)
   std::vector<Sample> mConvInputBuffer;
