@@ -477,15 +477,19 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build ccache libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev clang-18
+          sudo apt-get install -y ninja-build ccache libasound2-dev libgtk-3-dev libwebkit2gtk-4.1-dev
+          # -fsanitize=realtime needs Clang 20+, newer than the runner image provides
+          wget -q https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 20
       - uses: hendrikmuhs/ccache-action@v1
         with:
           key: linux-rtsan-compiler
       - name: Configure
         run: cmake --preset rtsan
         env:
-          CC: clang-18
-          CXX: clang++-18
+          CC: clang-20
+          CXX: clang++-20
       - name: Build
         run: cmake --build --preset rtsan
       - name: Test
@@ -593,7 +597,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           git submodule update --init --depth 1 modules/audiounitsdk
       - name: Configure
-        run: cmake -G Xcode -B build-xcode -DMPLUG_BUILD_AUV3=ON
+        run: cmake -G Xcode -B build-xcode -DMPLUG_BUILD_AUV3=ON -DMPLUG_BUILD_TESTS=OFF
       - name: Build
         run: |
           xcodebuild -project build-xcode/mplug.xcodeproj \
