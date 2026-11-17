@@ -291,6 +291,11 @@ using PluginAdapter = mplug::auv3::AUv3Adapter<PluginClass>;                    
   return 0.0;                                                                                                                      \
 }                                                                                                                                  \
                                                                                                                                    \
+- (NSTimeInterval)tailTime                                                                                                         \
+{                                                                                                                                  \
+  return mAdapter ? mAdapter->tailSeconds() : 0.0;                                                                                 \
+}                                                                                                                                  \
+                                                                                                                                   \
 - (NSDictionary<NSString*, id>*)fullState                                                                                          \
 {                                                                                                                                  \
   NSMutableDictionary* state = [[NSMutableDictionary alloc] init];                                                                 \
