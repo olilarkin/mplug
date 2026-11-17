@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -648,6 +649,15 @@ private:
       }
 
       case effGetTailSize:
+        // VST2 convention: 0 = not reported (host default), 1 = no tail,
+        // otherwise the tail length in samples.
+        if constexpr (hasTail<PluginType>())
+        {
+          const auto samples = tailSamples(mPlugin, mSampleRate);
+          if (samples == 0)
+            return 1;
+          return static_cast<VstIntPtr>(std::min(samples, static_cast<uint32_t>(std::numeric_limits<VstInt32>::max())));
+        }
         return 0;
 
       case effGetProgram:
