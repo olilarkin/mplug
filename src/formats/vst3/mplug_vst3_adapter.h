@@ -348,6 +348,18 @@ public:
       return result;
     }
 
+    // Tell the host which ProcessContext fields makeTransportInfo() reads. Hosts
+    // that honour IProcessContextRequirements may leave out anything not asked for.
+    if constexpr (receivesTransport<PluginType>())
+    {
+      processContextRequirements.needTransportState()
+        .needTempo()
+        .needTimeSignature()
+        .needProjectTimeMusic()
+        .needBarPositionMusic()
+        .needCycleMusic();
+    }
+
     // Add audio buses from plugin definition
     for (std::size_t i = 0; i < PluginType::inputBusCount(); ++i)
     {
