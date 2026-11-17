@@ -13,7 +13,7 @@ void MPlugSurroundReverb::prepare(double sampleRate, int)
     {29.7, 37.1, 41.1, 43.7},   // Left
     {31.1, 38.3, 42.3, 45.3},   // Right
     {27.3, 35.7, 39.7, 47.1},   // Center
-    {25.1, 33.3, 37.3, 49.7},   // LFE
+    {25.1, 33.3, 37.3, 49.7},   // LFE (49.7 is kLongestCombDelayMs)
     {28.1, 36.1, 40.1, 44.3},   // Left Surround
     {30.3, 39.1, 43.3, 46.7}    // Right Surround
   }};
@@ -52,9 +52,8 @@ void MPlugSurroundReverb::process(mplug::AudioInputsView inputs, mplug::AudioOut
   // Calculate feedback coefficient from decay time
   // Using Schroeder's formula: g = 10^(-3 * delay / (decay * sampleRate))
   // Simplified for average delay time
-  const auto avgDelayMs = 40.0; // Average of our delay times
   const auto feedback = static_cast<float>(
-    std::pow(10.0, -3.0 * avgDelayMs * 0.001 / decay)
+    std::pow(10.0, -3.0 * kFeedbackReferenceDelayMs * 0.001 / decay)
   );
 
   const auto numFrames = outputs.getNumFrames();

@@ -49,14 +49,24 @@ public:
 
   void process(mplug::AudioInputsView inputs, mplug::AudioOutputsView outputs) noexcept;
 
-  // The reverb keeps ringing for its pre-delay plus decay time after the input stops
+  // The reverb keeps ringing after the input stops for its pre-delay plus the
+  // time its slowest comb filter takes to decay by 60 dB. One feedback gain is
+  // shared by every comb, so the longest comb outlasts the Decay setting.
   double tailSeconds() const noexcept
   {
-    return mPreDelayMs.load(std::memory_order_relaxed) / 1000.0 + mDecay.load(std::memory_order_relaxed);
+    const double slowestCombDecay = mDecay.load(std::memory_order_relaxed) * kLongestCombDelayMs / kFeedbackReferenceDelayMs;
+    return mPreDelayMs.load(std::memory_order_relaxed) / 1000.0 + slowestCombDecay;
   }
 
 private:
   static constexpr std::size_t kNumChannels = 6;
+
+  // The feedback gain is computed for a comb of this length, which therefore
+  // decays by 60 dB in exactly the Decay time; other combs scale with their length
+  static constexpr double kFeedbackReferenceDelayMs = 40.0;
+
+  // Longest comb delay in the table in prepare()
+  static constexpr double kLongestCombDelayMs = 49.7;
   static constexpr std::size_t kMaxDelayLength = 192000; // 1 second at 192kHz
 
   // Simple delay lines for each channel (comb filter style reverb)
