@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mplug/mplug_editor_host.h>
+#include <mplug/mplug_midi.h>
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_rtsan.h>
 #include <mplug/mplug_state.h>
@@ -20,6 +21,10 @@
 
 namespace mplug::vst2
 {
+
+// Opcode for sending events (MIDI output) to the host. Named numerically for
+// the same reason as the gesture opcodes below.
+inline constexpr VstInt32 kAudioMasterProcessEvents = 8;
 
 // Host-gesture opcodes (VST 2.4). Some stripped SDK copies omit the named
 // enumerators, so use the canonical numeric values. audioMasterAutomate (0) is
@@ -82,6 +87,16 @@ public:
     // Pre-allocate channel pointer vectors
     mInputChannelPointers.resize(static_cast<std::size_t>(totalInputChannels<PluginType>()));
     mOutputChannelPointers.resize(static_cast<std::size_t>(totalOutputChannels<PluginType>()));
+
+    // Pre-allocate the MIDI output event list so the audio thread never allocates
+    if constexpr (generatesMidi<PluginType>())
+    {
+      mOutputMidiEvents.resize(kMaxMidiOutputEvents);
+
+      // VstEvents ends in a variable-length pointer array, declared with 2 slots
+      const auto listBytes = sizeof(VstEvents) + (kMaxMidiOutputEvents - 2) * sizeof(VstEvent*);
+      mOutputEventListStorage.resize((listBytes + sizeof(VstIntPtr) - 1) / sizeof(VstIntPtr));
+    }
   }
 
   ~Vst2Adapter() = default;
@@ -231,6 +246,7 @@ private:
           outputs[ch][s] = static_cast<float>(adapter->mDoubleOutputBuffer[ch * static_cast<std::size_t>(sampleFrames) + static_cast<std::size_t>(s)]);
     }
 
+    adapter->sendMidiOutput(sampleFrames);
     adapter->mMidiEvents.clear();
   }
 
@@ -262,7 +278,52 @@ private:
       else
         adapter->mPlugin.process(inputView, outputView);
 
+      adapter->sendMidiOutput(sampleFrames);
       adapter->mMidiEvents.clear();
+    }
+  }
+
+  // Send the plugin's generated MIDI to the host. Called on the audio thread
+  // straight after process(). Events beyond kMaxMidiOutputEvents are dropped.
+  void sendMidiOutput(VstInt32 sampleFrames) noexcept
+  {
+    if constexpr (generatesMidi<PluginType>())
+    {
+      const auto events = mPlugin.midiOutput();
+      if (events.empty() || !mHostCallback)
+        return;
+
+      const auto frameCount = static_cast<uint32_t>(std::max<VstInt32>(sampleFrames, 0));
+      auto* list = reinterpret_cast<VstEvents*>(mOutputEventListStorage.data());
+      std::size_t count = 0;
+
+      for (const auto& event : events)
+      {
+        if (count == kMaxMidiOutputEvents)
+          break;
+
+        const auto bytes = toMidiBytes(event);
+        if (bytes.size == 0)
+          continue;
+
+        auto& midiEvent = mOutputMidiEvents[count];
+        midiEvent = {};
+        midiEvent.type = kVstMidiType;
+        midiEvent.byteSize = sizeof(VstMidiEvent);
+        midiEvent.deltaFrames = static_cast<VstInt32>(clampSampleOffset(event.sampleOffset, frameCount));
+        for (std::size_t i = 0; i < bytes.size; ++i)
+          midiEvent.midiData[i] = static_cast<char>(bytes.data[i]);
+
+        list->events[count] = reinterpret_cast<VstEvent*>(&midiEvent);
+        ++count;
+      }
+
+      if (count == 0)
+        return;
+
+      list->numEvents = static_cast<VstInt32>(count);
+      list->reserved = 0;
+      mHostCallback(&mAEffect, kAudioMasterProcessEvents, 0, 0, list, 0.0f);
     }
   }
 
@@ -781,6 +842,11 @@ private:
 
   // MIDI events for current block
   std::vector<MidiEvent> mMidiEvents;
+
+  // MIDI output: event storage plus the VstEvents list handed to the host
+  static constexpr std::size_t kMaxMidiOutputEvents = 1024;
+  std::vector<VstMidiEvent> mOutputMidiEvents;
+  std::vector<VstIntPtr> mOutputEventListStorage;
 
   // Channel pointer arrays for building choc buffer views
   std::vector<const Sample*> mInputChannelPointers;

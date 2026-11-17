@@ -275,6 +275,27 @@ struct MidiEvent
     e.pitchBend.value = val;
     return e;
   }
+
+  static MidiEvent aftertouchEvent(uint8_t channel, uint8_t noteNum, float pressure, int32_t offset = 0)
+  {
+    MidiEvent e;
+    e.type = Type::Aftertouch;
+    e.sampleOffset = offset;
+    e.aftertouch.channel = channel;
+    e.aftertouch.note = noteNum;
+    e.aftertouch.pressure = pressure;
+    return e;
+  }
+
+  static MidiEvent channelPressureEvent(uint8_t channel, float pressure, int32_t offset = 0)
+  {
+    MidiEvent e;
+    e.type = Type::ChannelPressure;
+    e.sampleOffset = offset;
+    e.channelPressure.channel = channel;
+    e.channelPressure.pressure = pressure;
+    return e;
+  }
 };
 
 // MIDI event view for passing to process()

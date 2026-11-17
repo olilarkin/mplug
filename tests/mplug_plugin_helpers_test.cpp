@@ -72,6 +72,7 @@ public:
   void process(AudioInputsView, AudioOutputsView) noexcept {}
   double getParameterValue(std::size_t) const { return 0.0; }
   void setParameterValue(std::size_t, double) {}
+  MidiEventsView midiOutput() const noexcept { return {}; }
 };
 
 // A multi-bus effect (main + sidechain)

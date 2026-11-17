@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mplug/mplug_editor_host.h>
+#include <mplug/mplug_midi.h>
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_rtsan.h>
 #include <mplug/mplug_state.h>
@@ -11,6 +12,7 @@
 #include <pluginterfaces/gui/iplugview.h>
 #include <pluginterfaces/gui/iplugviewcontentscalesupport.h>
 #include <pluginterfaces/vst/ivstevents.h>
+#include <pluginterfaces/vst/ivstmidicontrollers.h>
 #include <pluginterfaces/vst/ivstparameterchanges.h>
 #include <pluginterfaces/vst/vstspeaker.h>
 #include <public.sdk/source/common/pluginview.h>
@@ -993,6 +995,77 @@ public:
     else
     {
       mPlugin.process(inputView, outputView);
+    }
+
+    // Send the plugin's generated MIDI to the host. Notes and poly pressure have
+    // dedicated VST3 events; controllers, pitch bend and channel pressure go out
+    // as legacy MIDI CC events.
+    if constexpr (generatesMidi<PluginType>())
+    {
+      if (data.outputEvents)
+      {
+        const auto frameCount = static_cast<uint32_t>(std::max<Steinberg::int32>(data.numSamples, 0));
+
+        for (const auto& midiEvent : mPlugin.midiOutput())
+        {
+          const auto bytes = toMidiBytes(midiEvent);
+
+          Steinberg::Vst::Event event = {};
+          event.busIndex = 0;
+          event.sampleOffset = static_cast<Steinberg::int32>(clampSampleOffset(midiEvent.sampleOffset, frameCount));
+
+          switch (midiEvent.type)
+          {
+            case MidiEvent::Type::NoteOn:
+              event.type = Steinberg::Vst::Event::kNoteOnEvent;
+              event.noteOn.channel = static_cast<Steinberg::int16>(midiEvent.note.channel & 0x0F);
+              event.noteOn.pitch = static_cast<Steinberg::int16>(midiEvent.note.note & 0x7F);
+              event.noteOn.velocity = midiEvent.note.velocity;
+              event.noteOn.noteId = -1;
+              break;
+
+            case MidiEvent::Type::NoteOff:
+              event.type = Steinberg::Vst::Event::kNoteOffEvent;
+              event.noteOff.channel = static_cast<Steinberg::int16>(midiEvent.note.channel & 0x0F);
+              event.noteOff.pitch = static_cast<Steinberg::int16>(midiEvent.note.note & 0x7F);
+              event.noteOff.velocity = midiEvent.note.velocity;
+              event.noteOff.noteId = -1;
+              break;
+
+            case MidiEvent::Type::Aftertouch:
+              event.type = Steinberg::Vst::Event::kPolyPressureEvent;
+              event.polyPressure.channel = static_cast<Steinberg::int16>(midiEvent.aftertouch.channel & 0x0F);
+              event.polyPressure.pitch = static_cast<Steinberg::int16>(midiEvent.aftertouch.note & 0x7F);
+              event.polyPressure.pressure = midiEvent.aftertouch.pressure;
+              event.polyPressure.noteId = -1;
+              break;
+
+            case MidiEvent::Type::ControlChange:
+              event.type = Steinberg::Vst::Event::kLegacyMIDICCOutEvent;
+              event.midiCCOut.controlNumber = bytes.data[1];
+              event.midiCCOut.channel = static_cast<Steinberg::int8>(bytes.data[0] & 0x0F);
+              event.midiCCOut.value = static_cast<Steinberg::int8>(bytes.data[2]);
+              break;
+
+            case MidiEvent::Type::PitchBend:
+              event.type = Steinberg::Vst::Event::kLegacyMIDICCOutEvent;
+              event.midiCCOut.controlNumber = Steinberg::Vst::kPitchBend;
+              event.midiCCOut.channel = static_cast<Steinberg::int8>(bytes.data[0] & 0x0F);
+              event.midiCCOut.value = static_cast<Steinberg::int8>(bytes.data[1]);   // LSB
+              event.midiCCOut.value2 = static_cast<Steinberg::int8>(bytes.data[2]);  // MSB
+              break;
+
+            case MidiEvent::Type::ChannelPressure:
+              event.type = Steinberg::Vst::Event::kLegacyMIDICCOutEvent;
+              event.midiCCOut.controlNumber = Steinberg::Vst::kAfterTouch;
+              event.midiCCOut.channel = static_cast<Steinberg::int8>(bytes.data[0] & 0x0F);
+              event.midiCCOut.value = static_cast<Steinberg::int8>(bytes.data[1]);
+              break;
+          }
+
+          data.outputEvents->addEvent(event);
+        }
+      }
     }
 
     return Steinberg::kResultOk;

@@ -8,6 +8,8 @@
 
 #include <clap/clap.h>
 
+#include "../clap/mplug_clap_midi.h"
+
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -114,6 +116,12 @@ private:
   {
     mSampleRate = sampleRate;
     mMaxFrameCount = maxFrameCount;
+
+    // Ask the host (main thread) which note dialect it takes, for MIDI output
+    if constexpr (generatesMidi<PluginType>())
+    {
+      mSendNotesAsMidi = mplug::clap::hostNeedsNotesAsMidi(mHost);
+    }
 
     // Allocate scratch buffers
     mSilenceBuffer.resize(maxFrameCount, Sample{0});
@@ -229,6 +237,12 @@ private:
     else
     {
       mPlugin.process(inputView, outputView);
+    }
+
+    // Send the plugin's generated MIDI to the host
+    if constexpr (generatesMidi<PluginType>())
+    {
+      mplug::clap::pushMidiOutput(processContext->out_events, mPlugin.midiOutput(), frameCount, mSendNotesAsMidi);
     }
 
     return CLAP_PROCESS_CONTINUE;
@@ -625,6 +639,7 @@ private:
 
   double mSampleRate = 44100.0;
   uint32_t mMaxFrameCount = 1024;
+  bool mSendNotesAsMidi = false;  // Host takes MIDI but not CLAP note events
   std::vector<const Sample*> mInputChannelPointers;
   std::vector<Sample*> mOutputChannelPointers;
   std::vector<Sample> mSilenceBuffer;

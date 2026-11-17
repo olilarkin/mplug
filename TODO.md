@@ -11,6 +11,7 @@ Gaps in the plugin abstraction, prioritized by impact.
 - State persistence with versioned binary format (magic + version + param values)
 - Optional MIDI via `processesMidi()`/`generatesMidi()` compile-time detection
 - Sample-accurate MIDI events across all formats
+- MIDI output via `generatesMidi()` + `midiOutput()` (CLAP, VST3, VST2, AUv2, AUv3, WCLAP, standalone app)
 - MPE support in SynthEngine/VoiceAllocator (per-channel pitch bend, pressure, timbre)
 - Optional editor with embed, resize, DPI scaling, constrain
 - Tail length via optional `tailSeconds()`, fixed or state-dependent (CLAP, VST3, VST2, AUv2, AUv3, WCLAP)
@@ -35,8 +36,11 @@ No `beginEdit()`/`endEdit()` gesture tracking. No way for a plugin to tell the h
 ### Sample-Accurate Parameter Automation
 VST3 reads only the last point in each parameter queue. CLAP applies parameter values instantly. No per-sample automation ramps available to plugins.
 
-### MIDI Output from Adapters
-The arpeggiator generates `OutputMidiEvent` but no adapter actually sends them to the host. The plugin-side plumbing exists but the adapter last mile is missing in CLAP, VST3, AU, and AAX.
+### MIDI Input in AudioUnit Adapters
+The AUv2 adapter accepts host MIDI but discards it, and the AUv3 adapter only calls duck-typed `noteOn()`/`noteOff()` methods. Neither passes `MidiEvent`s to `process()`, so MIDI-driven plugins (including the arpeggiator) receive no input as AudioUnits.
+
+### MIDI Output in AAX and Max
+AAX needs an output MIDI node declared in the effect description; Max has no MIDI outlet. Neither sends `midiOutput()` events.
 
 ---
 

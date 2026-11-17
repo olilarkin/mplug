@@ -218,6 +218,7 @@ using PluginAdapter = mplug::auv3::AUv3Adapter<PluginClass>;                    
   if (self.MIDIOutputEventBlock)                                                                                                   \
   {                                                                                                                                \
     mMidiOutputEventBlock = self.MIDIOutputEventBlock;                                                                             \
+    mAdapter->setMidiOutputEventBlock(mMidiOutputEventBlock);                                                                      \
   }                                                                                                                                \
                                                                                                                                    \
   mAdapter->prepare(sampleRate, maxFrames);                                                                                        \
@@ -229,6 +230,7 @@ using PluginAdapter = mplug::auv3::AUv3Adapter<PluginClass>;                    
 {                                                                                                                                  \
   for (auto& bus : mBufferedInputBuses) bus.deallocate();                                                                          \
   for (auto& bus : mBufferedOutputBuses) bus.deallocate();                                                                         \
+  mAdapter->setMidiOutputEventBlock(nil);                                                                                          \
   mMidiOutputEventBlock = nil;                                                                                                     \
   mAdapter->reset();                                                                                                               \
   [super deallocateRenderResources];                                                                                               \
@@ -308,6 +310,15 @@ using PluginAdapter = mplug::auv3::AUv3Adapter<PluginClass>;                    
 {                                                                                                                                  \
   NSData* pluginState = [fullState objectForKey:@"mplug_state"];                                                                   \
   if (pluginState) mAdapter->deserializeState(pluginState);                                                                        \
+}                                                                                                                                  \
+                                                                                                                                   \
+- (NSArray<NSString*>*)MIDIOutputNames                                                                                             \
+{                                                                                                                                  \
+  if constexpr (mplug::generatesMidi<PluginClass>())                                                                               \
+  {                                                                                                                                \
+    return @[@"MIDI Out"];                                                                                                         \
+  }                                                                                                                                \
+  return @[];                                                                                                                      \
 }                                                                                                                                  \
                                                                                                                                    \
 - (BOOL)sendMidiData:(int64_t)sampleTime length:(NSInteger)length bytes:(const uint8_t*)midiBytes                                  \
