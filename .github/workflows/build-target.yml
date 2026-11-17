@@ -10,7 +10,7 @@ on:
         options:
           - macos-15
           - ubuntu-24.04
-          - windows-latest
+          - windows-2022
       preset:
         description: 'CMake preset'
         required: true

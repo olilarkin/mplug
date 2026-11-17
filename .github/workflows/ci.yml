@@ -134,7 +134,7 @@ jobs:
     name: 'T1: Windows x64'
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: windows-latest
+    runs-on: windows-2022
     env:
       AAX_SDK_B64_1: ${{ secrets.AAX_SDK_B64_1 }}
       AAX_SDK_B64_2: ${{ secrets.AAX_SDK_B64_2 }}
@@ -325,7 +325,7 @@ jobs:
         (github.event_name == 'workflow_dispatch' && github.event.inputs.tier >= '2') ||
         contains(github.event.pull_request.labels.*.name, 'ci:full')
       )
-    runs-on: windows-latest
+    runs-on: windows-2022
     env:
       AAX_SDK_B64_1: ${{ secrets.AAX_SDK_B64_1 }}
       AAX_SDK_B64_2: ${{ secrets.AAX_SDK_B64_2 }}
@@ -642,7 +642,7 @@ jobs:
         (github.event_name == 'workflow_dispatch' && github.event.inputs.tier >= '4') ||
         contains(github.event.pull_request.labels.*.name, 'ci:windows-all')
       )
-    runs-on: windows-latest
+    runs-on: windows-2022
     strategy:
       fail-fast: false
       matrix:
