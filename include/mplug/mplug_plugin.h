@@ -6,6 +6,7 @@
 #include <concepts>
 #include <cstddef>
 #include <string_view>
+#include <utility>
 
 namespace mplug
 {
@@ -92,6 +93,22 @@ constexpr bool hasMidiProcess()
                   } noexcept;
                 })
   {
+    return true;
+  }
+  return false;
+}
+
+// Helper to check if a plugin wants host transport info (tempo, play state, song
+// position). Plugins opt in by declaring
+//   void setTransport(const TransportInfo& transport) noexcept;
+// Format wrappers call it on the audio thread immediately before each process().
+template<Plugin T>
+constexpr bool receivesTransport()
+{
+  if constexpr (requires(T& plugin, const TransportInfo& transport) { plugin.setTransport(transport); })
+  {
+    static_assert(noexcept(std::declval<T&>().setTransport(std::declval<const TransportInfo&>())),
+                  "setTransport() runs on the audio thread and must be noexcept");
     return true;
   }
   return false;
