@@ -722,6 +722,52 @@ double blended = mplug::dsp::lerp(0.0, 1.0, 0.5);  // 0.5
 double clamped = mplug::dsp::clamp(1.5, 0.0, 1.0);  // 1.0
 ```
 
+### Host Transport
+
+Tempo-synced plugins (delays, LFOs, arpeggiators, sequencers) can follow the host's tempo, play state, and song position. Opt in by declaring `setTransport()`; the format wrapper calls it on the audio thread immediately before each `process()` call:
+
+```cpp
+class MyTempoDelay
+{
+public:
+  // ... the usual Plugin concept members ...
+
+  // Must be noexcept: it runs on the audio thread
+  void setTransport(const mplug::TransportInfo& transport) noexcept
+  {
+    mIsPlaying = transport.isPlaying;
+
+    // Hosts differ in what they report, so everything beyond the
+    // play/record/loop flags is a std::optional
+    if (transport.tempo)
+    {
+      mTempo = *transport.tempo;
+    }
+  }
+
+private:
+  bool mIsPlaying = false;
+  double mTempo = 120.0;  // Used until the host reports a tempo
+};
+```
+
+`TransportInfo` describes the first sample of the block:
+
+| Field | Type | Meaning |
+|-------|------|---------|
+| `isPlaying`, `isRecording`, `isLooping` | `bool` | Transport state |
+| `tempo` | `std::optional<double>` | Beats (quarter notes) per minute |
+| `timeSignature` | `std::optional<TimeSignature>` | e.g. `{6, 8}` |
+| `positionBeats` | `std::optional<double>` | Song position in quarter notes |
+| `barStartBeats` | `std::optional<double>` | Start of the current bar in quarter notes |
+| `positionSeconds` | `std::optional<double>` | Song position in seconds |
+| `positionSamples` | `std::optional<int64_t>` | Song position in samples |
+| `loopStartBeats`, `loopEndBeats` | `std::optional<double>` | Loop range in quarter notes |
+
+An empty optional means the host did not provide that value, so keep a sensible default. `transport.samplesPerBeat(sampleRate)` converts the tempo to a quarter-note length in samples.
+
+Transport is delivered by the CLAP, VST3, VST2, AudioUnit v2/v3, AAX, and WCLAP wrappers. The standalone app, CLI, Python, and Max wrappers and the MCP App host have no host timeline and never call `setTransport()`.
+
 ---
 
 ## Building and Testing

@@ -15,15 +15,13 @@ Gaps in the plugin abstraction, prioritized by impact.
 - Optional editor with embed, resize, DPI scaling, constrain
 - Adapters: CLAP, VST3, AUv2, AUv3, AAX, Standalone App, CLI, WCLAP, MCP App, Python, Faust
 - RTSan integration for real-time safety testing
+- Host transport via optional `setTransport(const TransportInfo&)`: tempo, time signature, play/record/loop state, song position (CLAP, VST3, VST2, AUv2, AUv3, AAX, WCLAP)
 
 ---
 
 ## High Priority
 
 Expected by most hosts and plugin developers.
-
-### Transport / Tempo Info
-No `TransportInfo` struct. VST3's `ProcessContext` is ignored, CLAP transport extension isn't handled, AU host callbacks aren't used. The arpeggiator hardcodes `mTempo = 120.0`. Tempo-synced effects and sequencers are extremely common.
 
 ### Latency Reporting
 Hardcoded to 0 in all adapters. No `T::latency()` in the Plugin concept. Plugins like lookahead limiters can't declare latency to the host.
@@ -84,6 +82,8 @@ Nice to have for niche or advanced use cases.
 - **Channel layout semantics** — Buses declare a raw channel count, not a named layout (e.g., "5.1" vs "5.1 cinema").
 - **Dirty state tracking** — No mechanism to tell the host the plugin state has changed (for save prompts).
 - **Offline / render mode** — No quality vs realtime flag in process context.
+- **Transport in hostless wrappers** — The standalone app, CLI, Python, Max and MCP App host never call `setTransport()`; there is no internal tempo/play clock for tempo-synced plugins outside a DAW.
+- **Mid-block transport changes** — `TransportInfo` describes the first sample of the block only; tempo ramps and CLAP mid-block transport events are not split out.
 - **Voice info** — No way for instruments to report active voice count.
 - **Track / context info** — No track name, color from host.
 - **Undo integration** — No host undo/redo hooks.
@@ -94,7 +94,6 @@ Nice to have for niche or advanced use cases.
 ## Reference: Key Format Capabilities Not Yet Bridged
 
 ### VST3
-- `ProcessContext` — full transport info
 - `IParamValueQueue` — sample-accurate automation (currently only last point read)
 - `INoteExpressionController` — note expressions
 - `IUnitInfo` — parameter groups and program lists
@@ -105,13 +104,11 @@ Nice to have for niche or advanced use cases.
 - `CLAP_EXT_LATENCY` / `CLAP_EXT_TAIL`
 - `CLAP_EVENT_PARAM_MOD` — parameter modulation
 - `CLAP_EVENT_NOTE_EXPRESSION` — note expressions
-- `CLAP_EVENT_TRANSPORT` — transport info
 - `CLAP_EXT_VOICE_INFO` — polyphony reporting
 - `CLAP_EXT_PRESET_LOAD` — preset browsing
 - `CLAP_EXT_TRACK_INFO` — track metadata
 
 ### AudioUnit
 - `kAudioUnitProperty_Latency` / `kAudioUnitProperty_TailTime`
-- `HostMusicalContextBlock` / `HostTransportStateBlock`
 - `kAudioUnitProperty_ParameterClumpName` — parameter groups
 - `kAudioUnitProperty_MIDIOutputCallbackInfo` — MIDI output
