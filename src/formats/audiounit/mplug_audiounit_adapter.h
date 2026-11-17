@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <dlfcn.h>
 #include <map>
 #include <memory>
@@ -214,6 +215,15 @@ public:
         {
           if (dataSize) *dataSize = sizeof(Float64);
           if (writable) *writable = false;
+          return noErr;
+        }
+        return kAudioUnitErr_InvalidScope;
+
+      case kAudioUnitProperty_HostCallbacks:
+        if (scope == kAudioUnitScope_Global)
+        {
+          if (dataSize) *dataSize = sizeof(HostCallbackInfo);
+          if (writable) *writable = true;
           return noErr;
         }
         return kAudioUnitErr_InvalidScope;
@@ -585,6 +595,13 @@ public:
         *dataSize = sizeof(Float64);
         return noErr;
 
+      case kAudioUnitProperty_HostCallbacks:
+        if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope;
+        if (*dataSize < sizeof(HostCallbackInfo)) return kAudioUnitErr_InvalidPropertyValue;
+        *static_cast<HostCallbackInfo*>(data) = mHostCallbacks;
+        *dataSize = sizeof(HostCallbackInfo);
+        return noErr;
+
       case kAudioUnitProperty_ElementCount:
         if (*dataSize < sizeof(UInt32)) return kAudioUnitErr_InvalidPropertyValue;
         if (scope == kAudioUnitScope_Global)
@@ -886,6 +903,18 @@ public:
         if (dataSize < sizeof(UInt32)) return kAudioUnitErr_InvalidPropertyValue;
         mBypassed = (*static_cast<const UInt32*>(data) != 0);
         return noErr;
+
+      case kAudioUnitProperty_HostCallbacks:
+      {
+        // The host hands us its tempo / musical position / transport state
+        // callbacks, which render() queries each block. Older hosts pass a
+        // shorter struct (no transportStateProc2), so copy only what was given.
+        if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope;
+        HostCallbackInfo callbacks = {};
+        std::memcpy(&callbacks, data, std::min(static_cast<std::size_t>(dataSize), sizeof(HostCallbackInfo)));
+        mHostCallbacks = callbacks;
+        return noErr;
+      }
 
       case kAudioUnitProperty_SetRenderCallback:
       {
@@ -1251,6 +1280,12 @@ public:
       }
     }
 
+    // Hand the host transport (tempo, play state, song position) to the plugin
+    if constexpr (receivesTransport<PluginType>())
+    {
+      mPlugin.setTransport(makeTransportInfo());
+    }
+
     // Process audio
     if (!mBypassed)
     {
@@ -1521,6 +1556,76 @@ private:
     return (hasOptionalInputBus || hasOptionalOutputBus) ? 2 : 1;
   }
 
+  // Query the host callbacks (kAudioUnitProperty_HostCallbacks) and convert the
+  // result to mplug's format-neutral TransportInfo. Each field is only filled in
+  // when the host supplied the callback and it succeeded. Called from render().
+  TransportInfo makeTransportInfo() const noexcept
+  {
+    TransportInfo info;
+    const auto& host = mHostCallbacks;
+
+    if (host.beatAndTempoProc)
+    {
+      Float64 currentBeat = 0.0;
+      Float64 currentTempo = 0.0;
+      if (host.beatAndTempoProc(host.hostUserData, &currentBeat, &currentTempo) == noErr)
+      {
+        info.positionBeats = currentBeat;
+        info.tempo = currentTempo;
+      }
+    }
+
+    if (host.musicalTimeLocationProc)
+    {
+      UInt32 deltaSampleOffsetToNextBeat = 0;
+      Float32 timeSignatureNumerator = 0.0f;
+      UInt32 timeSignatureDenominator = 0;
+      Float64 currentMeasureDownBeat = 0.0;
+      if (host.musicalTimeLocationProc(host.hostUserData, &deltaSampleOffsetToNextBeat, &timeSignatureNumerator,
+                                       &timeSignatureDenominator, &currentMeasureDownBeat) == noErr)
+      {
+        info.timeSignature = TimeSignature{static_cast<int>(timeSignatureNumerator), static_cast<int>(timeSignatureDenominator)};
+        info.barStartBeats = currentMeasureDownBeat;
+      }
+    }
+
+    Boolean isPlaying = false;
+    Boolean isRecording = false;
+    Boolean transportStateChanged = false;
+    Boolean isCycling = false;
+    Float64 currentSampleInTimeLine = 0.0;
+    Float64 cycleStartBeat = 0.0;
+    Float64 cycleEndBeat = 0.0;
+    bool haveTransportState = false;
+
+    if (host.transportStateProc2)
+    {
+      haveTransportState = host.transportStateProc2(host.hostUserData, &isPlaying, &isRecording, &transportStateChanged,
+                                                    &currentSampleInTimeLine, &isCycling, &cycleStartBeat, &cycleEndBeat) == noErr;
+    }
+    else if (host.transportStateProc)
+    {
+      haveTransportState = host.transportStateProc(host.hostUserData, &isPlaying, &transportStateChanged, &currentSampleInTimeLine,
+                                                   &isCycling, &cycleStartBeat, &cycleEndBeat) == noErr;
+    }
+
+    if (haveTransportState)
+    {
+      info.isPlaying = isPlaying;
+      info.isRecording = isRecording;
+      info.isLooping = isCycling;
+      info.positionSamples = static_cast<int64_t>(currentSampleInTimeLine);
+      if (mSampleRate > 0.0)
+      {
+        info.positionSeconds = currentSampleInTimeLine / mSampleRate;
+      }
+      info.loopStartBeats = cycleStartBeat;
+      info.loopEndBeats = cycleEndBeat;
+    }
+
+    return info;
+  }
+
   // Format a parameter's plain value as a display string WITHOUT the unit label
   // (the host appends the unit from AudioUnitParameterInfo). Used by
   // kAudioUnitProperty_ParameterStringFromValue, which hosts (e.g. Ableton Live)
@@ -1577,6 +1682,7 @@ private:
   UInt32 mMaxFramesPerSlice = 1024;
   bool mInitialized = false;
   bool mBypassed = false;
+  HostCallbackInfo mHostCallbacks = {};  // Tempo / position / transport callbacks set by the host
   SInt32 mCurrentPreset = -1;
   std::string mPresetName;  // Stored preset name for ClassInfo
 
