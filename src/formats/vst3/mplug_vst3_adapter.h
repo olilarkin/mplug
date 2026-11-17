@@ -789,7 +789,8 @@ public:
 
   Steinberg::uint32 PLUGIN_API getLatencySamples() override { return latency<PluginType>(); }
 
-  Steinberg::uint32 PLUGIN_API getTailSamples() override { return Steinberg::Vst::kNoTail; }
+  // kNoTail is 0 and kInfiniteTail is the maximum uint32, matching tailSamples()
+  Steinberg::uint32 PLUGIN_API getTailSamples() override { return tailSamples(mPlugin, processSetup.sampleRate); }
 
   Steinberg::tresult PLUGIN_API process(Steinberg::Vst::ProcessData& data) override
   {
