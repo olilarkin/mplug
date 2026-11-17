@@ -8,6 +8,8 @@
 
 #include <clap/clap.h>
 
+#include "../clap/mplug_clap_midi.h"
+
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -229,6 +231,12 @@ private:
     else
     {
       mPlugin.process(inputView, outputView);
+    }
+
+    // Send the plugin's generated MIDI to the host
+    if constexpr (generatesMidi<PluginType>())
+    {
+      mplug::clap::pushMidiOutput(processContext->out_events, mPlugin.midiOutput(), frameCount);
     }
 
     return CLAP_PROCESS_CONTINUE;

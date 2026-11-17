@@ -4,6 +4,7 @@ include(Catch)
 add_executable(mplug_tests
   mplug_plugin_test.cpp
   mplug_types_test.cpp
+  mplug_midi_test.cpp
   mplug_plugin_helpers_test.cpp
   mplug_dsp_test.cpp
   mplug_parameter_format_test.cpp
@@ -37,8 +38,10 @@ target_include_directories(mplug_tests
     ${CMAKE_SOURCE_DIR}/examples/sidechain/src
     ${CMAKE_SOURCE_DIR}/examples/midi_arp/src
     ${CMAKE_SOURCE_DIR}/examples/multichannel_gain/src
+    ${CMAKE_SOURCE_DIR}/src/formats/clap
     ${CMAKE_SOURCE_DIR}/src/formats/cli
     ${CMAKE_SOURCE_DIR}/src/formats/max
+    ${CMAKE_SOURCE_DIR}/modules/clap/include
 )
 
 catch_discover_tests(mplug_tests)

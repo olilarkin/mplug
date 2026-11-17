@@ -11,6 +11,8 @@
 #include <clap/helpers/plugin.hh>
 #include <clap/helpers/plugin.hxx>
 
+#include "mplug_clap_midi.h"
+
 #include <algorithm>
 #include <atomic>
 #include <cstring>
@@ -248,6 +250,13 @@ protected:
 
     // Emit any UI-originated parameter edits/gestures to the host.
     flushOutgoingEvents(processContext->out_events);
+
+    // Send the plugin's generated MIDI to the host. This follows the parameter
+    // events, which are all at time 0, so the output queue stays in time order.
+    if constexpr (generatesMidi<PluginType>())
+    {
+      pushMidiOutput(processContext->out_events, mPlugin.midiOutput(), frameCount);
+    }
 
     return CLAP_PROCESS_CONTINUE;
   }
