@@ -41,4 +41,11 @@ target_include_directories(mplug_tests
     ${CMAKE_SOURCE_DIR}/src/formats/max
 )
 
-catch_discover_tests(mplug_tests)
+# Listing the tests means running the test executable. When it is built for a
+# different architecture than the build machine (e.g. ARM64 on an x64 host), do
+# that when ctest runs instead of as a post-build step.
+if(CMAKE_CROSSCOMPILING OR NOT CMAKE_SYSTEM_PROCESSOR STREQUAL CMAKE_HOST_SYSTEM_PROCESSOR)
+  catch_discover_tests(mplug_tests DISCOVERY_MODE PRE_TEST)
+else()
+  catch_discover_tests(mplug_tests)
+endif()
