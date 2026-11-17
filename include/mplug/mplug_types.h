@@ -362,6 +362,57 @@ struct MidiEvent
 // MIDI event view for passing to process()
 using MidiEventsView = std::span<const MidiEvent>;
 
+// Musical time signature, e.g. 3/4 or 6/8
+struct TimeSignature
+{
+  int numerator = 4;
+  int denominator = 4;
+
+  constexpr bool operator==(const TimeSignature&) const = default;
+
+  // Length of one bar in quarter notes (4/4 = 4.0, 6/8 = 3.0)
+  constexpr double quarterNotesPerBar() const { return denominator > 0 ? numerator * 4.0 / denominator : 0.0; }
+};
+
+// Host transport state at the first sample of the current audio block.
+//
+// Hosts differ in what they report, so everything beyond the play/record/loop
+// flags is optional: an empty field means "the host did not provide this", and
+// the plugin should fall back to its own default. All musical positions are in
+// quarter notes, whatever the time signature.
+//
+// A plugin opts in by declaring
+//   void setTransport(const mplug::TransportInfo& transport) noexcept;
+// which the format wrapper calls on the audio thread immediately before each
+// process() call. Wrappers with no host timeline (standalone app, CLI, Python,
+// Max) never call it.
+struct TransportInfo
+{
+  bool isPlaying = false;
+  bool isRecording = false;
+  bool isLooping = false;
+
+  std::optional<double> tempo;                   // Beats (quarter notes) per minute
+  std::optional<TimeSignature> timeSignature;
+
+  std::optional<double> positionBeats;           // Song position in quarter notes
+  std::optional<double> barStartBeats;           // Position of the start of the current bar, in quarter notes
+  std::optional<double> positionSeconds;         // Song position in seconds
+  std::optional<int64_t> positionSamples;        // Song position in samples
+
+  std::optional<double> loopStartBeats;          // Loop/cycle range in quarter notes
+  std::optional<double> loopEndBeats;
+
+  // Duration of one quarter note in samples at the given sample rate, or
+  // nothing if the host reported no (or a nonsensical) tempo.
+  constexpr std::optional<double> samplesPerBeat(double sampleRate) const
+  {
+    if (!tempo || *tempo <= 0.0)
+      return std::nullopt;
+    return sampleRate * 60.0 / *tempo;
+  }
+};
+
 // Editor types
 struct EditorSize
 {

@@ -350,6 +350,18 @@ public:
       return result;
     }
 
+    // Tell the host which ProcessContext fields makeTransportInfo() reads. Hosts
+    // that honour IProcessContextRequirements may leave out anything not asked for.
+    if constexpr (receivesTransport<PluginType>())
+    {
+      processContextRequirements.needTransportState()
+        .needTempo()
+        .needTimeSignature()
+        .needProjectTimeMusic()
+        .needBarPositionMusic()
+        .needCycleMusic();
+    }
+
     // Add audio buses from plugin definition
     for (std::size_t i = 0; i < PluginType::inputBusCount(); ++i)
     {
@@ -987,6 +999,12 @@ public:
       }
     }
 
+    // Hand the host transport (tempo, play state, song position) to the plugin
+    if constexpr (receivesTransport<PluginType>())
+    {
+      mPlugin.setTransport(makeTransportInfo(data.processContext));
+    }
+
     // Process audio with MIDI events if plugin supports them
     if constexpr (hasMidiProcess<PluginType>())
     {
@@ -1072,6 +1090,61 @@ public:
   }
 
 private:
+  // Convert the host's ProcessContext (null when the host has no timeline) to
+  // mplug's format-neutral TransportInfo. Real-time safe.
+  static TransportInfo makeTransportInfo(const Steinberg::Vst::ProcessContext* context) noexcept
+  {
+    using Context = Steinberg::Vst::ProcessContext;
+
+    TransportInfo info;
+
+    if (context == nullptr)
+    {
+      return info;
+    }
+
+    const auto state = context->state;
+
+    info.isPlaying = (state & Context::kPlaying) != 0;
+    info.isRecording = (state & Context::kRecording) != 0;
+    info.isLooping = (state & Context::kCycleActive) != 0;
+
+    // projectTimeSamples and sampleRate are always valid
+    info.positionSamples = static_cast<int64_t>(context->projectTimeSamples);
+    if (context->sampleRate > 0.0)
+    {
+      info.positionSeconds = static_cast<double>(context->projectTimeSamples) / context->sampleRate;
+    }
+
+    if (state & Context::kTempoValid)
+    {
+      info.tempo = context->tempo;
+    }
+
+    if (state & Context::kTimeSigValid)
+    {
+      info.timeSignature = TimeSignature{static_cast<int>(context->timeSigNumerator), static_cast<int>(context->timeSigDenominator)};
+    }
+
+    if (state & Context::kProjectTimeMusicValid)
+    {
+      info.positionBeats = context->projectTimeMusic;
+    }
+
+    if (state & Context::kBarPositionValid)
+    {
+      info.barStartBeats = context->barPositionMusic;
+    }
+
+    if (state & Context::kCycleValid)
+    {
+      info.loopStartBeats = context->cycleStartMusic;
+      info.loopEndBeats = context->cycleEndMusic;
+    }
+
+    return info;
+  }
+
   // Normalized [0,1] <-> plain conversion for a parameter index. Single source
   // of truth, reused by initialize/process/setState and the EditorHost.
   static double normalize(std::size_t index, double plainValue)

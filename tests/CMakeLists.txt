@@ -14,6 +14,7 @@ add_executable(mplug_tests
   mplug_sample_type_test.cpp
   mplug_mcp_server_test.cpp
   mplug_max_support_test.cpp
+  mplug_transport_test.cpp
 
   # Example plugin implementations for testing
   ${CMAKE_SOURCE_DIR}/examples/gain/src/mplug_gain.cpp

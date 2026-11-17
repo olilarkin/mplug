@@ -12,6 +12,7 @@
 #include <clap/helpers/plugin.hxx>
 
 #include "mplug_clap_midi.h"
+#include "mplug_clap_transport.h"
 
 #include <algorithm>
 #include <atomic>
@@ -243,6 +244,12 @@ protected:
       mOutputChannelPointers.data(),
       static_cast<choc::buffer::ChannelCount>(actualOutputChannels),
       static_cast<choc::buffer::FrameCount>(frameCount));
+
+    // Hand the host transport (tempo, play state, song position) to the plugin
+    if constexpr (receivesTransport<PluginType>())
+    {
+      mPlugin.setTransport(makeTransportInfo(processContext->transport, mSampleRate));
+    }
 
     // Process audio with MIDI events if plugin supports them
     if constexpr (hasMidiProcess<PluginType>())

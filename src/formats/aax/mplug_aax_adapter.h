@@ -11,6 +11,7 @@
 #include "AAX_CString.h"
 #include "AAX_IMIDINode.h"
 #include "AAX_IController.h"
+#include "AAX_ITransport.h"
 #include "AAX_Enums.h"
 
 #include <algorithm>
@@ -229,6 +230,12 @@ public:
     if (numSamples == 0)
     {
       return;
+    }
+
+    // Hand the host transport (tempo, play state, song position) to the plugin
+    if constexpr (receivesTransport<PluginType>())
+    {
+      mPlugin.setTransport(makeTransportInfo());
     }
 
     // Ensure scratch buffers are large enough
@@ -467,6 +474,87 @@ public:
 
 private:
   static constexpr AAX_CTypeID kChunkID = 'MPlg';
+
+  // Query Pro Tools' transport and convert it to mplug's format-neutral
+  // TransportInfo. Each field is only filled in when its query succeeds.
+  TransportInfo makeTransportInfo() const
+  {
+    TransportInfo info;
+
+    const AAX_ITransport* transport = Transport();
+    if (transport == nullptr)
+    {
+      return info;
+    }
+
+    bool playing = false;
+    if (transport->IsTransportPlaying(&playing) == AAX_SUCCESS)
+    {
+      info.isPlaying = playing;
+    }
+
+    double tempo = 0.0;
+    if (transport->GetCurrentTempo(&tempo) == AAX_SUCCESS)
+    {
+      info.tempo = tempo;
+    }
+
+    int32_t numerator = 0;
+    int32_t denominator = 0;
+    if (transport->GetCurrentMeter(&numerator, &denominator) == AAX_SUCCESS)
+    {
+      info.timeSignature = TimeSignature{static_cast<int>(numerator), static_cast<int>(denominator)};
+    }
+
+    // Pro Tools reports musical positions in ticks; convert to quarter notes
+    uint32_t ticksPerQuarter = 0;
+    if (transport->GetTicksPerQuarter(&ticksPerQuarter) != AAX_SUCCESS || ticksPerQuarter == 0)
+    {
+      ticksPerQuarter = 960000;
+    }
+    const auto beats = [ticksPerQuarter](int64_t ticks) { return static_cast<double>(ticks) / static_cast<double>(ticksPerQuarter); };
+
+    // The native sample location is the position of this callback's buffers, and
+    // is only reported during playback.
+    int64_t sampleLocation = 0;
+    const bool haveSampleLocation = transport->GetCurrentNativeSampleLocation(&sampleLocation) == AAX_SUCCESS;
+
+    // Convert that location to ticks, so the beat position describes the same
+    // audio as the sample position: under delay compensation the transport
+    // counter can be elsewhere. Fall back to the counter when stopped.
+    int64_t tickPosition = 0;
+    if (haveSampleLocation && transport->GetCustomTickPosition(&tickPosition, sampleLocation) == AAX_SUCCESS)
+    {
+      info.positionBeats = beats(tickPosition);
+    }
+    else if (transport->GetCurrentTickPosition(&tickPosition) == AAX_SUCCESS)
+    {
+      info.positionBeats = beats(tickPosition);
+    }
+
+    bool looping = false;
+    int64_t loopStartTick = 0;
+    int64_t loopEndTick = 0;
+    if (transport->GetCurrentLoopPosition(&looping, &loopStartTick, &loopEndTick) == AAX_SUCCESS)
+    {
+      info.isLooping = looping;
+      info.loopStartBeats = beats(loopStartTick);
+      info.loopEndBeats = beats(loopEndTick);
+    }
+
+    if (haveSampleLocation)
+    {
+      info.positionSamples = sampleLocation;
+
+      AAX_CSampleRate sampleRate = 0;
+      if (Controller()->GetSampleRate(&sampleRate) == AAX_SUCCESS && sampleRate > 0)
+      {
+        info.positionSeconds = static_cast<double>(sampleLocation) / static_cast<double>(sampleRate);
+      }
+    }
+
+    return info;
+  }
   mutable std::vector<uint8_t> mCachedStateBlob;
 
   // Helper to check if a plugin has a bypass parameter
