@@ -7,6 +7,17 @@
 #include <cstddef>
 #include <string_view>
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+
+// The native editor is implemented for macOS (AppKit) and Windows only
+#if defined(_WIN32) || (defined(__APPLE__) && TARGET_OS_OSX)
+#define MPLUG_GAIN_HAS_EDITOR 1
+#else
+#define MPLUG_GAIN_HAS_EDITOR 0
+#endif
+
 class MPlugGain
 {
 public:
@@ -35,7 +46,7 @@ public:
   }
 
   // Editor support
-  static constexpr bool hasEditor() { return true; }
+  static constexpr bool hasEditor() { return MPLUG_GAIN_HAS_EDITOR != 0; }
   static constexpr mplug::EditorSize defaultEditorSize() { return {400, 300}; }
 
   void* createEditor(void* parentView, mplug::WindowType windowType);

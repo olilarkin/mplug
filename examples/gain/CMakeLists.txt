@@ -2,8 +2,9 @@
 if(NOT EMSCRIPTEN)
   include(MPlugPlugin)
 
-  # Platform-specific editor sources and frameworks
-  if(APPLE)
+  # Platform-specific editor sources and frameworks. The AppKit editor is
+  # macOS-only; iOS, visionOS and Linux build the plugin without an editor.
+  if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     set(MPLUG_GAIN_EDITOR_SOURCES src/mplug_gain_editor_mac.mm)
     find_library(APPKIT_FRAMEWORK AppKit REQUIRED)
     find_library(COCOA_FRAMEWORK Cocoa REQUIRED)
