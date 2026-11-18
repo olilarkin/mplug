@@ -107,6 +107,7 @@ The framework uses these C++20 features throughout -- prefer them over older alt
 - **Designated initializers** - `ParameterInfo{.name = "Gain", .defaultValue = 0.5, ...}` is the standard pattern for declaring parameters
 - **`std::span`** - used for audio buffer and MIDI event views instead of raw pointer + size pairs
 - **`std::string::starts_with`/`ends_with`** - preferred over manual substring comparisons
+- **`std::format`** - parameter display strings for every format go through `formatParameterValue()` in `include/mplug/mplug_parameter_format.h` (`std::format_to_n` into a `std::span<char>`, no allocation); don't add per-adapter `snprintf` formatting. Web UIs mirror its rules from generated data rather than re-deriving them
 
 ## Branching Strategy
 
