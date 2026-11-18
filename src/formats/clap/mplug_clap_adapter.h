@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mplug/mplug_editor_host.h>
+#include <mplug/mplug_parameter_format.h>
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_rtsan.h>
 #include <mplug/mplug_state.h>
@@ -17,6 +18,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <span>
 #include <type_traits>
 #include <vector>
 
@@ -392,44 +394,14 @@ protected:
 
   bool paramsValueToText(clap_id paramId, double value, char* display, uint32_t size) noexcept override
   {
-    if (paramId >= PluginType::parameterCount() || size == 0)
+    if (paramId >= PluginType::parameterCount())
     {
       return false;
     }
 
-    // Per-unit formatting with the shared display precision (consistent with
-    // the VST3/AU readouts). CLAP value-to-text is the complete display string,
-    // so the unit label is included here.
+    // CLAP value-to-text is the complete display string, so the unit label is included.
     const auto paramInfo = PluginType::parameterInfo(static_cast<std::size_t>(paramId));
-    const int prec = displayPrecision(paramInfo.unit);
-    int written = 0;
-
-    switch (paramInfo.unit)
-    {
-      case ParameterUnit::Decibels:
-        written = std::snprintf(display, size, "%.*f dB", prec, value);
-        break;
-      case ParameterUnit::Percent:
-        written = std::snprintf(display, size, "%.*f%%", prec, value);
-        break;
-      case ParameterUnit::Hertz:
-        if (value >= 1000.0)
-          written = std::snprintf(display, size, "%.2f kHz", value / 1000.0);
-        else
-          written = std::snprintf(display, size, "%.*f Hz", prec, value);
-        break;
-      case ParameterUnit::Milliseconds:
-        written = std::snprintf(display, size, "%.*f ms", prec, value);
-        break;
-      case ParameterUnit::Seconds:
-        written = std::snprintf(display, size, "%.*f s", prec, value);
-        break;
-      default:
-        written = std::snprintf(display, size, "%.*f", prec, value);
-        break;
-    }
-
-    return written > 0 && static_cast<uint32_t>(written) < size;
+    return formatParameterValue(paramInfo, value, std::span<char>(display, size)) >= 0;
   }
 
   bool paramsTextToValue(clap_id paramId, const char* display, double* value) noexcept override
@@ -439,35 +411,8 @@ protected:
       return false;
     }
 
-    // Simple parsing - just extract the number
-    char* end = nullptr;
-    const double parsed = std::strtod(display, &end);
-    if (end == display)
-    {
-      return false;
-    }
-
-    // Skip whitespace after number
-    while (end && (*end == ' ' || *end == '\t'))
-    {
-      ++end;
-    }
-
-    // Handle "kHz" suffix
-    if (end && (*end == 'k' || *end == 'K'))
-    {
-      *value = parsed * 1000.0;
-    }
-    else
-    {
-      *value = parsed;
-    }
-
-    // Clamp to valid range
     const auto paramInfo = PluginType::parameterInfo(static_cast<std::size_t>(paramId));
-    *value = std::clamp(*value, paramInfo.minValue, paramInfo.maxValue);
-
-    return true;
+    return parseAndClampParameterValue(display, paramInfo, *value);
   }
 
   void paramsFlush(const clap_input_events* in, const clap_output_events* out) noexcept override

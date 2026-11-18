@@ -3,6 +3,7 @@
 // Minimal CLAP adapter for WCLAP (WebAssembly) builds
 // No clap-helpers dependency, no GUI code
 
+#include <mplug/mplug_parameter_format.h>
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_state.h>
 
@@ -14,6 +15,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <span>
 #include <type_traits>
 #include <vector>
 
@@ -451,40 +453,14 @@ private:
 
   static bool paramsValueToText(const clap_plugin* plugin, clap_id paramId, double value, char* display, uint32_t size)
   {
-    if (paramId >= PluginType::parameterCount() || size == 0)
+    if (paramId >= PluginType::parameterCount())
     {
       return false;
     }
 
+    // CLAP value-to-text is the complete display string, so the unit label is included.
     const auto paramInfo = PluginType::parameterInfo(static_cast<std::size_t>(paramId));
-    int written = 0;
-
-    switch (paramInfo.unit)
-    {
-      case ParameterUnit::Decibels:
-        written = std::snprintf(display, size, "%.2f dB", value);
-        break;
-      case ParameterUnit::Percent:
-        written = std::snprintf(display, size, "%.1f%%", value);
-        break;
-      case ParameterUnit::Hertz:
-        if (value >= 1000.0)
-          written = std::snprintf(display, size, "%.2f kHz", value / 1000.0);
-        else
-          written = std::snprintf(display, size, "%.1f Hz", value);
-        break;
-      case ParameterUnit::Milliseconds:
-        written = std::snprintf(display, size, "%.1f ms", value);
-        break;
-      case ParameterUnit::Seconds:
-        written = std::snprintf(display, size, "%.2f s", value);
-        break;
-      default:
-        written = std::snprintf(display, size, "%.2f", value);
-        break;
-    }
-
-    return written > 0 && static_cast<uint32_t>(written) < size;
+    return formatParameterValue(paramInfo, value, std::span<char>(display, size)) >= 0;
   }
 
   static bool paramsTextToValue(const clap_plugin* plugin, clap_id paramId, const char* display, double* value)
@@ -494,25 +470,8 @@ private:
       return false;
     }
 
-    char* end = nullptr;
-    const double parsed = std::strtod(display, &end);
-    if (end == display)
-    {
-      return false;
-    }
-
-    while (end && (*end == ' ' || *end == '\t'))
-      ++end;
-
-    if (end && (*end == 'k' || *end == 'K'))
-      *value = parsed * 1000.0;
-    else
-      *value = parsed;
-
     const auto paramInfo = PluginType::parameterInfo(static_cast<std::size_t>(paramId));
-    *value = std::clamp(*value, paramInfo.minValue, paramInfo.maxValue);
-
-    return true;
+    return parseAndClampParameterValue(display, paramInfo, *value);
   }
 
   static void paramsFlush(const clap_plugin* plugin, const clap_input_events* in, const clap_output_events* out)
