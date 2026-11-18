@@ -97,10 +97,11 @@ struct ParameterInfo
   {
     if (!hasValueStrings())
       return {};
-    auto index = static_cast<std::size_t>(value - minValue + 0.5);
-    if (index >= valueStringCount)
+    // Range-check before converting: casting an out-of-range double to an integer is undefined.
+    const double position = value - minValue + 0.5;
+    if (!(position >= 0.0 && position < static_cast<double>(valueStringCount)))
       return {};
-    return valueStrings[index];
+    return valueStrings[static_cast<std::size_t>(position)];
   }
 };
 

@@ -150,6 +150,29 @@ TEST_CASE("ParameterInfo readonly flag works", "[types][parameter]")
   REQUIRE_FALSE(info.isAutomatable());
 }
 
+TEST_CASE("ParameterInfo getValueString maps values to labels", "[types][parameter]")
+{
+  static constexpr std::string_view labels[] = {"Off", "Low", "High"};
+  constexpr ParameterInfo info = {
+    .name = "Mode", .shortName = "M",
+    .minValue = 1.0, .maxValue = 3.0, .defaultValue = 1.0,
+    .flags = ParameterFlags::Stepped,
+    .valueStrings = labels, .valueStringCount = 3
+  };
+
+  REQUIRE(info.getValueString(1.0) == "Off");
+  REQUIRE(info.getValueString(2.4) == "Low");
+  REQUIRE(info.getValueString(2.6) == "High");
+
+  SECTION("out-of-range values have no label")
+  {
+    REQUIRE(info.getValueString(0.0).empty());
+    REQUIRE(info.getValueString(3.6).empty());
+    REQUIRE(info.getValueString(1e300).empty());
+    REQUIRE(info.getValueString(-1e300).empty());
+  }
+}
+
 TEST_CASE("ParameterInfo stores unit correctly", "[types][parameter]")
 {
   constexpr ParameterInfo dbParam = {
