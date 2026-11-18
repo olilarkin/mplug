@@ -853,7 +853,7 @@ private:
     {
       auto info = PluginType::parameterInfo(i);
       auto value = mPlugin.getParameterValue(i);
-      auto formatted = formatParameterValue<PluginType>(info, value);
+      auto formatted = formatParameterValue(info, value);
       script << "updateDisplay(" << i << ", " << value << ", '" << formatted << "');\n";
     }
 
