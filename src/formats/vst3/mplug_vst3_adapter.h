@@ -2,6 +2,7 @@
 
 #include <mplug/mplug_editor_host.h>
 #include <mplug/mplug_midi.h>
+#include <mplug/mplug_parameter_format.h>
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_rtsan.h>
 #include <mplug/mplug_state.h>
@@ -72,6 +73,19 @@ inline void copyStringToTChar(const std::string_view& src, Steinberg::Vst::Strin
     dst[i] = static_cast<Steinberg::Vst::TChar>(static_cast<unsigned char>(src[i]));
   }
   dst[len] = 0;
+}
+
+// Helper to convert a VST3 TChar (UTF-16) string to a null-terminated narrow string.
+// Non-ASCII code units become '?', which is fine for parsing numeric parameter text.
+template<std::size_t Size>
+inline void copyTCharToString(const Steinberg::Vst::TChar* src, char (&dst)[Size])
+{
+  std::size_t i = 0;
+  for (; i + 1 < Size && src[i] != 0; ++i)
+  {
+    dst[i] = src[i] < 0x80 ? static_cast<char>(src[i]) : '?';
+  }
+  dst[i] = '\0';
 }
 
 // Forward declaration
@@ -456,41 +470,9 @@ public:
         copyStringToTChar(paramInfo.name, shortTitle);
       }
 
-      // Get unit string
+      // Unit label (the host appends it to the value from getParamStringByValue)
       Steinberg::Vst::String128 units;
-      units[0] = 0;
-      switch (paramInfo.unit)
-      {
-        case ParameterUnit::Decibels:
-          copyStringToTChar("dB", units);
-          break;
-        case ParameterUnit::Percent:
-          copyStringToTChar("%", units);
-          break;
-        case ParameterUnit::Hertz:
-          copyStringToTChar("Hz", units);
-          break;
-        case ParameterUnit::Milliseconds:
-          copyStringToTChar("ms", units);
-          break;
-        case ParameterUnit::Seconds:
-          copyStringToTChar("s", units);
-          break;
-        case ParameterUnit::Samples:
-          copyStringToTChar("samples", units);
-          break;
-        case ParameterUnit::Semitones:
-          copyStringToTChar("st", units);
-          break;
-        case ParameterUnit::Cents:
-          copyStringToTChar("cents", units);
-          break;
-        case ParameterUnit::Octaves:
-          copyStringToTChar("oct", units);
-          break;
-        default:
-          break;
-      }
+      copyStringToTChar(getUnitSuffix(paramInfo.unit), units);
 
       // Create parameter using RangeParameter for proper min/max conversion
       auto* param = new Steinberg::Vst::RangeParameter(
@@ -506,6 +488,47 @@ public:
   }
 
   Steinberg::tresult PLUGIN_API terminate() override { return SingleComponentEffect::terminate(); }
+
+  Steinberg::tresult PLUGIN_API getParamStringByValue(Steinberg::Vst::ParamID tag, Steinberg::Vst::ParamValue valueNormalized,
+                                                      Steinberg::Vst::String128 string) override
+  {
+    auto* parameter = getParameterObject(tag);
+    if (!parameter || tag >= PluginType::parameterCount())
+    {
+      return Steinberg::kResultFalse;
+    }
+
+    // The host draws the unit label itself, so only the value is formatted here.
+    char buffer[128];
+    const auto paramInfo = PluginType::parameterInfo(static_cast<std::size_t>(tag));
+    if (formatParameterValue(paramInfo, parameter->toPlain(valueNormalized), buffer, UnitLabel::Omit) < 0)
+    {
+      return Steinberg::kResultFalse;
+    }
+    copyStringToTChar(buffer, string);
+    return Steinberg::kResultTrue;
+  }
+
+  Steinberg::tresult PLUGIN_API getParamValueByString(Steinberg::Vst::ParamID tag, Steinberg::Vst::TChar* string,
+                                                      Steinberg::Vst::ParamValue& valueNormalized) override
+  {
+    auto* parameter = getParameterObject(tag);
+    if (!parameter || !string || tag >= PluginType::parameterCount())
+    {
+      return Steinberg::kResultFalse;
+    }
+
+    char text[128];
+    copyTCharToString(string, text);
+
+    double plainValue = 0.0;
+    if (!parseAndClampParameterValue(text, PluginType::parameterInfo(static_cast<std::size_t>(tag)), plainValue))
+    {
+      return Steinberg::kResultFalse;
+    }
+    valueNormalized = parameter->toNormalized(plainValue);
+    return Steinberg::kResultTrue;
+  }
 
   //--- IEditController ---
   Steinberg::IPlugView* PLUGIN_API createView(Steinberg::FIDString name) override
