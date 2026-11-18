@@ -2,6 +2,7 @@
 
 #include <mplug/mplug_editor_host.h>
 #include <mplug/mplug_midi.h>
+#include <mplug/mplug_parameter_format.h>
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_rtsan.h>
 #include <mplug/mplug_state.h>
@@ -27,6 +28,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <type_traits>
 #include <vector>
 
@@ -497,6 +499,11 @@ public:
           case ParameterUnit::Hertz: auInfo->unit = kAudioUnitParameterUnit_Hertz; break;
           case ParameterUnit::Seconds: auInfo->unit = kAudioUnitParameterUnit_Seconds; break;
           case ParameterUnit::Milliseconds: auInfo->unit = kAudioUnitParameterUnit_Milliseconds; break;
+          case ParameterUnit::Samples: auInfo->unit = kAudioUnitParameterUnit_SampleFrames; break;
+          case ParameterUnit::Semitones: auInfo->unit = kAudioUnitParameterUnit_RelativeSemiTones; break;
+          case ParameterUnit::Cents: auInfo->unit = kAudioUnitParameterUnit_Cents; break;
+          case ParameterUnit::Octaves: auInfo->unit = kAudioUnitParameterUnit_Octaves; break;
+          case ParameterUnit::Ratio: auInfo->unit = kAudioUnitParameterUnit_Ratio; break;
           default: auInfo->unit = kAudioUnitParameterUnit_Generic; break;
         }
 
@@ -517,7 +524,7 @@ public:
         const double value = sfv->inValue ? static_cast<double>(*sfv->inValue)
                                           : mPlugin.getParameterValue(paramIndex);
         char buf[64];
-        formatParameterDisplay(paramIndex, value, buf, sizeof(buf));
+        formatParameterDisplay(paramIndex, value, buf);
         sfv->outString = CFStringCreateWithCString(kCFAllocatorDefault, buf, kCFStringEncodingUTF8);
 
         *dataSize = sizeof(AudioUnitParameterStringFromValue);
@@ -1744,9 +1751,9 @@ private:
   // (the host appends the unit from AudioUnitParameterInfo). Used by
   // kAudioUnitProperty_ParameterStringFromValue, which hosts (e.g. Ableton Live)
   // query to render the parameter readout.
-  void formatParameterDisplay(std::size_t index, double value, char* buf, std::size_t size) const
+  void formatParameterDisplay(std::size_t index, double value, std::span<char> buffer) const
   {
-    std::snprintf(buf, size, "%.*f", displayPrecision(PluginType::parameterInfo(index).unit), value);
+    formatParameterValue(PluginType::parameterInfo(index), value, buffer, UnitLabel::Omit);
   }
 
   // Tell the host (and any parameter listeners) about a UI-originated parameter
