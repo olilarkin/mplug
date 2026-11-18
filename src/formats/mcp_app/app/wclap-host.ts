@@ -56,6 +56,19 @@ export interface WClapParameterInfo {
   isReadOnly: boolean;
   isAutomatable: boolean;
   menuItems?: { label: string; value: number }[] | null;
+  display?: WClapParameterDisplay | null;
+}
+
+/**
+ * Display rules generated at build time from mplug::formatParameterValue()'s
+ * tables (precision, unit suffix, separator), so web readouts match the host's.
+ */
+export interface WClapParameterDisplay {
+  precision: number;
+  suffix: string;
+  separator: string;
+  pan: boolean;
+  hertz: boolean;
 }
 
 /**
