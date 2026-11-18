@@ -5,7 +5,6 @@
 #include <mplug/mplug_parameter_format.h>
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <ostream>
 #include <sstream>
@@ -37,39 +36,6 @@ inline std::string escapeMaxJsonString(std::string_view text)
   return escaped;
 }
 
-inline std::string formatHelpParameterValue(const ParameterInfo& info, double value)
-{
-  if (info.hasValueStrings())
-  {
-    if (const auto label = info.getValueString(value); !label.empty())
-      return std::string(label);
-  }
-
-  std::array<char, 64> buffer{};
-  if (formatParameterValue(value, info.unit, buffer.data(), buffer.size()) > 0)
-    return std::string(buffer.data());
-
-  std::ostringstream stream;
-  stream << value;
-  return stream.str();
-}
-
-inline std::string makeHelpParameterSummary(const ParameterInfo& info)
-{
-  std::string summary = formatHelpParameterValue(info, info.minValue);
-  summary += " to ";
-  summary += formatHelpParameterValue(info, info.maxValue);
-  summary += ", default ";
-  summary += formatHelpParameterValue(info, info.defaultValue);
-
-  if (info.isStepped())
-    summary += ", stepped";
-  if (info.isReadOnly())
-    summary += ", read-only";
-
-  return summary;
-}
-
 template<Plugin PluginType>
 std::string buildHelpPatcherJson(std::string_view objectName)
 {
@@ -89,7 +55,7 @@ std::string buildHelpPatcherJson(std::string_view objectName)
 
     visibleParameters.push_back(VisibleParameter{
       .attributeName = binding.attributeName,
-      .summary = makeHelpParameterSummary(binding.info)
+      .summary = makeParameterSummary(binding.info)
     });
   }
 

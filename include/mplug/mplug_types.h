@@ -38,8 +38,12 @@ constexpr int displayPrecision(ParameterUnit unit)
     case ParameterUnit::Hertz:
     case ParameterUnit::Milliseconds:
     case ParameterUnit::Semitones:
-    case ParameterUnit::Cents:
+    case ParameterUnit::Ratio:
       return 1;
+    case ParameterUnit::Samples:
+    case ParameterUnit::Cents:
+    case ParameterUnit::Pan:
+      return 0;
     default:
       return 2;
   }

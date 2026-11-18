@@ -181,6 +181,13 @@ TEST_CASE("parseMidiBytes converts raw MIDI to mplug events", "[max][midi]")
   }
 }
 
+TEST_CASE("makeParameterDescription uses the shared parameter display strings", "[max][help]")
+{
+  const ParameterInfo info{.name = "Gain", .minValue = -60.0, .maxValue = 12.0, .defaultValue = 0.0, .unit = ParameterUnit::Decibels};
+
+  REQUIRE(max::makeParameterDescription(info) == "Range -60.0 dB to 12.0 dB, default 0.0 dB");
+}
+
 TEST_CASE("buildHelpPatcherJson emits a minimal Max help patch for visible parameters", "[max][help]")
 {
   const auto json = max::buildHelpPatcherJson<MPlugGain>("mplug.gain~");
@@ -188,7 +195,7 @@ TEST_CASE("buildHelpPatcherJson emits a minimal Max help patch for visible param
   REQUIRE(json.find("\"text\": \"mplug.gain~\"") != std::string::npos);
   REQUIRE(json.find("\"maxclass\": \"attrui\"") != std::string::npos);
   REQUIRE(json.find("\"attr\": \"gain\"") != std::string::npos);
-  REQUIRE(json.find("default 0.00 dB") != std::string::npos);
+  REQUIRE(json.find("default 0.0 dB") != std::string::npos);
   REQUIRE(json.find("\"destination\": [ \"obj-2\", 0 ]") != std::string::npos);
 }
 
