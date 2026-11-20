@@ -99,7 +99,7 @@ Nice to have for niche or advanced use cases.
 - **Undo integration** — No host undo/redo hooks.
 - **MIDI CC to parameter mapping** — No declarative CC-to-parameter binding.
 - **Screenshot capture on Linux** — `captureWindow()` in `mplug_app_capture_generic.cpp` is a stub; macOS and Windows capture.
-- **Prebuilt libfaust on Windows** — The automatic download is Apple only. Windows needs a Faust install with the interpreter backend (found under `%ProgramFiles%/Faust`, or set `FAUST_LIBRARY` and `FAUST_INCLUDE_DIR`).
+- **Prebuilt libfaust on Windows** — The automatic download is Apple only. Windows needs a Faust install with the interpreter backend (found under `%ProgramFiles%/Faust`, or set `FAUST_LIBRARY` and `FAUST_INCLUDE_DIR`). Building Faust's `staticlib` target from source with MSVC and `backends/interp.cmake` works; its build does not support Clang on Windows.
 - **WCLAP host editor on Linux** — macOS and Windows have editors; the Linux build has no `createEditor()` at all.
 - **Thread and real-time sanitizers on Windows** — Neither TSan nor RTSan (compiler or standalone library) supports Windows, so only the `asan` preset works there (with Clang).
 
