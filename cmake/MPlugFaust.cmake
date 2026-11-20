@@ -195,6 +195,9 @@ function(_mplug_create_faust_library)
         "-framework Cocoa"
         "-framework WebKit"
     )
+  elseif(WIN32)
+    # libfaust fetches DSP sources given as URLs, which uses Winsock
+    target_link_libraries(mplug_faust PUBLIC ws2_32)
   endif()
 
   target_compile_definitions(mplug_faust
