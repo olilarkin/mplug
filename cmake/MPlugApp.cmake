@@ -326,6 +326,13 @@ int main(int argc, const char* argv[])
       mfuuid
     )
 
+    # Screenshot capture (GDI+) and the menu bar (window subclassing from comctl32)
+    target_sources(${target_name} PRIVATE
+      ${MPLUG_SOURCE_DIR}/src/formats/app/mplug_app_capture_win.cpp
+      ${MPLUG_SOURCE_DIR}/src/formats/app/mplug_app_menu_win.cpp
+    )
+    target_link_libraries(${target_name} PRIVATE gdiplus comctl32)
+
     # RtAudio/RtMidi (via choc) must build with a consistent Unicode setting,
     # otherwise RtMidi's TCHAR helpers mismatch the Win32 structs (MSVC C2664).
     target_compile_definitions(${target_name} PRIVATE UNICODE _UNICODE)
@@ -363,8 +370,8 @@ int main(int argc, const char* argv[])
     target_compile_definitions(${target_name} PRIVATE CHOC_DISABLE_JACK=1)
   endif()
 
-  # Screenshot capture: native implementation on macOS, portable stub elsewhere
-  # (the macOS source is added in the APPLE branch above).
+  # Screenshot capture: the generic source provides the portable path helper, plus a
+  # capture stub on Linux (the macOS and Windows sources are added in the branches above).
   if(NOT APPLE)
     target_sources(${target_name} PRIVATE
       ${MPLUG_SOURCE_DIR}/src/formats/app/mplug_app_capture_generic.cpp
