@@ -138,9 +138,7 @@ ParameterInfo FaustPlugin<MaxParameters, InputChannels, OutputChannels>::paramet
     std::array<std::string, MaxParameters> names;
     for (std::size_t i = 0; i < MaxParameters; ++i)
     {
-      char buf[32];
-      std::snprintf(buf, sizeof(buf), "Reserved %zu", i);
-      names[i] = buf;
+      names[i] = "Reserved " + std::to_string(i);
     }
     return names;
   }();
@@ -764,9 +762,7 @@ void FaustPlugin<MaxParameters, InputChannels, OutputChannels>::updateParameterI
   {
     for (std::size_t i = 0; i < MaxParameters; ++i)
     {
-      char buf[32];
-      std::snprintf(buf, sizeof(buf), "Reserved %zu", i);
-      sPlaceholderNames[i] = buf;
+      sPlaceholderNames[i] = "Reserved " + std::to_string(i);
     }
     placeholdersInitialized = true;
   }
@@ -844,64 +840,73 @@ void* FaustPlugin<MaxParameters, InputChannels, OutputChannels>::createEditor(vo
   choc::ui::WebView::Options options;
   options.enableDebugMode = true;  // Enable for development
 
-  mImpl->webView = std::make_unique<choc::ui::WebView>(options);
-  mImpl->editorParentView = parentView;
-
-  // Bind setParameter function for JavaScript to call
-  mImpl->webView->bind("setParameter", [this](const choc::value::ValueView& args) -> choc::value::Value
+  // A WebView cannot be used until it reports that it is ready, which happens during its
+  // construction on macOS and Linux but later, on the message thread, on Windows. The view
+  // is passed in because mImpl->webView is not yet assigned when this runs during construction.
+  options.webviewIsReady = [this](choc::ui::WebView& webView)
   {
-    if (args.isArray() && args.size() >= 2)
-    {
-      auto index = static_cast<std::size_t>(args[0].getInt64());
-      auto value = args[1].getFloat64();
-
-      if (index < MaxParameters)
-      {
-        setParameterValue(index, value);
-      }
-    }
-    return {};
-  });
-
-  // Bind MIDI functions for virtual keyboard (only if polyphonic)
-  if (mImpl->isPolyphonic)
-  {
-    mImpl->webView->bind("sendMidiNoteOn", [this](const choc::value::ValueView& args) -> choc::value::Value
-    {
-      if (args.isArray() && args.size() >= 3)
-      {
-        auto channel = static_cast<uint8_t>(args[0].getInt64());
-        auto note = static_cast<uint8_t>(args[1].getInt64());
-        auto velocity = static_cast<float>(args[2].getFloat64());
-        sendMidiNoteOn(channel, note, velocity);
-      }
-      return {};
-    });
-
-    mImpl->webView->bind("sendMidiNoteOff", [this](const choc::value::ValueView& args) -> choc::value::Value
+    // Bind setParameter function for JavaScript to call
+    webView.bind("setParameter", [this](const choc::value::ValueView& args) -> choc::value::Value
     {
       if (args.isArray() && args.size() >= 2)
       {
-        auto channel = static_cast<uint8_t>(args[0].getInt64());
-        auto note = static_cast<uint8_t>(args[1].getInt64());
-        sendMidiNoteOff(channel, note);
+        auto index = static_cast<std::size_t>(args[0].getInt64());
+        auto value = args[1].getFloat64();
+
+        if (index < MaxParameters)
+        {
+          setParameterValue(index, value);
+        }
       }
       return {};
     });
-  }
 
-  // Generate and set HTML content
-  auto html = generateWebViewHTML();
-  mImpl->webView->setHTML(html);
+    // Bind MIDI functions for virtual keyboard (only if polyphonic)
+    if (mImpl->isPolyphonic)
+    {
+      webView.bind("sendMidiNoteOn", [this](const choc::value::ValueView& args) -> choc::value::Value
+      {
+        if (args.isArray() && args.size() >= 3)
+        {
+          auto channel = static_cast<uint8_t>(args[0].getInt64());
+          auto note = static_cast<uint8_t>(args[1].getInt64());
+          auto velocity = static_cast<float>(args[2].getFloat64());
+          sendMidiNoteOn(channel, note, velocity);
+        }
+        return {};
+      });
 
-  // Initialize WebView with current parameter values
-  std::ostringstream script;
-  for (std::size_t i = 0; i < mImpl->activeParameterCount; ++i)
-  {
-    auto value = getParameterValue(i);
-    script << "if (typeof updateParameter === 'function') updateParameter(" << i << ", " << value << ");\n";
-  }
-  mImpl->webView->evaluateJavascript(script.str());
+      webView.bind("sendMidiNoteOff", [this](const choc::value::ValueView& args) -> choc::value::Value
+      {
+        if (args.isArray() && args.size() >= 2)
+        {
+          auto channel = static_cast<uint8_t>(args[0].getInt64());
+          auto note = static_cast<uint8_t>(args[1].getInt64());
+          sendMidiNoteOff(channel, note);
+        }
+        return {};
+      });
+    }
+
+    // Script that shows the current parameter values. It is part of the page rather than
+    // evaluated afterwards, so it cannot run before the page has loaded.
+    std::ostringstream script;
+    script << "<script>\n";
+    for (std::size_t i = 0; i < mImpl->activeParameterCount; ++i)
+    {
+      auto value = getParameterValue(i);
+      script << "if (typeof updateParameter === 'function') updateParameter(" << i << ", " << value << ");\n";
+    }
+    script << "</script>\n";
+
+    // Generate and set HTML content
+    auto html = generateWebViewHTML();
+    html.insert(std::min(html.rfind("</body>"), html.size()), script.str());
+    webView.setHTML(html);
+  };
+
+  mImpl->webView = std::make_unique<choc::ui::WebView>(options);
+  mImpl->editorParentView = parentView;
 
   // Get the native view handle
   void* viewHandle = mImpl->webView->getViewHandle();
