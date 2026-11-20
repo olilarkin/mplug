@@ -711,9 +711,11 @@ jobs:
         run: ctest --preset ${{ matrix.preset }}
 
   # The ARM64 and ARM64EC unit tests need an ARM64 machine to run on. Only the tests are
-  # built here; the full cross-builds are covered by windows-extra above.
+  # built here; the full cross-builds are covered by windows-extra above. The presets are
+  # not used because they name a Visual Studio version that the ARM64 runner image may
+  # not have, so CMake picks whichever Visual Studio is installed.
   windows-arm-tests:
-    name: 'T4: Windows ${{ matrix.preset }} tests'
+    name: 'T4: Windows ${{ matrix.architecture }} tests'
     needs: changes
     if: >-
       needs.changes.outputs.code == 'true' && (
@@ -725,7 +727,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        preset: [windows-arm64, windows-arm64ec]
+        architecture: [ARM64, ARM64EC]
     steps:
       - uses: actions/checkout@v4
       - name: Init submodules
@@ -736,8 +738,8 @@ jobs:
           cd modules/vst3sdk
           git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
       - name: Configure
-        run: cmake --preset ${{ matrix.preset }}
+        run: cmake -S . -B build/arm-tests -A ${{ matrix.architecture }}
       - name: Build
-        run: cmake --build --preset ${{ matrix.preset }} --target mplug_tests
+        run: cmake --build build/arm-tests --config Debug --target mplug_tests
       - name: Test
-        run: ctest --preset ${{ matrix.preset }}
+        run: ctest --test-dir build/arm-tests -C Debug --output-on-failure
