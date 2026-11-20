@@ -9,6 +9,12 @@
 #include <faust/dsp/poly-dsp.h>
 #include <faust/gui/meta.h>
 
+// On Windows, Faust's JSONUIDecoder.h (included by poly-dsp.h) defines snprintf as a macro
+// for _snprintf, which breaks std::snprintf in every header included after this one.
+#if defined(_WIN32) && defined(snprintf)
+  #undef snprintf
+#endif
+
 #include <cmath>
 #include <regex>
 #include <string>

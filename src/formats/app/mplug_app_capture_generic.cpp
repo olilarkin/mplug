@@ -1,6 +1,7 @@
 // Generic (non-Apple) implementation of the app screenshot-capture interface.
-// Window capture is not yet implemented on Windows/Linux, so captureWindow()
-// returns a failure result; generateScreenshotPath() is fully portable.
+// generateScreenshotPath() is fully portable. Window capture is implemented in
+// mplug_app_capture_win.cpp on Windows and is not yet implemented on Linux, where
+// captureWindow() returns a failure result.
 
 #include "mplug_app_capture.h"
 
@@ -10,6 +11,7 @@
 namespace mplug::app
 {
 
+#if !defined(_WIN32)
 CaptureResult captureWindow(void* /*windowHandle*/, const std::string& /*outputPath*/, const CaptureOptions& /*options*/)
 {
   CaptureResult result;
@@ -17,6 +19,7 @@ CaptureResult captureWindow(void* /*windowHandle*/, const std::string& /*outputP
   result.errorMessage = "Screenshot capture is not implemented on this platform";
   return result;
 }
+#endif
 
 std::string generateScreenshotPath(const char* appName, CaptureFormat format)
 {

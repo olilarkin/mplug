@@ -48,4 +48,20 @@ target_include_directories(mplug_tests
 # Listing the tests means running the test executable. Do that when ctest runs
 # rather than as a post-build step, so builds for another architecture than the
 # build machine (e.g. ARM64 on an x64 host) still succeed.
-catch_discover_tests(mplug_tests DISCOVERY_MODE PRE_TEST)
+#
+# Clang's AddressSanitizer on Windows needs its runtime DLL at load time. It lives in
+# the compiler's resource directory, which is not on PATH, so point the tests at it.
+set(MPLUG_TEST_DL_PATHS "")
+if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_FLAGS MATCHES "-fsanitize=address")
+  execute_process(
+    COMMAND ${CMAKE_CXX_COMPILER} -print-file-name=clang_rt.asan_dynamic-x86_64.dll
+    OUTPUT_VARIABLE MPLUG_ASAN_RUNTIME
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+  )
+  if(EXISTS "${MPLUG_ASAN_RUNTIME}")
+    get_filename_component(MPLUG_ASAN_RUNTIME_DIR "${MPLUG_ASAN_RUNTIME}" DIRECTORY)
+    set(MPLUG_TEST_DL_PATHS DL_PATHS "${MPLUG_ASAN_RUNTIME_DIR}")
+  endif()
+endif()
+
+catch_discover_tests(mplug_tests DISCOVERY_MODE PRE_TEST ${MPLUG_TEST_DL_PATHS})
