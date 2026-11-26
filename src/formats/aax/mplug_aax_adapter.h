@@ -1,12 +1,13 @@
 #pragma once
 
+#include <mplug/mplug_parameter_format.h>
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_rtsan.h>
 #include <mplug/mplug_state.h>
 
 #include "AAX_CMonolithicParameters.h"
 #include "AAX_CLinearTaperDelegate.h"
-#include "AAX_CNumberDisplayDelegate.h"
+#include "AAX_IDisplayDelegate.h"
 #include "AAX_CParameter.h"
 #include "AAX_CString.h"
 #include "AAX_IMIDINode.h"
@@ -98,6 +99,61 @@ private:
   bool mStepped;
 };
 
+// Display delegate that renders parameter values with mplug::formatParameterValue(),
+// so Pro Tools shows the same readout (value strings, precision, unit) as every other format.
+template<Plugin PluginType>
+class MPlugDisplayDelegate : public AAX_IDisplayDelegate<double>
+{
+public:
+  explicit MPlugDisplayDelegate(std::size_t parameterIndex)
+    : mParameterIndex(parameterIndex)
+  {
+  }
+
+  MPlugDisplayDelegate* Clone() const override { return new MPlugDisplayDelegate(*this); }
+
+  bool ValueToString(double value, AAX_CString* valueString) const override
+  {
+    char buffer[64];
+    if (formatParameterValue(PluginType::parameterInfo(mParameterIndex), value, buffer) < 0)
+    {
+      return false;
+    }
+    valueString->Set(buffer);
+    return true;
+  }
+
+  bool ValueToString(double value, int32_t maxNumChars, AAX_CString* valueString) const override
+  {
+    // Short control-surface displays: drop the unit label before truncating the number.
+    const auto info = PluginType::parameterInfo(mParameterIndex);
+    char buffer[64];
+    int written = formatParameterValue(info, value, buffer);
+    if (written > maxNumChars)
+    {
+      written = formatParameterValue(info, value, buffer, UnitLabel::Omit);
+    }
+    if (written < 0)
+    {
+      return false;
+    }
+    if (maxNumChars >= 0 && written > maxNumChars)
+    {
+      buffer[maxNumChars] = '\0';
+    }
+    valueString->Set(buffer);
+    return true;
+  }
+
+  bool StringToValue(const AAX_CString& valueString, double* value) const override
+  {
+    return parseAndClampParameterValue(valueString.Get(), PluginType::parameterInfo(mParameterIndex), *value);
+  }
+
+private:
+  std::size_t mParameterIndex;
+};
+
 template<Plugin PluginType>
 class AaxAdapter : public AAX_CMonolithicParameters
 {
@@ -142,7 +198,7 @@ public:
         AAX_CString(std::string(paramInfo.name).c_str()),
         paramInfo.defaultValue,
         MPlugTaperDelegate(paramInfo.minValue, paramInfo.maxValue, paramInfo.isStepped()),
-        AAX_CNumberDisplayDelegate<double, 2>(),
+        MPlugDisplayDelegate<PluginType>(i),
         paramInfo.isAutomatable());
 
       if (paramInfo.isStepped())

@@ -7,6 +7,8 @@
 #import <AVFAudio/AVFAudio.h>
 #import <CoreAudioKit/AUViewController.h>
 
+#include <mplug/mplug_parameter_format.h>
+
 #include <memory>
 
 #if !__has_feature(objc_arc)
@@ -146,6 +148,11 @@ using PluginAdapter = mplug::auv3::AUv3Adapter<PluginClass>;                    
       case mplug::ParameterUnit::Hertz: unit = kAudioUnitParameterUnit_Hertz; break;                                               \
       case mplug::ParameterUnit::Seconds: unit = kAudioUnitParameterUnit_Seconds; break;                                           \
       case mplug::ParameterUnit::Milliseconds: unit = kAudioUnitParameterUnit_Milliseconds; break;                                 \
+      case mplug::ParameterUnit::Samples: unit = kAudioUnitParameterUnit_SampleFrames; break;                                      \
+      case mplug::ParameterUnit::Semitones: unit = kAudioUnitParameterUnit_RelativeSemiTones; break;                               \
+      case mplug::ParameterUnit::Cents: unit = kAudioUnitParameterUnit_Cents; break;                                               \
+      case mplug::ParameterUnit::Octaves: unit = kAudioUnitParameterUnit_Octaves; break;                                           \
+      case mplug::ParameterUnit::Ratio: unit = kAudioUnitParameterUnit_Ratio; break;                                               \
       default: break;                                                                                                              \
     }                                                                                                                              \
                                                                                                                                    \
@@ -176,8 +183,11 @@ using PluginAdapter = mplug::auv3::AUv3Adapter<PluginClass>;                    
   };                                                                                                                               \
                                                                                                                                    \
   mParameterTree.implementorStringFromValueCallback = ^(AUParameter* param, const AUValue* valuePtr) {                             \
-    AUValue value = valuePtr ? *valuePtr : param.value;                                                                            \
-    return [NSString stringWithFormat:@"%.2f", value];                                                                             \
+    const AUValue value = valuePtr ? *valuePtr : param.value;                                                                      \
+    /* The host draws the unit label from the AUParameter's unit, so omit it here. */                                              \
+    const auto text = mplug::formatParameterValue(PluginClass::parameterInfo(static_cast<std::size_t>(param.address)), value,      \
+                                                  mplug::UnitLabel::Omit);                                                         \
+    return [NSString stringWithUTF8String:text.c_str()];                                                                           \
   };                                                                                                                               \
 }                                                                                                                                  \
                                                                                                                                    \

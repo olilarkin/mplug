@@ -5,6 +5,8 @@
 #include <mplug/mplug_parameter_format.h>
 
 #include <cstring>
+#include <span>
+#include <string_view>
 
 using namespace mplug;
 using Catch::Matchers::WithinRel;
@@ -23,23 +25,23 @@ TEST_CASE("formatParameterValue formats decibels", "[format][db]")
 
   SECTION("0 dB")
   {
-    int written = formatParameterValue(0.0, ParameterUnit::Decibels, buffer, sizeof(buffer));
+    int written = formatParameterValue(0.0, ParameterUnit::Decibels, std::span<char>(buffer));
     REQUIRE(written > 0);
-    REQUIRE_THAT(std::string(buffer), Equals("0.00 dB"));
+    REQUIRE_THAT(std::string(buffer), Equals("0.0 dB"));
   }
 
-  SECTION("-6.02 dB")
+  SECTION("-6.02 dB rounds to one decimal")
   {
-    int written = formatParameterValue(-6.02, ParameterUnit::Decibels, buffer, sizeof(buffer));
+    int written = formatParameterValue(-6.02, ParameterUnit::Decibels, std::span<char>(buffer));
     REQUIRE(written > 0);
-    REQUIRE_THAT(std::string(buffer), Equals("-6.02 dB"));
+    REQUIRE_THAT(std::string(buffer), Equals("-6.0 dB"));
   }
 
   SECTION("+12 dB")
   {
-    int written = formatParameterValue(12.0, ParameterUnit::Decibels, buffer, sizeof(buffer));
+    int written = formatParameterValue(12.0, ParameterUnit::Decibels, std::span<char>(buffer));
     REQUIRE(written > 0);
-    REQUIRE_THAT(std::string(buffer), Equals("12.00 dB"));
+    REQUIRE_THAT(std::string(buffer), Equals("12.0 dB"));
   }
 }
 
@@ -49,21 +51,21 @@ TEST_CASE("formatParameterValue formats percent", "[format][percent]")
 
   SECTION("50%")
   {
-    int written = formatParameterValue(50.0, ParameterUnit::Percent, buffer, sizeof(buffer));
+    int written = formatParameterValue(50.0, ParameterUnit::Percent, std::span<char>(buffer));
     REQUIRE(written > 0);
     REQUIRE_THAT(std::string(buffer), Equals("50.0%"));
   }
 
   SECTION("100%")
   {
-    int written = formatParameterValue(100.0, ParameterUnit::Percent, buffer, sizeof(buffer));
+    int written = formatParameterValue(100.0, ParameterUnit::Percent, std::span<char>(buffer));
     REQUIRE(written > 0);
     REQUIRE_THAT(std::string(buffer), Equals("100.0%"));
   }
 
   SECTION("0%")
   {
-    int written = formatParameterValue(0.0, ParameterUnit::Percent, buffer, sizeof(buffer));
+    int written = formatParameterValue(0.0, ParameterUnit::Percent, std::span<char>(buffer));
     REQUIRE(written > 0);
     REQUIRE_THAT(std::string(buffer), Equals("0.0%"));
   }
@@ -75,28 +77,28 @@ TEST_CASE("formatParameterValue formats Hertz", "[format][hz]")
 
   SECTION("440 Hz")
   {
-    int written = formatParameterValue(440.0, ParameterUnit::Hertz, buffer, sizeof(buffer));
+    int written = formatParameterValue(440.0, ParameterUnit::Hertz, std::span<char>(buffer));
     REQUIRE(written > 0);
     REQUIRE_THAT(std::string(buffer), Equals("440.0 Hz"));
   }
 
   SECTION("1000 Hz becomes 1.00 kHz")
   {
-    int written = formatParameterValue(1000.0, ParameterUnit::Hertz, buffer, sizeof(buffer));
+    int written = formatParameterValue(1000.0, ParameterUnit::Hertz, std::span<char>(buffer));
     REQUIRE(written > 0);
     REQUIRE_THAT(std::string(buffer), Equals("1.00 kHz"));
   }
 
   SECTION("2500 Hz becomes 2.50 kHz")
   {
-    int written = formatParameterValue(2500.0, ParameterUnit::Hertz, buffer, sizeof(buffer));
+    int written = formatParameterValue(2500.0, ParameterUnit::Hertz, std::span<char>(buffer));
     REQUIRE(written > 0);
     REQUIRE_THAT(std::string(buffer), Equals("2.50 kHz"));
   }
 
   SECTION("999 Hz stays in Hz")
   {
-    int written = formatParameterValue(999.0, ParameterUnit::Hertz, buffer, sizeof(buffer));
+    int written = formatParameterValue(999.0, ParameterUnit::Hertz, std::span<char>(buffer));
     REQUIRE(written > 0);
     REQUIRE_THAT(std::string(buffer), Equals("999.0 Hz"));
   }
@@ -106,7 +108,7 @@ TEST_CASE("formatParameterValue formats milliseconds", "[format][time]")
 {
   char buffer[64];
 
-  int written = formatParameterValue(10.5, ParameterUnit::Milliseconds, buffer, sizeof(buffer));
+  int written = formatParameterValue(10.5, ParameterUnit::Milliseconds, std::span<char>(buffer));
   REQUIRE(written > 0);
   REQUIRE_THAT(std::string(buffer), Equals("10.5 ms"));
 }
@@ -115,7 +117,7 @@ TEST_CASE("formatParameterValue formats seconds", "[format][time]")
 {
   char buffer[64];
 
-  int written = formatParameterValue(1.5, ParameterUnit::Seconds, buffer, sizeof(buffer));
+  int written = formatParameterValue(1.5, ParameterUnit::Seconds, std::span<char>(buffer));
   REQUIRE(written > 0);
   REQUIRE_THAT(std::string(buffer), Equals("1.50 s"));
 }
@@ -124,7 +126,7 @@ TEST_CASE("formatParameterValue formats samples", "[format][samples]")
 {
   char buffer[64];
 
-  int written = formatParameterValue(256.0, ParameterUnit::Samples, buffer, sizeof(buffer));
+  int written = formatParameterValue(256.0, ParameterUnit::Samples, std::span<char>(buffer));
   REQUIRE(written > 0);
   REQUIRE_THAT(std::string(buffer), Equals("256 smp"));
 }
@@ -133,7 +135,7 @@ TEST_CASE("formatParameterValue formats semitones", "[format][pitch]")
 {
   char buffer[64];
 
-  int written = formatParameterValue(12.0, ParameterUnit::Semitones, buffer, sizeof(buffer));
+  int written = formatParameterValue(12.0, ParameterUnit::Semitones, std::span<char>(buffer));
   REQUIRE(written > 0);
   REQUIRE_THAT(std::string(buffer), Equals("12.0 st"));
 }
@@ -142,7 +144,7 @@ TEST_CASE("formatParameterValue formats cents", "[format][pitch]")
 {
   char buffer[64];
 
-  int written = formatParameterValue(50.0, ParameterUnit::Cents, buffer, sizeof(buffer));
+  int written = formatParameterValue(50.0, ParameterUnit::Cents, std::span<char>(buffer));
   REQUIRE(written > 0);
   REQUIRE_THAT(std::string(buffer), Equals("50 ct"));
 }
@@ -151,7 +153,7 @@ TEST_CASE("formatParameterValue formats octaves", "[format][pitch]")
 {
   char buffer[64];
 
-  int written = formatParameterValue(2.0, ParameterUnit::Octaves, buffer, sizeof(buffer));
+  int written = formatParameterValue(2.0, ParameterUnit::Octaves, std::span<char>(buffer));
   REQUIRE(written > 0);
   REQUIRE_THAT(std::string(buffer), Equals("2.00 oct"));
 }
@@ -162,28 +164,28 @@ TEST_CASE("formatParameterValue formats pan", "[format][pan]")
 
   SECTION("center")
   {
-    int written = formatParameterValue(0.0, ParameterUnit::Pan, buffer, sizeof(buffer));
+    int written = formatParameterValue(0.0, ParameterUnit::Pan, std::span<char>(buffer));
     REQUIRE(written > 0);
     REQUIRE_THAT(std::string(buffer), Equals("C"));
   }
 
   SECTION("full left")
   {
-    int written = formatParameterValue(-1.0, ParameterUnit::Pan, buffer, sizeof(buffer));
+    int written = formatParameterValue(-1.0, ParameterUnit::Pan, std::span<char>(buffer));
     REQUIRE(written > 0);
     REQUIRE_THAT(std::string(buffer), Equals("100L"));
   }
 
   SECTION("full right")
   {
-    int written = formatParameterValue(1.0, ParameterUnit::Pan, buffer, sizeof(buffer));
+    int written = formatParameterValue(1.0, ParameterUnit::Pan, std::span<char>(buffer));
     REQUIRE(written > 0);
     REQUIRE_THAT(std::string(buffer), Equals("100R"));
   }
 
   SECTION("half left")
   {
-    int written = formatParameterValue(-0.5, ParameterUnit::Pan, buffer, sizeof(buffer));
+    int written = formatParameterValue(-0.5, ParameterUnit::Pan, std::span<char>(buffer));
     REQUIRE(written > 0);
     REQUIRE_THAT(std::string(buffer), Equals("50L"));
   }
@@ -193,7 +195,7 @@ TEST_CASE("formatParameterValue formats ratio", "[format][ratio]")
 {
   char buffer[64];
 
-  int written = formatParameterValue(4.0, ParameterUnit::Ratio, buffer, sizeof(buffer));
+  int written = formatParameterValue(4.0, ParameterUnit::Ratio, std::span<char>(buffer));
   REQUIRE(written > 0);
   REQUIRE_THAT(std::string(buffer), Equals("4.0:1"));
 }
@@ -202,30 +204,92 @@ TEST_CASE("formatParameterValue formats generic", "[format][generic]")
 {
   char buffer[64];
 
-  int written = formatParameterValue(3.14, ParameterUnit::Generic, buffer, sizeof(buffer));
+  int written = formatParameterValue(3.14, ParameterUnit::Generic, std::span<char>(buffer));
   REQUIRE(written > 0);
   REQUIRE_THAT(std::string(buffer), Equals("3.14"));
 }
 
-TEST_CASE("formatParameterValue handles null buffer", "[format][error]")
+TEST_CASE("formatParameterValue handles empty buffer", "[format][error]")
 {
-  int written = formatParameterValue(0.0, ParameterUnit::Generic, nullptr, 64);
-  REQUIRE(written == -1);
-}
-
-TEST_CASE("formatParameterValue handles zero buffer size", "[format][error]")
-{
-  char buffer[64];
-  int written = formatParameterValue(0.0, ParameterUnit::Generic, buffer, 0);
+  int written = formatParameterValue(0.0, ParameterUnit::Generic, std::span<char>{});
   REQUIRE(written == -1);
 }
 
 TEST_CASE("formatParameterValue handles small buffer", "[format][error]")
 {
   char buffer[4];
-  int written = formatParameterValue(12345.67, ParameterUnit::Decibels, buffer, sizeof(buffer));
-  // Should return -1 because string doesn't fit
+  int written = formatParameterValue(12345.67, ParameterUnit::Decibels, std::span<char>(buffer));
+  // Should return -1 because string doesn't fit, but still leave a terminated string
   REQUIRE(written == -1);
+  REQUIRE(std::strlen(buffer) == 3);
+}
+
+TEST_CASE("formatParameterValue fits exactly", "[format][error]")
+{
+  char buffer[7];  // "0.0 dB" + terminator
+  int written = formatParameterValue(0.0, ParameterUnit::Decibels, std::span<char>(buffer));
+  REQUIRE(written == 6);
+  REQUIRE_THAT(std::string(buffer), Equals("0.0 dB"));
+}
+
+TEST_CASE("formatParameterValue can omit the unit label", "[format][label]")
+{
+  char buffer[64];
+
+  SECTION("decibels")
+  {
+    formatParameterValue(-6.02, ParameterUnit::Decibels, std::span<char>(buffer), UnitLabel::Omit);
+    REQUIRE_THAT(std::string(buffer), Equals("-6.0"));
+  }
+
+  SECTION("hertz stays in Hz so the host label is correct")
+  {
+    formatParameterValue(2500.0, ParameterUnit::Hertz, std::span<char>(buffer), UnitLabel::Omit);
+    REQUIRE_THAT(std::string(buffer), Equals("2500.0"));
+  }
+
+  SECTION("pan keeps its position letters")
+  {
+    formatParameterValue(-0.5, ParameterUnit::Pan, std::span<char>(buffer), UnitLabel::Omit);
+    REQUIRE_THAT(std::string(buffer), Equals("50L"));
+  }
+}
+
+// =============================================================================
+// formatParameterValue(ParameterInfo) Tests
+// =============================================================================
+
+namespace
+{
+constexpr std::string_view kWaveforms[] = {"Sine", "Saw", "Square"};
+}
+
+TEST_CASE("formatParameterValue uses value strings", "[format][info]")
+{
+  const ParameterInfo info{.name = "Wave", .minValue = 0.0, .maxValue = 2.0, .flags = ParameterFlags::Stepped,
+                           .valueStrings = kWaveforms, .valueStringCount = 3};
+
+  REQUIRE_THAT(formatParameterValue(info, 1.0), Equals("Saw"));
+  REQUIRE_THAT(formatParameterValue(info, 2.0, UnitLabel::Omit), Equals("Square"));
+}
+
+TEST_CASE("formatParameterValue shows stepped parameters as whole numbers", "[format][info]")
+{
+  const ParameterInfo info{.name = "Transpose", .minValue = -24.0, .maxValue = 24.0, .flags = ParameterFlags::Stepped,
+                           .unit = ParameterUnit::Semitones};
+
+  REQUIRE_THAT(formatParameterValue(info, 7.0), Equals("7 st"));
+  REQUIRE_THAT(formatParameterValue(info, -12.0, UnitLabel::Omit), Equals("-12"));
+}
+
+TEST_CASE("formatParameterValue string overload matches buffer overload", "[format][info]")
+{
+  const ParameterInfo info{.name = "Cutoff", .minValue = 20.0, .maxValue = 20000.0, .unit = ParameterUnit::Hertz};
+  char buffer[64];
+  formatParameterValue(info, 440.0, std::span<char>(buffer));
+
+  REQUIRE_THAT(formatParameterValue(info, 440.0), Equals(std::string(buffer)));
+  REQUIRE_THAT(formatParameterValue(info, 1500.0), Equals("1.50 kHz"));
 }
 
 // =============================================================================
@@ -394,6 +458,19 @@ TEST_CASE("parseAndClampParameterValue clamps to range", "[parse][clamp]")
   }
 }
 
+TEST_CASE("parseAndClampParameterValue accepts value strings", "[parse][info]")
+{
+  const ParameterInfo info{.name = "Wave", .minValue = 0.0, .maxValue = 2.0, .flags = ParameterFlags::Stepped,
+                           .valueStrings = kWaveforms, .valueStringCount = 3};
+  double value = -1.0;
+
+  REQUIRE(parseAndClampParameterValue("Square", info, value));
+  REQUIRE_THAT(value, WithinAbs(2.0, 1e-10));
+
+  REQUIRE(parseAndClampParameterValue("1", info, value));
+  REQUIRE_THAT(value, WithinAbs(1.0, 1e-10));
+}
+
 // =============================================================================
 // getUnitSuffix Tests
 // =============================================================================
@@ -426,7 +503,7 @@ TEST_CASE("format and parse round-trip", "[roundtrip]")
   SECTION("decibels")
   {
     double original = -12.5;
-    formatParameterValue(original, ParameterUnit::Decibels, buffer, sizeof(buffer));
+    formatParameterValue(original, ParameterUnit::Decibels, std::span<char>(buffer));
     REQUIRE(parseParameterValue(buffer, ParameterUnit::Decibels, parsed));
     REQUIRE_THAT(parsed, WithinRel(original, 0.01));
   }
@@ -434,7 +511,7 @@ TEST_CASE("format and parse round-trip", "[roundtrip]")
   SECTION("percent")
   {
     double original = 75.5;
-    formatParameterValue(original, ParameterUnit::Percent, buffer, sizeof(buffer));
+    formatParameterValue(original, ParameterUnit::Percent, std::span<char>(buffer));
     REQUIRE(parseParameterValue(buffer, ParameterUnit::Percent, parsed));
     REQUIRE_THAT(parsed, WithinRel(original, 0.01));
   }
@@ -442,7 +519,7 @@ TEST_CASE("format and parse round-trip", "[roundtrip]")
   SECTION("hertz below 1kHz")
   {
     double original = 440.0;
-    formatParameterValue(original, ParameterUnit::Hertz, buffer, sizeof(buffer));
+    formatParameterValue(original, ParameterUnit::Hertz, std::span<char>(buffer));
     REQUIRE(parseParameterValue(buffer, ParameterUnit::Hertz, parsed));
     REQUIRE_THAT(parsed, WithinRel(original, 0.01));
   }
@@ -450,7 +527,7 @@ TEST_CASE("format and parse round-trip", "[roundtrip]")
   SECTION("hertz above 1kHz")
   {
     double original = 2500.0;
-    formatParameterValue(original, ParameterUnit::Hertz, buffer, sizeof(buffer));
+    formatParameterValue(original, ParameterUnit::Hertz, std::span<char>(buffer));
     REQUIRE(parseParameterValue(buffer, ParameterUnit::Hertz, parsed));
     REQUIRE_THAT(parsed, WithinRel(original, 0.01));
   }
@@ -458,15 +535,23 @@ TEST_CASE("format and parse round-trip", "[roundtrip]")
   SECTION("milliseconds")
   {
     double original = 50.5;
-    formatParameterValue(original, ParameterUnit::Milliseconds, buffer, sizeof(buffer));
+    formatParameterValue(original, ParameterUnit::Milliseconds, std::span<char>(buffer));
     REQUIRE(parseParameterValue(buffer, ParameterUnit::Milliseconds, parsed));
+    REQUIRE_THAT(parsed, WithinRel(original, 0.01));
+  }
+
+  SECTION("pan")
+  {
+    double original = -0.25;
+    formatParameterValue(original, ParameterUnit::Pan, std::span<char>(buffer));
+    REQUIRE(parseParameterValue(buffer, ParameterUnit::Pan, parsed));
     REQUIRE_THAT(parsed, WithinRel(original, 0.01));
   }
 
   SECTION("ratio")
   {
     double original = 8.0;
-    formatParameterValue(original, ParameterUnit::Ratio, buffer, sizeof(buffer));
+    formatParameterValue(original, ParameterUnit::Ratio, std::span<char>(buffer));
     REQUIRE(parseParameterValue(buffer, ParameterUnit::Ratio, parsed));
     REQUIRE_THAT(parsed, WithinRel(original, 0.01));
   }

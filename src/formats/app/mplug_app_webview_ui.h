@@ -1,83 +1,17 @@
 #pragma once
 
+#include <mplug/mplug_parameter_format.h>
 #include <mplug/mplug_plugin.h>
 
 #include <choc/text/choc_HTML.h>
 
+#include <format>
 #include <sstream>
 #include <string>
 #include <string_view>
 
 namespace mplug::app
 {
-
-template<Plugin PluginType>
-std::string formatParameterValue(const ParameterInfo& info, double value)
-{
-  // Check for enumerated value strings first
-  if (info.hasValueStrings())
-  {
-    auto valueString = info.getValueString(value);
-    if (!valueString.empty())
-      return std::string(valueString);
-  }
-
-  std::ostringstream ss;
-  ss.precision(2);
-  ss << std::fixed;
-
-  switch (info.unit)
-  {
-    case ParameterUnit::Decibels:
-      ss << value << " dB";
-      break;
-    case ParameterUnit::Percent:
-      ss << value << "%";
-      break;
-    case ParameterUnit::Hertz:
-      if (value >= 1000.0)
-        ss << (value / 1000.0) << " kHz";
-      else
-        ss << value << " Hz";
-      break;
-    case ParameterUnit::Milliseconds:
-      ss << value << " ms";
-      break;
-    case ParameterUnit::Seconds:
-      ss << value << " s";
-      break;
-    case ParameterUnit::Samples:
-      ss.precision(0);
-      ss << value << " smp";
-      break;
-    case ParameterUnit::Semitones:
-      ss << value << " st";
-      break;
-    case ParameterUnit::Cents:
-      ss.precision(0);
-      ss << value << " ct";
-      break;
-    case ParameterUnit::Octaves:
-      ss << value << " oct";
-      break;
-    case ParameterUnit::Pan:
-      if (value < 0)
-        ss << (-value * 100.0) << "% L";
-      else if (value > 0)
-        ss << (value * 100.0) << "% R";
-      else
-        ss << "C";
-      break;
-    case ParameterUnit::Ratio:
-      ss << value << ":1";
-      break;
-    default:
-      ss << value;
-      break;
-  }
-
-  return ss.str();
-}
 
 // startupScript is JavaScript to run once the page's own script has loaded
 template<Plugin PluginType>
@@ -426,7 +360,7 @@ std::string generateAutoUI(std::string_view startupScript = {})
 
       auto& valueDisplay = row.addSpan("param-value");
       valueDisplay.setID("value_" + std::to_string(i));
-      valueDisplay.addContent(formatParameterValue<PluginType>(info, info.defaultValue));
+      valueDisplay.addContent(formatParameterValue(info, info.defaultValue));
     }
   }
 
@@ -467,22 +401,6 @@ std::string generateAutoUI(std::string_view startupScript = {})
     if (info.isHidden())
       continue;
 
-    const char* unitStr = "";
-    switch (info.unit)
-    {
-      case ParameterUnit::Decibels: unitStr = "dB"; break;
-      case ParameterUnit::Percent: unitStr = "%"; break;
-      case ParameterUnit::Hertz: unitStr = "Hz"; break;
-      case ParameterUnit::Milliseconds: unitStr = "ms"; break;
-      case ParameterUnit::Seconds: unitStr = "s"; break;
-      case ParameterUnit::Semitones: unitStr = "st"; break;
-      case ParameterUnit::Cents: unitStr = "ct"; break;
-      case ParameterUnit::Octaves: unitStr = "oct"; break;
-      case ParameterUnit::Pan: unitStr = "pan"; break;
-      case ParameterUnit::Ratio: unitStr = "ratio"; break;
-      default: unitStr = ""; break;
-    }
-
     // Build value strings array if present
     std::string valueStringsJson = "null";
     if (info.hasValueStrings())
@@ -499,8 +417,11 @@ std::string generateAutoUI(std::string_view startupScript = {})
       valueStringsJson = vs.str();
     }
 
-    paramInfoScript << "  " << i << ": { unit: '" << unitStr << "', min: " << info.minValue
-                    << ", valueStrings: " << valueStringsJson << " },\n";
+    // Precision, suffix and separator come from the same tables as the C++ formatter,
+    // so the live readout matches what hosts and the initial render show.
+    paramInfoScript << std::format("  {}: {{ pan: {}, hertz: {}, precision: {}, suffix: '{}', separator: '{}', min: {}, valueStrings: {} }},\n",
+                                   i, info.unit == ParameterUnit::Pan, info.unit == ParameterUnit::Hertz, displayPrecision(info),
+                                   getUnitSuffix(info.unit), getUnitSeparator(info.unit), info.minValue, valueStringsJson);
   }
   paramInfoScript << "};\n";
 
@@ -610,25 +531,23 @@ std::string generateAutoUI(std::string_view startupScript = {})
         }
       }
 
-      const unit = info.unit;
-      switch (unit) {
-        case 'dB': return value.toFixed(2) + ' dB';
-        case '%': return value.toFixed(2) + '%';
-        case 'Hz':
-          if (value >= 1000) return (value / 1000).toFixed(2) + ' kHz';
-          return value.toFixed(2) + ' Hz';
-        case 'ms': return value.toFixed(2) + ' ms';
-        case 's': return value.toFixed(2) + ' s';
-        case 'st': return value.toFixed(2) + ' st';
-        case 'ct': return value.toFixed(0) + ' ct';
-        case 'oct': return value.toFixed(2) + ' oct';
-        case 'pan':
-          if (value < 0) return (-value * 100).toFixed(2) + '% L';
-          if (value > 0) return (value * 100).toFixed(2) + '% R';
-          return 'C';
-        case 'ratio': return value.toFixed(2) + ':1';
-        default: return value.toFixed(2);
+      // Mirrors mplug::formatParameterValue() in mplug_parameter_format.h.
+      const round = (x, precision) => {
+        const scale = Math.pow(10, precision);
+        const scaled = Math.abs(x) * scale;
+        if (!Number.isFinite(scaled)) return x;
+        const rounded = Math.sign(x) * (Math.round(scaled) / scale);
+        return rounded === 0 ? 0 : rounded;
+      };
+      if (info.pan) {
+        const percent = round(value * 100, info.precision);
+        if (percent < 0) return (-percent).toFixed(info.precision) + 'L';
+        if (percent > 0) return percent.toFixed(info.precision) + 'R';
+        return 'C';
       }
+      if (info.hertz && value >= 1000) return round(value / 1000, 2).toFixed(2) + ' kHz';
+      const number = round(value, info.precision).toFixed(info.precision);
+      return info.suffix ? number + info.separator + info.suffix : number;
     }
   )");
 

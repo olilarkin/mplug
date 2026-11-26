@@ -109,6 +109,7 @@ function(mplug_add_mcp_app target_name)
   file(WRITE "${PARAM_GENERATOR_SOURCE}"
 "// Auto-generated parameter extractor for ${MCP_APP_PLUGIN_CLASS}
 #include \"${MCP_APP_PLUGIN_HEADER}\"
+#include <mplug/mplug_parameter_format.h>
 #include <cstdio>
 
 const char* unitToString(mplug::ParameterUnit unit)
@@ -146,6 +147,10 @@ int main()
     printf(\"    \\\"unit\\\": \\\"%s\\\",\\n\", unitToString(info.unit));
     printf(\"    \\\"isStepped\\\": %s,\\n\", info.isStepped() ? \"true\" : \"false\");
     printf(\"    \\\"isHidden\\\": %s,\\n\", info.isHidden() ? \"true\" : \"false\");
+    // Display rules shared with mplug::formatParameterValue() so the web UI matches host readouts
+    printf(\"    \\\"display\\\": {\\\"precision\\\": %d, \\\"suffix\\\": \\\"%s\\\", \\\"separator\\\": \\\"%s\\\", \\\"pan\\\": %s, \\\"hertz\\\": %s},\\n\",
+           mplug::displayPrecision(info), mplug::getUnitSuffix(info.unit), mplug::getUnitSeparator(info.unit),
+           info.unit == mplug::ParameterUnit::Pan ? \"true\" : \"false\", info.unit == mplug::ParameterUnit::Hertz ? \"true\" : \"false\");
     // Output menu items for enum parameters
     if (info.hasValueStrings())
     {

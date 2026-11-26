@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <format>
 #include <map>
 #include <optional>
 #include <span>
@@ -250,32 +251,23 @@ inline bool parameterUsesIntegerAttribute(const ParameterInfo& info)
       && std::floor(info.defaultValue) == info.defaultValue;
 }
 
-inline std::string makeParameterDescription(const ParameterInfo& info)
+// "<min> to <max>, default <default>" using the same display strings hosts show.
+inline std::string makeParameterSummary(const ParameterInfo& info)
 {
-  std::string description;
-  description.reserve(128);
-
-  description += "Range ";
-  description += std::to_string(info.minValue);
-  description += " to ";
-  description += std::to_string(info.maxValue);
-
-  const auto* unit = getUnitSuffix(info.unit);
-  if (unit[0] != '\0')
-  {
-    description += " ";
-    description += unit;
-  }
-
-  description += ", default ";
-  description += std::to_string(info.defaultValue);
+  auto summary = std::format("{} to {}, default {}", formatParameterValue(info, info.minValue), formatParameterValue(info, info.maxValue),
+                             formatParameterValue(info, info.defaultValue));
 
   if (info.isStepped())
-    description += ", stepped";
+    summary += ", stepped";
   if (info.isReadOnly())
-    description += ", read-only";
+    summary += ", read-only";
 
-  return description;
+  return summary;
+}
+
+inline std::string makeParameterDescription(const ParameterInfo& info)
+{
+  return "Range " + makeParameterSummary(info);
 }
 
 inline int midiDataBytesRequired(uint8_t statusByte)

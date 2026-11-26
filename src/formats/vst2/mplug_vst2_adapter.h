@@ -2,6 +2,7 @@
 
 #include <mplug/mplug_editor_host.h>
 #include <mplug/mplug_midi.h>
+#include <mplug/mplug_parameter_format.h>
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_rtsan.h>
 #include <mplug/mplug_state.h>
@@ -514,22 +515,7 @@ private:
         if (index >= 0 && static_cast<std::size_t>(index) < PluginType::parameterCount())
         {
           const auto info = PluginType::parameterInfo(static_cast<std::size_t>(index));
-          const char* label = "";
-          switch (info.unit)
-          {
-            case ParameterUnit::Decibels: label = "dB"; break;
-            case ParameterUnit::Percent: label = "%"; break;
-            case ParameterUnit::Hertz: label = "Hz"; break;
-            case ParameterUnit::Milliseconds: label = "ms"; break;
-            case ParameterUnit::Seconds: label = "s"; break;
-            case ParameterUnit::Samples: label = "smp"; break;
-            case ParameterUnit::Semitones: label = "st"; break;
-            case ParameterUnit::Cents: label = "ct"; break;
-            case ParameterUnit::Octaves: label = "oct"; break;
-            case ParameterUnit::Pan: label = ""; break;
-            case ParameterUnit::Ratio: label = ":1"; break;
-            default: break;
-          }
+          const char* label = getUnitSuffix(info.unit);
           vst_strncpy(static_cast<char*>(ptr), label, kVstMaxParamStrLen);
         }
         return 0;
@@ -543,24 +529,9 @@ private:
           const auto info = PluginType::parameterInfo(paramIdx);
           double plainValue = mPlugin.getParameterValue(paramIdx);
 
-          // Use value strings if available
-          if (info.hasValueStrings())
-          {
-            auto valueStr = info.getValueString(plainValue);
-            if (!valueStr.empty())
-            {
-              auto len = std::min(valueStr.size(), static_cast<std::size_t>(kVstMaxParamStrLen));
-              std::memcpy(ptr, valueStr.data(), len);
-              static_cast<char*>(ptr)[len] = '\0';
-              return 0;
-            }
-          }
-
+          // The host appends the effGetParamLabel unit, so only the value is formatted here.
           char buf[kVstMaxParamStrLen + 1];
-          if (info.isStepped())
-            std::snprintf(buf, sizeof(buf), "%d", static_cast<int>(plainValue));
-          else
-            std::snprintf(buf, sizeof(buf), "%.2f", plainValue);
+          formatParameterValue(info, plainValue, buf, UnitLabel::Omit);
           vst_strncpy(static_cast<char*>(ptr), buf, kVstMaxParamStrLen);
         }
         return 0;
