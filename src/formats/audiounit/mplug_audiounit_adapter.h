@@ -541,12 +541,13 @@ public:
         if (paramIndex >= PluginType::parameterCount()) return kAudioUnitErr_InvalidElement;
 
         char buf[256];
-        if (vfs->inString && CFStringGetCString(vfs->inString, buf, sizeof(buf), kCFStringEncodingUTF8))
+        double value = 0.0;
+        if (!vfs->inString || !CFStringGetCString(vfs->inString, buf, sizeof(buf), kCFStringEncodingUTF8) ||
+            !parseAndClampParameterValue(buf, PluginType::parameterInfo(paramIndex), value))
         {
-          const auto info = PluginType::parameterInfo(paramIndex);
-          const double v = std::clamp(std::strtod(buf, nullptr), info.minValue, info.maxValue);
-          vfs->outValue = static_cast<AudioUnitParameterValue>(v);
+          return kAudioUnitErr_InvalidPropertyValue;
         }
+        vfs->outValue = static_cast<AudioUnitParameterValue>(value);
 
         *dataSize = sizeof(AudioUnitParameterValueFromString);
         return noErr;
