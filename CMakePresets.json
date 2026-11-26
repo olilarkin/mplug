@@ -61,7 +61,8 @@
         "CMAKE_CXX_FLAGS": "-fsanitize=address -fno-omit-frame-pointer -g",
         "CMAKE_C_FLAGS": "-fsanitize=address -fno-omit-frame-pointer -g",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address",
-        "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address"
+        "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address",
+        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreadedDLL"
       }
     },
     {
@@ -235,6 +236,16 @@
       "configuration": "Release"
     },
     {
+      "name": "windows-x64-relwithdebinfo",
+      "configurePreset": "windows-x64",
+      "configuration": "RelWithDebInfo"
+    },
+    {
+      "name": "windows-x64-minsize",
+      "configurePreset": "windows-x64",
+      "configuration": "MinSizeRel"
+    },
+    {
       "name": "windows-arm64",
       "configurePreset": "windows-arm64",
       "configuration": "Debug"
@@ -337,6 +348,14 @@
     {
       "name": "windows-arm64ec",
       "configurePreset": "windows-arm64ec",
+      "configuration": "Debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows-x86",
+      "configurePreset": "windows-x86",
       "configuration": "Debug",
       "output": {
         "outputOnFailure": true

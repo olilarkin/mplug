@@ -177,6 +177,9 @@ int main()
   # Build the parameter generator as a native executable
   # We need to use the host compiler, not Emscripten
   set(PARAM_GENERATOR_EXE "${CMAKE_CURRENT_BINARY_DIR}/${target_name}_param_gen")
+  if(CMAKE_HOST_WIN32)
+    string(APPEND PARAM_GENERATOR_EXE ".exe")
+  endif()
 
   # Find the native C++ compiler
   if(CMAKE_HOST_APPLE)
@@ -184,7 +187,8 @@ int main()
   elseif(CMAKE_HOST_UNIX)
     find_program(NATIVE_CXX_COMPILER g++ clang++ PATHS /usr/bin /usr/local/bin)
   else()
-    find_program(NATIVE_CXX_COMPILER cl PATHS "C:/Program Files/Microsoft Visual Studio")
+    # The command below uses GCC-style flags, so a GNU-style driver is needed (not cl.exe)
+    find_program(NATIVE_CXX_COMPILER clang++ g++ PATHS "$ENV{ProgramFiles}/LLVM/bin")
   endif()
 
   if(NOT NATIVE_CXX_COMPILER)

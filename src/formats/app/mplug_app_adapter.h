@@ -5,6 +5,7 @@
 #include <mplug/mplug_rtsan.h>
 
 #include "mplug_app_capture.h"
+#include "mplug_app_menu.h"
 #include "mplug_app_midi.h"
 #include "mplug_app_preferences_ui.h"
 #include "mplug_app_webview_ui.h"
@@ -649,6 +650,23 @@ private:
       createWebViewWindow(defaultWidth, defaultHeight);
     }
 
+#if defined(_WIN32)
+    // Preferences need an audio player, which the no-I/O mode does not have
+    ApplicationMenuCallbacks menuCallbacks;
+    if (mAudioPlayer)
+    {
+      menuCallbacks.showPreferences = [this]()
+      {
+        showPreferences();
+      };
+    }
+    menuCallbacks.takeScreenshot = [this]()
+    {
+      captureScreenshot();
+    };
+    installApplicationMenu(mWindow->getWindowHandle(), std::string(PluginType::name()).c_str(), std::move(menuCallbacks));
+#endif
+
     // If CLI screenshot mode, capture after delay and exit
     if (!mOptions.screenshotPath.empty())
     {
@@ -734,14 +752,36 @@ private:
       stop();
     };
 
-    // Create WebView
+    // Create WebView. A WebView cannot be used until it reports that it is ready, which happens
+    // during construction on macOS and Linux but later, on the message thread, on Windows.
     choc::ui::WebView::Options webViewOptions;
     webViewOptions.enableDebugMode = false;
+    webViewOptions.webviewIsReady = [this](choc::ui::WebView& webView)
+    {
+      setupWebView(webView);
+    };
 
     mWebView = std::make_unique<choc::ui::WebView>(webViewOptions);
 
+    // Embed WebView in window
+    mWindow->setContent(mWebView->getViewHandle());
+
+    mWindow->setVisible(true);
+    mWindow->toFront();
+
+    // Start MIDI display update timer for instruments
+    if constexpr (PluginType::inputBusCount() == 0 && processesMidi<PluginType>())
+    {
+      startMidiDisplayTimer();
+    }
+  }
+
+  // Binds the native functions and loads the generated UI. Called once the WebView is ready;
+  // this can be during its construction, so the view is passed in rather than read from mWebView.
+  void setupWebView(choc::ui::WebView& webView)
+  {
     // Bind setParameter function for JavaScript to call
-    mWebView->bind("setParameter", [this](const choc::value::ValueView& args) -> choc::value::Value
+    webView.bind("setParameter", [this](const choc::value::ValueView& args) -> choc::value::Value
     {
       if (args.isArray() && args.size() >= 2)
       {
@@ -774,7 +814,7 @@ private:
     // Bind MIDI functions for virtual keyboard (instruments only)
     if constexpr (PluginType::inputBusCount() == 0 && processesMidi<PluginType>())
     {
-      mWebView->bind("sendMidiNoteOn", [this](const choc::value::ValueView& args) -> choc::value::Value
+      webView.bind("sendMidiNoteOn", [this](const choc::value::ValueView& args) -> choc::value::Value
       {
         if (args.isArray() && args.size() >= 3)
         {
@@ -786,7 +826,7 @@ private:
         return {};
       });
 
-      mWebView->bind("sendMidiNoteOff", [this](const choc::value::ValueView& args) -> choc::value::Value
+      webView.bind("sendMidiNoteOff", [this](const choc::value::ValueView& args) -> choc::value::Value
       {
         if (args.isArray() && args.size() >= 2)
         {
@@ -798,24 +838,45 @@ private:
       });
     }
 
-    // Set HTML content
-    auto html = generateAutoUI<PluginType>();
-    mWebView->setHTML(html);
+    std::string startupScript = parameterDisplayScript();
 
-    // Initialize with current parameter values
-    initializeWebViewParameters();
-
-    // Embed WebView in window
-    mWindow->setContent(mWebView->getViewHandle());
-
-    mWindow->setVisible(true);
-    mWindow->toFront();
-
-    // Start MIDI display update timer for instruments
-    if constexpr (PluginType::inputBusCount() == 0 && processesMidi<PluginType>())
+#if defined(_WIN32)
+    // Menu shortcuts. The WebView takes key presses while it has focus, so the page forwards
+    // them. The action is posted so that it runs outside the WebView's own callback.
+    webView.bind("runMenuShortcut", [this](const choc::value::ValueView& args) -> choc::value::Value
     {
-      startMidiDisplayTimer();
-    }
+      if (args.isArray() && args.size() >= 1 && args[0].isString())
+      {
+        choc::messageloop::postMessage([this, name = std::string(args[0].getString())]()
+        {
+          if (name == "preferences")
+          {
+            showPreferences();
+          }
+          else if (name == "screenshot")
+          {
+            captureScreenshot();
+          }
+        });
+      }
+      return {};
+    });
+
+    startupScript += R"(
+    document.addEventListener('keydown', function(e) {
+      if (e.ctrlKey && !e.shiftKey && e.key === ',') {
+        e.preventDefault();
+        runMenuShortcut('preferences');
+      } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        runMenuShortcut('screenshot');
+      }
+    });
+    )";
+#endif
+
+    // Set HTML content, with a startup script that shows the current parameter values
+    webView.setHTML(generateAutoUI<PluginType>(startupScript));
   }
 
   void startMidiDisplayTimer()
@@ -843,11 +904,9 @@ private:
     });
   }
 
-  void initializeWebViewParameters()
+  // JavaScript that updates every control in the generated UI to the plugin's current parameter values
+  std::string parameterDisplayScript() const
   {
-    if (!mWebView)
-      return;
-
     std::ostringstream script;
     for (std::size_t i = 0; i < PluginType::parameterCount(); ++i)
     {
@@ -857,7 +916,7 @@ private:
       script << "updateDisplay(" << i << ", " << value << ", '" << formatted << "');\n";
     }
 
-    mWebView->evaluateJavascript(script.str());
+    return script.str();
   }
 
   void showPreferences()
@@ -886,14 +945,27 @@ private:
       mPreferencesWindow.reset();
     };
 
-    // Create WebView for preferences
+    // Create WebView for preferences (see createWebViewWindow for why setup is deferred)
     choc::ui::WebView::Options webViewOptions;
     webViewOptions.enableDebugMode = false;
+    webViewOptions.webviewIsReady = [this](choc::ui::WebView& webView)
+    {
+      setupPreferencesWebView(webView);
+    };
 
     mPreferencesWebView = std::make_unique<choc::ui::WebView>(webViewOptions);
 
+    // Embed WebView in window
+    mPreferencesWindow->setContent(mPreferencesWebView->getViewHandle());
+
+    mPreferencesWindow->setVisible(true);
+    mPreferencesWindow->toFront();
+  }
+
+  void setupPreferencesWebView(choc::ui::WebView& webView)
+  {
     // Bind JavaScript functions
-    mPreferencesWebView->bind("applyAudioSettings", [this](const choc::value::ValueView& args) -> choc::value::Value
+    webView.bind("applyAudioSettings", [this](const choc::value::ValueView& args) -> choc::value::Value
     {
       if (args.isArray() && args.size() >= 1)
       {
@@ -923,7 +995,7 @@ private:
       return {};
     });
 
-    mPreferencesWebView->bind("closePreferencesWindow", [this](const choc::value::ValueView&) -> choc::value::Value
+    webView.bind("closePreferencesWindow", [this](const choc::value::ValueView&) -> choc::value::Value
     {
       // Close the preferences window on the next message loop iteration
       choc::messageloop::postMessage([this]()
@@ -934,7 +1006,7 @@ private:
       return {};
     });
 
-    mPreferencesWebView->bind("openAudioMidiSetup", [](const choc::value::ValueView&) -> choc::value::Value
+    webView.bind("openAudioMidiSetup", [](const choc::value::ValueView&) -> choc::value::Value
     {
 #if defined(__APPLE__)
       // Path changed in macOS 12 (Monterey)
@@ -951,13 +1023,7 @@ private:
     // Generate and set HTML content
     auto html = generatePreferencesUI(*mAudioPlayer, mMidiManager, mCurrentSettings,
         totalInputChannels<PluginType>() > 0, processesMidi<PluginType>(), generatesMidi<PluginType>());
-    mPreferencesWebView->setHTML(html);
-
-    // Embed WebView in window
-    mPreferencesWindow->setContent(mPreferencesWebView->getViewHandle());
-
-    mPreferencesWindow->setVisible(true);
-    mPreferencesWindow->toFront();
+    webView.setHTML(html);
   }
 
   void captureScreenshot()

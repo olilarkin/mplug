@@ -8,12 +8,14 @@
 #include <format>
 #include <sstream>
 #include <string>
+#include <string_view>
 
 namespace mplug::app
 {
 
+// startupScript is JavaScript to run once the page's own script has loaded
 template<Plugin PluginType>
-std::string generateAutoUI()
+std::string generateAutoUI(std::string_view startupScript = {})
 {
   choc::html::HTMLElement html("html");
 
@@ -728,6 +730,11 @@ std::string generateAutoUI()
 
     buildKeyboard();
     )");
+  }
+
+  if (!startupScript.empty())
+  {
+    body.addChild("script").addRawContent(std::string(startupScript));
   }
 
   return html.toDocument(true);

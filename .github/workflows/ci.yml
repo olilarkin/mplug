@@ -456,6 +456,41 @@ jobs:
       - name: Test
         run: ctest --preset ${{ matrix.preset }}
 
+  # AddressSanitizer is the only one of the sanitizers that supports Windows. The
+  # asan preset needs Clang (its flags are not valid for cl.exe), and only the unit
+  # tests are built: that is what runs under the sanitizer here.
+  windows-sanitizers:
+    name: 'T3: Windows asan'
+    needs: changes
+    if: >-
+      needs.changes.outputs.code == 'true' && (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.tier >= '3') ||
+        contains(github.event.pull_request.labels.*.name, 'ci:sanitizers')
+      )
+    runs-on: windows-2022
+    env:
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@v4
+      - name: Init submodules
+        run: |
+          git submodule update --init --depth 1 `
+            modules/catch2 modules/clap modules/clap-helpers modules/choc modules/libremidi modules/benchmark
+          git submodule update --init --depth 1 modules/vst3sdk
+          cd modules/vst3sdk
+          git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+      - uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: windows-asan
+      - name: Configure
+        run: cmake --preset asan
+      - name: Build
+        run: cmake --build --preset asan --target mplug_tests
+      - name: Test
+        run: ctest --preset asan
+
   linux-rtsan-compiler:
     name: 'T3: Linux RTSan (compiler)'
     needs: changes
@@ -669,3 +704,42 @@ jobs:
         run: cmake --preset ${{ matrix.preset }}
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
+      # The ARM64 and ARM64EC binaries cannot run on this x64 runner (see windows-arm-tests);
+      # the 32-bit ones can
+      - name: Test
+        if: matrix.preset == 'windows-x86'
+        run: ctest --preset ${{ matrix.preset }}
+
+  # The ARM64 and ARM64EC unit tests need an ARM64 machine to run on. Only the tests are
+  # built here; the full cross-builds are covered by windows-extra above. The presets are
+  # not used because they name a Visual Studio version that the ARM64 runner image may
+  # not have, so CMake picks whichever Visual Studio is installed.
+  windows-arm-tests:
+    name: 'T4: Windows ${{ matrix.architecture }} tests'
+    needs: changes
+    if: >-
+      needs.changes.outputs.code == 'true' && (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.tier >= '4') ||
+        contains(github.event.pull_request.labels.*.name, 'ci:windows-all')
+      )
+    runs-on: windows-11-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        architecture: [ARM64, ARM64EC]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Init submodules
+        run: |
+          git submodule update --init --depth 1 `
+            modules/catch2 modules/clap modules/clap-helpers modules/choc modules/libremidi modules/benchmark
+          git submodule update --init --depth 1 modules/vst3sdk
+          cd modules/vst3sdk
+          git submodule update --init --depth 1 base cmake pluginterfaces public.sdk
+      - name: Configure
+        run: cmake -S . -B build/arm-tests -A ${{ matrix.architecture }}
+      - name: Build
+        run: cmake --build build/arm-tests --config Debug --target mplug_tests
+      - name: Test
+        run: ctest --test-dir build/arm-tests -C Debug --output-on-failure

@@ -21,7 +21,9 @@ option(MPLUG_FAUST_USE_PREBUILT "Download pre-built libfaust from GitHub release
 set(MPLUG_FAUST_VERSION "1.0.0" CACHE STRING "faust-builder release version to download")
 set(MPLUG_FAUST_REPO "iPlug2/faust-builder" CACHE STRING "GitHub repository for pre-built libfaust")
 
-# Download pre-built libfaust if enabled and on Apple platform
+# Download pre-built libfaust if enabled and on Apple platform. There is no pre-built
+# library for Windows or Linux: install Faust (with the interpreter backend) and it is
+# found below, or set FAUST_LIBRARY and FAUST_INCLUDE_DIR.
 if(MPLUG_FAUST_USE_PREBUILT AND APPLE AND NOT FAUST_LIBRARY)
   include(FetchContent)
 
@@ -73,6 +75,7 @@ find_program(FAUST_EXECUTABLE faust
     /usr/local/bin
     /opt/homebrew/bin
     $ENV{FAUST_PATH}/bin
+    "$ENV{ProgramFiles}/Faust/bin"
   DOC "Faust compiler executable"
 )
 
@@ -84,6 +87,7 @@ if(NOT FAUST_LIBRARY)
       /usr/local/lib
       /opt/homebrew/lib
       $ENV{FAUST_PATH}/lib
+      "$ENV{ProgramFiles}/Faust/lib"
     DOC "Faust library"
   )
 endif()
@@ -96,6 +100,7 @@ if(NOT FAUST_INCLUDE_DIR)
       /usr/local/include
       /opt/homebrew/include
       $ENV{FAUST_PATH}/include
+      "$ENV{ProgramFiles}/Faust/include"
       ${CMAKE_CURRENT_SOURCE_DIR}/../faust/architecture
     DOC "Faust include directory"
   )
@@ -108,6 +113,7 @@ find_path(FAUST_LIBRARY_PATH
     /usr/local/share/faust
     /opt/homebrew/share/faust
     $ENV{FAUST_PATH}/share/faust
+    "$ENV{ProgramFiles}/Faust/share/faust"
     ${CMAKE_CURRENT_SOURCE_DIR}/../faust/libraries
   DOC "Faust DSP library path"
 )
@@ -155,7 +161,7 @@ function(_mplug_create_faust_library)
   if(APPLE)
     list(APPEND FAUST_EDITOR_SOURCES ${MPLUG_SOURCE_DIR}/src/faust/mplug_faust_editor_mac.mm)
   elseif(WIN32)
-    # TODO: Add Windows editor source when implemented
+    list(APPEND FAUST_EDITOR_SOURCES ${MPLUG_SOURCE_DIR}/src/faust/mplug_faust_editor_win.cpp)
   endif()
 
   add_library(mplug_faust STATIC
@@ -189,6 +195,9 @@ function(_mplug_create_faust_library)
         "-framework Cocoa"
         "-framework WebKit"
     )
+  elseif(WIN32)
+    # libfaust fetches DSP sources given as URLs, which uses Winsock
+    target_link_libraries(mplug_faust PUBLIC ws2_32)
   endif()
 
   target_compile_definitions(mplug_faust

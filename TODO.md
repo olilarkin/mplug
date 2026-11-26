@@ -71,7 +71,7 @@ Plugins can declare optional buses but can't react when the host activates or de
 No factory or user preset API, no CLAP `preset-load` extension, no VST3 program lists.
 
 ### Linux Editors
-CLAP, VST3 and VST2 accept X11 parent windows, but no example ships a Linux editor (gain has macOS and Windows only) and the Faust editor is macOS only. There is no shared embedding helper for X11.
+CLAP, VST3 and VST2 accept X11 parent windows, but no example ships a Linux editor (gain and the WCLAP host have macOS and Windows only) and the Faust editor is macOS and Windows only. There is no shared embedding helper for X11.
 
 ---
 
@@ -98,7 +98,10 @@ Nice to have for niche or advanced use cases.
 - **Track / context info** — No track name, color from host.
 - **Undo integration** — No host undo/redo hooks.
 - **MIDI CC to parameter mapping** — No declarative CC-to-parameter binding.
-- **Screenshot capture on Windows/Linux** — `mplug_app_capture_generic.cpp` is a stub; only macOS captures.
+- **Screenshot capture on Linux** — `captureWindow()` in `mplug_app_capture_generic.cpp` is a stub; macOS and Windows capture.
+- **Prebuilt libfaust on Windows** — The automatic download is Apple only. Windows needs a Faust install with the interpreter backend (found under `%ProgramFiles%/Faust`, or set `FAUST_LIBRARY` and `FAUST_INCLUDE_DIR`). Building Faust's `staticlib` target from source with MSVC and `backends/interp.cmake` works; its build does not support Clang on Windows.
+- **WCLAP host editor on Linux** — macOS and Windows have editors; the Linux build has no `createEditor()` at all.
+- **Thread and real-time sanitizers on Windows** — Neither TSan nor RTSan (compiler or standalone library) supports Windows, so only the `asan` preset works there (with Clang).
 
 ---
 

@@ -20,6 +20,14 @@ cmake --build --preset debug
 "MPLUG_ROOT/build/debug/out/<App Name>.app/Contents/MacOS/<App Name>" --screenshot=/tmp/screenshot.jpg --screenshot-delay=1000
 ```
 
+On Windows the apps are plain executables in the same output directory, and the options are identical:
+
+```bash
+"MPLUG_ROOT/build/debug/out/<App Name>.exe" --screenshot=C:/path/to/screenshot.jpg --screenshot-delay=1000
+```
+
+The Windows capture also excludes the title bar and menu bar. WebView UIs load asynchronously there, so use a delay of 1000 ms or more.
+
 ## Available Apps
 
 - `MPlug Gain.app` - Gain plugin with native NSView editor
