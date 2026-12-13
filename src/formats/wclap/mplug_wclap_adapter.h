@@ -3,6 +3,7 @@
 // Minimal CLAP adapter for WCLAP (WebAssembly) builds
 // No clap-helpers dependency, no GUI code
 
+#include <mplug/mplug_automation.h>
 #include <mplug/mplug_parameter_format.h>
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_state.h>
@@ -95,6 +96,7 @@ private:
   static void pluginReset(const clap_plugin* plugin)
   {
     auto* self = static_cast<WClapAdapter*>(plugin->plugin_data);
+    self->mAutomation.clear();
     self->mPlugin.reset();
   }
 
@@ -119,6 +121,7 @@ private:
   {
     mSampleRate = sampleRate;
     mMaxFrameCount = maxFrameCount;
+    mAutomation.setSampleRate(sampleRate);
 
     // Ask the host (main thread) which note dialect it takes, for MIDI output
     if constexpr (generatesMidi<PluginType>())
@@ -136,6 +139,7 @@ private:
 
   void deactivate()
   {
+    mAutomation.clear();
     mPlugin.reset();
     mSilenceBuffer.clear();
     mDiscardBuffer.clear();
@@ -146,12 +150,13 @@ private:
     // Clear MIDI events from previous block
     mMidiEvents.clear();
 
-    // Process input events (parameter changes and MIDI)
+    // Collect input events: parameter changes at their sample offsets, and MIDI
     processInputEvents(processContext->in_events);
 
     const auto frameCount = processContext->frames_count;
     if (frameCount == 0)
     {
+      mAutomation.applyPendingEvents();
       return CLAP_PROCESS_CONTINUE;
     }
 
@@ -235,23 +240,16 @@ private:
     // Hand the host transport (tempo, play state, song position) to the plugin
     if constexpr (receivesTransport<PluginType>())
     {
-      mPlugin.setTransport(mplug::clap::makeTransportInfo(processContext->transport, mSampleRate));
+      mAutomation.setTransport(mplug::clap::makeTransportInfo(processContext->transport, mSampleRate));
     }
 
-    // Call appropriate process variant based on plugin capabilities
-    if constexpr (processesMidi<PluginType>())
-    {
-      mPlugin.process(inputView, outputView, MidiEventsView(mMidiEvents));
-    }
-    else
-    {
-      mPlugin.process(inputView, outputView);
-    }
+    // Process audio with MIDI events, applying parameter changes at their offsets
+    mAutomation.process(inputView, outputView, MidiEventsView(mMidiEvents));
 
     // Send the plugin's generated MIDI to the host
     if constexpr (generatesMidi<PluginType>())
     {
-      mplug::clap::pushMidiOutput(processContext->out_events, mPlugin.midiOutput(), frameCount, mSendNotesAsMidi);
+      mplug::clap::pushMidiOutput(processContext->out_events, mAutomation.midiOutput(), frameCount, mSendNotesAsMidi);
     }
 
     return CLAP_PROCESS_CONTINUE;
@@ -332,7 +330,7 @@ private:
         const auto* event = reinterpret_cast<const clap_event_param_value*>(header);
         if (event->param_id < PluginType::parameterCount())
         {
-          mPlugin.setParameterValue(static_cast<std::size_t>(event->param_id), event->value);
+          mAutomation.addEvent(header->time, static_cast<std::size_t>(event->param_id), event->value);
         }
       }
       else if (header->type == CLAP_EVENT_NOTE_ON)
@@ -477,7 +475,9 @@ private:
   static void paramsFlush(const clap_plugin* plugin, const clap_input_events* in, const clap_output_events* out)
   {
     auto* self = static_cast<WClapAdapter*>(plugin->plugin_data);
+    // Outside processing there is no block to place changes in: apply them now
     self->processInputEvents(in);
+    self->mAutomation.applyPendingEvents();
   }
 
   static constexpr clap_plugin_params sParamsExtension = {
@@ -602,6 +602,7 @@ private:
   const clap_host* mHost;
   clap_plugin mClapPlugin{};
   PluginType mPlugin;
+  AutomationProcessor<PluginType> mAutomation{mPlugin};  // Applies parameter changes at their sample offsets
 
   double mSampleRate = 44100.0;
   uint32_t mMaxFrameCount = 1024;
