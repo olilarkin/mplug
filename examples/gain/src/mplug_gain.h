@@ -45,6 +45,9 @@ public:
     return sParameters[index];
   }
 
+  // Split blocks at host parameter changes so automation lands on the exact sample
+  static constexpr bool sampleAccurateAutomation() { return true; }
+
   // Editor support
   static constexpr bool hasEditor() { return MPLUG_GAIN_HAS_EDITOR != 0; }
   static constexpr mplug::EditorSize defaultEditorSize() { return {400, 300}; }

@@ -114,6 +114,10 @@ public:
   // Plugin metadata
   static constexpr std::string_view name() { return "MPlug Synth"; }
   static constexpr bool processesMidi() { return true; }
+
+  // Split blocks at host parameter changes so automation lands on the exact sample
+  static constexpr bool sampleAccurateAutomation() { return true; }
+
   static constexpr std::size_t inputBusCount() { return 0; }
   static constexpr std::size_t outputBusCount() { return 1; }
   static constexpr mplug::BusInfo inputBusInfo(std::size_t) { return {}; }
