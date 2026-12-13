@@ -625,6 +625,20 @@ public:
 };
 ```
 
+### Sample-Accurate Automation
+
+CLAP, WCLAP, VST3, AudioUnit v2 and AudioUnit v3 hosts timestamp parameter changes with a sample offset into the block. By default a plugin gets every change in a block before its `process()` call, so automation lands on block boundaries. To have it land on the exact sample, opt in:
+
+```cpp
+static constexpr bool sampleAccurateAutomation() { return true; }
+```
+
+The format wrapper then splits each block at the parameter changes in it: it calls `setParameterValue()` for a change, then `process()` for the frames up to the next one. MIDI event offsets and the transport passed to `setTransport()` are adjusted for each part. MIDI the plugin generates is merged back with offsets from the start of the whole block. Nothing else in the plugin changes. It just sees shorter blocks while the host is automating, so per-block work such as smoothing coefficients should not assume `process()` always gets the host's block size.
+
+Host ramps are followed in steps of `mplug::kParameterRampStepFrames` (32) frames. These are AudioUnit ramped parameter events and the linear segments between VST3 automation points. A plugin that does not opt in gets the value a ramp reaches by the end of each block. Stepped parameters jump at the end of a ramp instead of passing through the values in between.
+
+In AAX Native, Pro Tools splits the processing buffer itself so that automation arrives within 32 samples of its breakpoint; the AAX wrapper applies each change at the start of the buffer it arrives with. VST2, Max, Python, the CLI and the standalone app have no timestamped parameter changes, so plugins are processed a block at a time there. The shared implementation is `mplug::AutomationProcessor` in `include/mplug/mplug_automation.h`.
+
 ---
 
 ## Audio Processing

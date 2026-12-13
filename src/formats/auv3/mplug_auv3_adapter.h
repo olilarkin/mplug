@@ -1,5 +1,6 @@
 #pragma once
 
+#include <mplug/mplug_automation.h>
 #include <mplug/mplug_midi.h>
 #include <mplug/mplug_plugin.h>
 #include <mplug/mplug_rtsan.h>
@@ -149,11 +150,13 @@ public:
       mMidiEvents.reserve(kMaxMidiEventsPerBlock);
     }
 
+    mAutomation.setSampleRate(sampleRate);
     mPlugin.prepare(sampleRate, static_cast<int>(maxFrames));
   }
 
   void reset()
   {
+    mAutomation.clear();
     mPlugin.reset();
   }
 
@@ -178,7 +181,7 @@ public:
     mMidiEvents.clear();
     mCurrentFrameCount = frameCount;
 
-    // Process events (parameters and MIDI)
+    // Collect events: parameter changes at their sample offsets, and MIDI
     for (const AURenderEvent* event = eventListHead; event != nullptr; event = event->head.next)
     {
       handleEvent(event, timestamp);
@@ -193,7 +196,7 @@ public:
     // Hand the host transport (tempo, play state, song position) to the plugin
     if constexpr (receivesTransport<PluginType>())
     {
-      mPlugin.setTransport(makeTransportInfo());
+      mAutomation.setTransport(makeTransportInfo());
     }
 
     // Create buffer views and process
@@ -220,14 +223,7 @@ public:
           static_cast<choc::buffer::FrameCount>(frameCount)
         );
 
-        if constexpr (hasMidiProcess<PluginType>())
-        {
-          mPlugin.process(inputView, outputView, MidiEventsView{mMidiEvents});
-        }
-        else
-        {
-          mPlugin.process(inputView, outputView);
-        }
+        mAutomation.process(inputView, outputView, MidiEventsView{mMidiEvents});
       }
       else
       {
@@ -267,14 +263,7 @@ public:
           static_cast<choc::buffer::FrameCount>(frameCount)
         );
 
-        if constexpr (hasMidiProcess<PluginType>())
-        {
-          mPlugin.process(inputView, outputView, MidiEventsView{mMidiEvents});
-        }
-        else
-        {
-          mPlugin.process(inputView, outputView);
-        }
+        mAutomation.process(inputView, outputView, MidiEventsView{mMidiEvents});
 
         // Convert double output back to float
         for (UInt32 ch = 0; ch < usableOutputCh; ++ch)
@@ -291,6 +280,9 @@ public:
     }
     else
     {
+      // Parameters still follow the host while bypassed
+      mAutomation.applyPendingEvents();
+
       // Bypass: copy input to output or zero
       const auto channelsToCopy = std::min(inputChannels, outputChannels);
       for (UInt32 ch = 0; ch < channelsToCopy; ++ch)
@@ -431,7 +423,7 @@ private:
     {
       case AURenderEventParameter:
       case AURenderEventParameterRamp:
-        handleParameterEvent(&event->parameter);
+        handleParameterEvent(&event->parameter, timestamp);
         break;
 
       case AURenderEventMIDI:
@@ -450,12 +442,19 @@ private:
     }
   }
 
-  void handleParameterEvent(const AUParameterEvent* event)
+  // Queue a parameter change (or ramp) at its offset into this render cycle.
+  // As for MIDI, the offset is the event's distance from the cycle's timestamp;
+  // an event before the cycle (including an untranslated "immediate" one)
+  // applies at its start, and one after it at its end.
+  void handleParameterEvent(const AUParameterEvent* event, const AudioTimeStamp* timestamp)
   {
     const auto paramIndex = static_cast<std::size_t>(event->parameterAddress);
     if (paramIndex < PluginType::parameterCount())
     {
-      mPlugin.setParameterValue(paramIndex, static_cast<double>(event->value));
+      const auto offset = event->eventSampleTime - static_cast<AUEventSampleTime>(timestamp->mSampleTime);
+      const auto lastFrame = mCurrentFrameCount > 0 ? static_cast<AUEventSampleTime>(mCurrentFrameCount - 1) : AUEventSampleTime{0};
+      mAutomation.addEvent(static_cast<uint32_t>(std::clamp<AUEventSampleTime>(offset, 0, lastFrame)), paramIndex,
+                           static_cast<double>(event->value), event->rampDurationSampleFrames);
     }
   }
 
@@ -499,7 +498,7 @@ private:
 
       const auto blockStart = static_cast<AUEventSampleTime>(timestamp->mSampleTime);
 
-      for (const auto& event : mPlugin.midiOutput())
+      for (const auto& event : mAutomation.midiOutput())
       {
         const auto bytes = toMidiBytes(event);
         if (bytes.size == 0)
@@ -512,6 +511,7 @@ private:
   }
 
   PluginType mPlugin;
+  AutomationProcessor<PluginType> mAutomation{mPlugin};  // Applies parameter changes at their sample offsets
   double mSampleRate = 44100.0;
   AUAudioFrameCount mMaxFrames = 1024;
   bool mBypassed = false;

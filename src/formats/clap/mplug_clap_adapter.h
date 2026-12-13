@@ -1,5 +1,6 @@
 #pragma once
 
+#include <mplug/mplug_automation.h>
 #include <mplug/mplug_editor_host.h>
 #include <mplug/mplug_parameter_format.h>
 #include <mplug/mplug_plugin.h>
@@ -109,6 +110,7 @@ protected:
     (void)minFrameCount;
     mSampleRate = sampleRate;
     mMaxFrameCount = maxFrameCount;
+    mAutomation.setSampleRate(sampleRate);
 
     // Ask the host (main thread) which note dialect it takes, for MIDI output
     if constexpr (generatesMidi<PluginType>())
@@ -126,6 +128,7 @@ protected:
 
   void deactivate() noexcept override
   {
+    mAutomation.clear();
     mPlugin.reset();
     mSilenceBuffer.clear();
     mDiscardBuffer.clear();
@@ -142,6 +145,7 @@ protected:
 
   void reset() noexcept override
   {
+    mAutomation.clear();
     mPlugin.reset();
   }
 
@@ -149,13 +153,14 @@ protected:
   {
     MPLUG_RTSAN_SCOPED_REALTIME();
 
-    // Process input events (parameter changes)
+    // Collect input events: parameter changes at their sample offsets, and MIDI
     processInputEvents(processContext->in_events);
 
     // Get frame count
     const auto frameCount = processContext->frames_count;
     if (frameCount == 0)
     {
+      mAutomation.applyPendingEvents();
       return CLAP_PROCESS_CONTINUE;
     }
 
@@ -250,18 +255,11 @@ protected:
     // Hand the host transport (tempo, play state, song position) to the plugin
     if constexpr (receivesTransport<PluginType>())
     {
-      mPlugin.setTransport(makeTransportInfo(processContext->transport, mSampleRate));
+      mAutomation.setTransport(makeTransportInfo(processContext->transport, mSampleRate));
     }
 
-    // Process audio with MIDI events if plugin supports them
-    if constexpr (hasMidiProcess<PluginType>())
-    {
-      mPlugin.process(inputView, outputView, MidiEventsView{mMidiEvents});
-    }
-    else
-    {
-      mPlugin.process(inputView, outputView);
-    }
+    // Process audio with MIDI events, applying parameter changes at their offsets
+    mAutomation.process(inputView, outputView, MidiEventsView{mMidiEvents});
 
     // Emit any UI-originated parameter edits/gestures to the host.
     flushOutgoingEvents(processContext->out_events);
@@ -270,7 +268,7 @@ protected:
     // events, which are all at time 0, so the output queue stays in time order.
     if constexpr (generatesMidi<PluginType>())
     {
-      pushMidiOutput(processContext->out_events, mPlugin.midiOutput(), frameCount, mSendNotesAsMidi);
+      pushMidiOutput(processContext->out_events, mAutomation.midiOutput(), frameCount, mSendNotesAsMidi);
     }
 
     return CLAP_PROCESS_CONTINUE;
@@ -417,7 +415,9 @@ protected:
 
   void paramsFlush(const clap_input_events* in, const clap_output_events* out) noexcept override
   {
+    // Outside processing there is no block to place changes in: apply them now
     processInputEvents(in);
+    mAutomation.applyPendingEvents();
     flushOutgoingEvents(out);  // emit UI-originated edits to the host
   }
 
@@ -810,7 +810,7 @@ private:
           const auto* event = reinterpret_cast<const clap_event_param_value*>(header);
           if (event->param_id < PluginType::parameterCount())
           {
-            mPlugin.setParameterValue(static_cast<std::size_t>(event->param_id), event->value);
+            mAutomation.addEvent(header->time, static_cast<std::size_t>(event->param_id), event->value);
             mEditorParamFifo.push({static_cast<std::size_t>(event->param_id), event->value});  // host -> UI
           }
           break;
@@ -1021,6 +1021,7 @@ private:
   }
 
   PluginType mPlugin;
+  AutomationProcessor<PluginType> mAutomation{mPlugin};  // Applies parameter changes at their sample offsets
   double mSampleRate = 44100.0;
   uint32_t mMaxFrameCount = 1024;
   bool mSendNotesAsMidi = false;  // Host takes MIDI but not CLAP note events

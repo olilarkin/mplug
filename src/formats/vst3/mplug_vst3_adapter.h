@@ -1,5 +1,6 @@
 #pragma once
 
+#include <mplug/mplug_automation.h>
 #include <mplug/mplug_editor_host.h>
 #include <mplug/mplug_midi.h>
 #include <mplug/mplug_parameter_format.h>
@@ -610,10 +611,12 @@ public:
         mDiscardChannelPointers[ch] = mDiscardBuffer.data() + (ch * maxSamples);
       }
 
+      mAutomation.setSampleRate(processSetup.sampleRate);
       mPlugin.prepare(processSetup.sampleRate, static_cast<int>(processSetup.maxSamplesPerBlock));
     }
     else
     {
+      mAutomation.clear();
       mPlugin.reset();
       mSilenceBuffer.clear();
       mDiscardBuffer.clear();
@@ -851,28 +854,43 @@ public:
           continue;
         }
 
+        // Queue every point. VST3 automation is linear between points, and the
+        // first point is reached from the parameter's current value at the start
+        // of the block, so each point is a ramp from the one before it (a step
+        // when two share an offset). Each queue is in time order; the automation
+        // processor merges the queues of different parameters.
+        const auto index = static_cast<std::size_t>(paramId);
         const auto pointCount = queue->getPointCount();
-        if (pointCount > 0)
+        double lastPlainValue = 0.0;
+        bool hasValue = false;
+        uint32_t previousOffset = 0;
+        for (Steinberg::int32 point = 0; point < pointCount; ++point)
         {
-          // Get the last value in the queue (most recent)
           Steinberg::int32 sampleOffset = 0;
           Steinberg::Vst::ParamValue value = 0.0;
-          if (queue->getPoint(pointCount - 1, sampleOffset, value) == Steinberg::kResultOk)
+          if (queue->getPoint(point, sampleOffset, value) == Steinberg::kResultOk)
           {
             // Convert from normalized [0,1] to plain value
-            const auto plainValue = denormalize(static_cast<std::size_t>(paramId), value);
-            mPlugin.setParameterValue(static_cast<std::size_t>(paramId), plainValue);
-
-            // Forward to the editor (lock-free; sole writer is this audio thread).
-            mEditorParamFifo.push({static_cast<std::size_t>(paramId), plainValue});
+            lastPlainValue = denormalize(index, value);
+            hasValue = true;
+            const auto offset = std::max(previousOffset, static_cast<uint32_t>(std::max<Steinberg::int32>(sampleOffset, 0)));
+            mAutomation.addEvent(previousOffset, index, lastPlainValue, offset - previousOffset);
+            previousOffset = offset;
           }
+        }
+
+        // Forward the block's final value to the editor (lock-free; sole writer is this audio thread).
+        if (hasValue)
+        {
+          mEditorParamFifo.push({index, lastPlainValue});
         }
       }
     }
 
-    // Handle empty buffer case
+    // Handle empty buffer case (a parameter flush): apply the changes now
     if (data.numSamples == 0)
     {
+      mAutomation.applyPendingEvents();
       return Steinberg::kResultOk;
     }
 
@@ -1025,18 +1043,11 @@ public:
     // Hand the host transport (tempo, play state, song position) to the plugin
     if constexpr (receivesTransport<PluginType>())
     {
-      mPlugin.setTransport(makeTransportInfo(data.processContext));
+      mAutomation.setTransport(makeTransportInfo(data.processContext));
     }
 
-    // Process audio with MIDI events if plugin supports them
-    if constexpr (hasMidiProcess<PluginType>())
-    {
-      mPlugin.process(inputView, outputView, MidiEventsView{mMidiEvents});
-    }
-    else
-    {
-      mPlugin.process(inputView, outputView);
-    }
+    // Process audio with MIDI events, applying parameter changes at their offsets
+    mAutomation.process(inputView, outputView, MidiEventsView{mMidiEvents});
 
     // Send the plugin's generated MIDI to the host. Notes and poly pressure have
     // dedicated VST3 events; controllers, pitch bend and channel pressure go out
@@ -1047,7 +1058,7 @@ public:
       {
         const auto frameCount = static_cast<uint32_t>(std::max<Steinberg::int32>(data.numSamples, 0));
 
-        for (const auto& midiEvent : mPlugin.midiOutput())
+        for (const auto& midiEvent : mAutomation.midiOutput())
         {
           const auto bytes = toMidiBytes(midiEvent);
 
@@ -1183,6 +1194,7 @@ private:
   }
 
   PluginType mPlugin;
+  AutomationProcessor<PluginType> mAutomation{mPlugin};  // Applies parameter changes at their sample offsets
 
   // host -> UI parameter sync. Producer is the audio thread (process()); the
   // sole consumer is the editor's UI-thread poll timer. setState only sets the
