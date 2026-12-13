@@ -20,6 +20,7 @@
 #include <CoreMIDI/MIDIServices.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -30,6 +31,7 @@
 #include <memory>
 #include <mutex>
 #include <span>
+#include <thread>
 #include <type_traits>
 #include <vector>
 
@@ -66,11 +68,7 @@ public:
   {
     MPLUG_RTSAN_INIT();
 
-    // Pre-allocate scratch buffer for both input and output channels
-    const auto inputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
-    const auto outputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
-    const auto totalChannels = inputChannels + outputChannels;
-    mInputBuffer.resize(totalChannels * mMaxFramesPerSlice);
+    allocateScratchBuffers();
 
     // Pre-size the host->UI parameter queue so the render thread never allocates.
     mEditorParamFifo.reset(mplug::kEditorParameterQueueCapacity);
@@ -940,11 +938,7 @@ public:
         if (dataSize < sizeof(UInt32)) return kAudioUnitErr_InvalidPropertyValue;
         mMaxFramesPerSlice = *static_cast<const UInt32*>(data);
 
-        // Resize scratch buffer for both input and output channels
-        const auto inputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
-        const auto outputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
-        const auto totalChannels = inputChannels + outputChannels;
-        mInputBuffer.resize(totalChannels * mMaxFramesPerSlice);
+        allocateScratchBuffers();
 
         if (mInitialized)
         {
@@ -1224,21 +1218,19 @@ public:
   OSStatus addRenderNotify(AURenderCallback proc, void* userData)
   {
     if (!proc) return kAudioUnitErr_InvalidParameter;
-    std::lock_guard<std::mutex> lock(mRenderNotifyMutex);
-    mRenderNotifyCallbacks.push_back({proc, userData});
+    updateRenderNotifyCallbacks([proc, userData](std::vector<RenderNotify>& callbacks) {
+      callbacks.push_back({proc, userData});
+    });
     return noErr;
   }
 
   OSStatus removeRenderNotify(AURenderCallback proc, void* userData)
   {
-    std::lock_guard<std::mutex> lock(mRenderNotifyMutex);
-    mRenderNotifyCallbacks.erase(
-      std::remove_if(mRenderNotifyCallbacks.begin(), mRenderNotifyCallbacks.end(),
-        [proc, userData](const RenderNotify& notify) {
-          return notify.proc == proc && notify.userData == userData;
-        }),
-      mRenderNotifyCallbacks.end()
-    );
+    updateRenderNotifyCallbacks([proc, userData](std::vector<RenderNotify>& callbacks) {
+      std::erase_if(callbacks, [proc, userData](const RenderNotify& notify) {
+        return notify.proc == proc && notify.userData == userData;
+      });
+    });
     return noErr;
   }
 
@@ -1346,28 +1338,20 @@ public:
       }
     }
 
-    // Set up float pointers from host buffers
-    std::vector<float*> hostInputPointers(actualInputChannels);
+    // Set up float pointers from host buffers (on the stack: render() must not allocate)
+    std::array<float*, kMaxPointerChannels> hostInputPointers{};
     for (std::size_t ch = 0; ch < actualInputChannels && inputBufList; ++ch)
     {
       hostInputPointers[ch] = static_cast<float*>(inputBufList->mBuffers[ch].mData);
     }
 
-    std::vector<float*> hostOutputPointers(usableOutputChannels);
+    std::array<float*, kMaxPointerChannels> hostOutputPointers{};
     for (std::size_t ch = 0; ch < usableOutputChannels; ++ch)
     {
       hostOutputPointers[ch] = static_cast<float*>(bufferList->mBuffers[ch].mData);
     }
 
-    // Call pre-render notify callbacks
-    {
-      std::lock_guard<std::mutex> lock(mRenderNotifyMutex);
-      for (const auto& notify : mRenderNotifyCallbacks)
-      {
-        AudioUnitRenderActionFlags preFlags = kAudioUnitRenderAction_PreRender;
-        notify.proc(notify.userData, &preFlags, timestamp, busNumber, frameCount, bufferList);
-      }
-    }
+    callRenderNotifyCallbacks(kAudioUnitRenderAction_PreRender, timestamp, busNumber, frameCount, bufferList);
 
     // Collect the MIDI the host queued for this render cycle. This comes after
     // the input pull and the pre-render notifications, either of which a host
@@ -1406,12 +1390,9 @@ public:
         // Double plugin — convert float→double, process, convert double→float
         const auto frames = static_cast<std::size_t>(frameCount);
 
-        // Ensure conversion buffers are large enough
-        mConvInputBuffer.resize(actualInputChannels * frames);
-        mConvOutputBuffer.resize(usableOutputChannels * frames);
-        mConvInputPointers.resize(actualInputChannels);
-        mConvOutputPointers.resize(usableOutputChannels);
-
+        // The conversion buffers were sized for every channel at
+        // mMaxFramesPerSlice by allocateScratchBuffers(), and frameCount was
+        // checked against it above, so nothing is allocated here.
         // Convert float input to double
         for (std::size_t ch = 0; ch < actualInputChannels; ++ch)
         {
@@ -1476,15 +1457,7 @@ public:
     // Parameters follow the host even when the plugin was not processed (bypass)
     mAutomation.applyPendingEvents();
 
-    // Call post-render notify callbacks
-    {
-      std::lock_guard<std::mutex> lock(mRenderNotifyMutex);
-      for (const auto& notify : mRenderNotifyCallbacks)
-      {
-        AudioUnitRenderActionFlags postFlags = kAudioUnitRenderAction_PostRender;
-        notify.proc(notify.userData, &postFlags, timestamp, busNumber, frameCount, bufferList);
-      }
-    }
+    callRenderNotifyCallbacks(kAudioUnitRenderAction_PostRender, timestamp, busNumber, frameCount, bufferList);
 
     return noErr;
   }
@@ -1623,6 +1596,60 @@ public:
   }
 
 private:
+  // Size the scratch and double-conversion buffers for every channel at
+  // mMaxFramesPerSlice. Called from the constructor and when the host changes
+  // kAudioUnitProperty_MaximumFramesPerSlice - never from render().
+  void allocateScratchBuffers()
+  {
+    const auto inputChannels = static_cast<std::size_t>(totalInputChannels<PluginType>());
+    const auto outputChannels = static_cast<std::size_t>(totalOutputChannels<PluginType>());
+    mInputBuffer.resize((inputChannels + outputChannels) * mMaxFramesPerSlice);
+
+    if constexpr (!std::is_same_v<Sample, float>)
+    {
+      mConvInputBuffer.resize(inputChannels * mMaxFramesPerSlice);
+      mConvOutputBuffer.resize(outputChannels * mMaxFramesPerSlice);
+      mConvInputPointers.resize(inputChannels);
+      mConvOutputPointers.resize(outputChannels);
+    }
+  }
+
+  // Render notify callbacks are double-buffered so render() can read them
+  // without a lock. A writer (add/removeRenderNotify, on any non-audio thread)
+  // edits a copy in the inactive slot, publishes it, then waits for any
+  // render() that may still be reading the old slot. The wait means the slot
+  // is free for the next edit, and that once removeRenderNotify() returns the
+  // removed callback is never called again, so the host can free its userData.
+  template <typename Edit>
+  void updateRenderNotifyCallbacks(Edit&& edit)
+  {
+    std::lock_guard<std::mutex> lock(mRenderNotifyWriterMutex);
+    const auto active = mActiveRenderNotifySlot.load();
+    const auto inactive = 1 - active;
+    mRenderNotifySlots[inactive] = mRenderNotifySlots[active];
+    edit(mRenderNotifySlots[inactive]);
+    mActiveRenderNotifySlot.store(inactive);
+    while (mRenderNotifyReading.load())
+    {
+      std::this_thread::yield();
+    }
+  }
+
+  void callRenderNotifyCallbacks(AudioUnitRenderActionFlags phase,
+                                 const AudioTimeStamp* timestamp,
+                                 UInt32 busNumber,
+                                 UInt32 frameCount,
+                                 AudioBufferList* bufferList) noexcept
+  {
+    mRenderNotifyReading.store(true);
+    for (const auto& notify : mRenderNotifySlots[mActiveRenderNotifySlot.load()])
+    {
+      AudioUnitRenderActionFlags flags = phase;
+      notify.proc(notify.userData, &flags, timestamp, busNumber, frameCount, bufferList);
+    }
+    mRenderNotifyReading.store(false);
+  }
+
   // Send the events generated by the last process() call to the host's MIDI
   // output callback (kAudioUnitProperty_MIDIOutputCallback). Each event goes out
   // as its own single-packet list, timestamped with its sample offset in the
@@ -1862,8 +1889,15 @@ private:
     AURenderCallback proc;
     void* userData;
   };
-  std::mutex mRenderNotifyMutex;
-  std::vector<RenderNotify> mRenderNotifyCallbacks;
+  std::mutex mRenderNotifyWriterMutex;  // Serialises writers only; render() never takes it
+  std::array<std::vector<RenderNotify>, 2> mRenderNotifySlots;
+  std::atomic<int> mActiveRenderNotifySlot{0};
+  std::atomic<bool> mRenderNotifyReading{false};
+
+  // Stack pointer arrays in render() need at least one element even for
+  // plugins with no inputs (or outputs)
+  static constexpr std::size_t kMaxPointerChannels =
+    std::max<std::size_t>({1, static_cast<std::size_t>(totalInputChannels<PluginType>()), static_cast<std::size_t>(totalOutputChannels<PluginType>())});
 
   std::vector<float> mInputBuffer;
 
