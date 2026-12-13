@@ -33,7 +33,8 @@ namespace mplug
 // between VST3 automation points) are followed in steps of
 // kParameterRampStepFrames for a plugin that opts in. A plugin that does not
 // opt in gets the value a ramp reaches by the end of each block. A ramp may run
-// on into later blocks.
+// on into later blocks. A ramp on a stepped parameter holds its value and jumps
+// to the target at the ramp's end, in whichever block that falls.
 
 // Frames between the values set while following a host parameter ramp
 inline constexpr uint32_t kParameterRampStepFrames = 32;
@@ -149,13 +150,6 @@ public:
       return;
     }
 
-    // A stepped parameter has no values in between: it jumps at the ramp's end
-    if (event.rampFrames > 0 && PluginType::parameterInfo(event.index).isStepped())
-    {
-      event.sampleOffset += event.rampFrames;
-      event.rampFrames = 0;
-    }
-
     if (mEvents.size() >= kEventCapacity)
     {
       applyEvent(event);
@@ -268,6 +262,7 @@ private:
   struct Ramp
   {
     bool active = false;
+    bool stepped = false;  // Holds startValue, then jumps to endValue at the end
     double startValue = 0.0;
     double endValue = 0.0;
     uint32_t totalFrames = 0;
@@ -287,6 +282,7 @@ private:
 
     auto& ramp = mRamps[index];
     ramp.active = true;
+    ramp.stepped = PluginType::parameterInfo(index).isStepped();
     ramp.startValue = mPlugin.getParameterValue(index);
     ramp.endValue = event.value;
     ramp.totalFrames = event.rampFrames;
@@ -319,6 +315,11 @@ private:
         mActiveRamps.erase(mActiveRamps.begin() + static_cast<std::ptrdiff_t>(i));
         continue;
       }
+      if (ramp.stepped)
+      {
+        ++i;
+        continue;
+      }
       const double fraction = static_cast<double>(ramp.elapsedFrames) / static_cast<double>(ramp.totalFrames);
       mPlugin.setParameterValue(index, ramp.startValue + (ramp.endValue - ramp.startValue) * fraction);
       ++i;
@@ -334,14 +335,16 @@ private:
     }
   }
 
-  // Frames until the next ramp step or ramp end, from the current position
+  // Frames until the next ramp step or ramp end, from the current position.
+  // A stepped ramp has no steps before its end.
   uint32_t framesToNextRampStep() const noexcept
   {
-    uint32_t frames = kParameterRampStepFrames;
+    uint32_t frames = UINT32_MAX;
     for (const auto index : mActiveRamps)
     {
       const auto& ramp = mRamps[index];
-      frames = std::min(frames, ramp.totalFrames - ramp.elapsedFrames);
+      const auto remaining = ramp.totalFrames - ramp.elapsedFrames;
+      frames = std::min(frames, ramp.stepped ? remaining : std::min(remaining, kParameterRampStepFrames));
     }
     return std::max<uint32_t>(frames, 1);
   }

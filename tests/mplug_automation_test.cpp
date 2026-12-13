@@ -18,6 +18,7 @@ struct ProcessCall
 {
   uint32_t frames = 0;
   double value = 0.0;
+  double steppedValue = 0.0;  // Parameter 1
   std::vector<MidiEvent> midi;
   std::optional<int64_t> positionSamples;
 };
@@ -51,6 +52,7 @@ public:
     ProcessCall call;
     call.frames = outputs.getNumFrames();
     call.value = mValues[0];
+    call.steppedValue = mValues[1];
     call.midi.assign(midi.begin(), midi.end());
     call.positionSamples = mTransport.positionSamples;
     calls.push_back(call);
@@ -439,10 +441,52 @@ TEST_CASE("A ramp on a stepped parameter is a step at the ramp's end", "[automat
 {
   SampleAccuratePlugin plugin;
   AutomationProcessor<SampleAccuratePlugin> automation(plugin);
+  Block block(64);
 
   automation.addEvent(8, 1, 1.0, 16);
-  const auto pending = automation.pendingEvents();
-  REQUIRE(pending.size() == 1);
-  CHECK(pending[0].sampleOffset == 24);
-  CHECK(pending[0].rampFrames == 0);
+  automation.process(block.inputs(), block.outputs());
+
+  // Split where the ramp starts and where it ends, with no steps in between
+  REQUIRE(plugin.calls.size() == 3);
+  CHECK(plugin.calls[0].frames == 8);
+  CHECK(plugin.calls[1].frames == 16);
+  CHECK(plugin.calls[1].steppedValue == 0.0);
+  CHECK(plugin.calls[2].frames == 40);
+  CHECK(plugin.calls[2].steppedValue == 1.0);
+  CHECK_FALSE(automation.isRamping());
+}
+
+TEST_CASE("A stepped ramp that outlasts the block steps in the block where it ends", "[automation][ramp]")
+{
+  SampleAccuratePlugin plugin;
+  AutomationProcessor<SampleAccuratePlugin> automation(plugin);
+  Block block(64);
+
+  // Ends at frame 128: the start of the third block
+  automation.addEvent(0, 1, 1.0, 128);
+  automation.process(block.inputs(), block.outputs());
+  CHECK(plugin.calls.back().steppedValue == 0.0);
+  CHECK(automation.isRamping());
+
+  automation.process(block.inputs(), block.outputs());
+  CHECK(plugin.calls.back().steppedValue == 0.0);
+
+  automation.process(block.inputs(), block.outputs());
+  CHECK(plugin.calls.back().steppedValue == 1.0);
+  CHECK_FALSE(automation.isRamping());
+}
+
+TEST_CASE("A plugin that does not opt in gets a stepped ramp's target in the block where it ends", "[automation][ramp]")
+{
+  BlockPlugin plugin;
+  AutomationProcessor<BlockPlugin> automation(plugin);
+  Block block(64);
+
+  automation.addEvent(0, 1, 1.0, 128);
+  automation.process(block.inputs(), block.outputs());
+  automation.process(block.inputs(), block.outputs());
+
+  REQUIRE(plugin.calls.size() == 2);
+  CHECK(plugin.calls[0].steppedValue == 0.0);
+  CHECK(plugin.calls[1].steppedValue == 1.0);
 }
