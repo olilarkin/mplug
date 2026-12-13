@@ -1,5 +1,6 @@
 #pragma once
 
+#include <mplug/mplug_automation.h>
 #include <mplug/mplug_editor_host.h>
 #include <mplug/mplug_midi.h>
 #include <mplug/mplug_parameter_format.h>
@@ -111,6 +112,7 @@ public:
       return noErr;
     }
 
+    mAutomation.clear();
     mPlugin.reset();
     mInitialized = false;
     return noErr;
@@ -118,6 +120,7 @@ public:
 
   OSStatus reset(AudioUnitScope, AudioUnitElement)
   {
+    mAutomation.clear();
     mPlugin.reset();
     return noErr;
   }
@@ -1121,9 +1124,13 @@ public:
     return noErr;
   }
 
+  // Queue parameter changes for the next render() at their offsets into it.
+  // Hosts call this on the render thread just before render(), so the queue
+  // needs no locking. A ramp is given again for every buffer it spans, with a
+  // negative start offset once it has begun, so each one is queued as a step to
+  // the ramp's value where it enters this buffer and a ramp from there.
   OSStatus scheduleParameters(const AudioUnitParameterEvent* events, UInt32 numEvents)
   {
-    // Process each parameter event
     for (UInt32 i = 0; i < numEvents; ++i)
     {
       const auto& event = events[i];
@@ -1138,19 +1145,30 @@ public:
 
       if (event.eventType == kParameterEvent_Immediate)
       {
-        // Immediate value change
-        const auto v = static_cast<double>(event.eventValues.immediate.value);
-        mPlugin.setParameterValue(paramIndex, v);
-        mEditorParamFifo.push({paramIndex, v});  // host -> UI
+        const auto value = static_cast<double>(event.eventValues.immediate.value);
+        mAutomation.addEvent(event.eventValues.immediate.bufferOffset, paramIndex, value);
+        mEditorParamFifo.push({paramIndex, value});  // host -> UI
       }
       else if (event.eventType == kParameterEvent_Ramped)
       {
-        // For ramped events, just apply the end value
-        // A proper implementation would interpolate during render
         const auto& ramp = event.eventValues.ramp;
-        const auto endValue = ramp.startValue + (ramp.endValue - ramp.startValue);
-        mPlugin.setParameterValue(paramIndex, static_cast<double>(endValue));
-        mEditorParamFifo.push({paramIndex, static_cast<double>(endValue)});  // host -> UI
+        const auto startValue = static_cast<double>(ramp.startValue);
+        const auto endValue = static_cast<double>(ramp.endValue);
+        const auto rampStart = static_cast<int64_t>(ramp.startBufferOffset);
+        const auto rampEnd = rampStart + static_cast<int64_t>(ramp.durationInFrames);
+        const auto offset = std::max<int64_t>(rampStart, 0);
+
+        if (offset >= rampEnd)
+        {
+          mAutomation.addEvent(static_cast<uint32_t>(offset), paramIndex, endValue);
+        }
+        else
+        {
+          const double fraction = static_cast<double>(offset - rampStart) / static_cast<double>(ramp.durationInFrames);
+          mAutomation.addEvent(static_cast<uint32_t>(offset), paramIndex, startValue + (endValue - startValue) * fraction);
+          mAutomation.addEvent(static_cast<uint32_t>(offset), paramIndex, endValue, static_cast<uint32_t>(rampEnd - offset));
+        }
+        mEditorParamFifo.push({paramIndex, endValue});  // host -> UI
       }
     }
     return noErr;
@@ -1359,10 +1377,11 @@ public:
     // Hand the host transport (tempo, play state, song position) to the plugin
     if constexpr (receivesTransport<PluginType>())
     {
-      mPlugin.setTransport(makeTransportInfo());
+      mAutomation.setTransport(makeTransportInfo());
     }
 
     // Process audio
+    mAutomation.setSampleRate(mSampleRate);
     if (!mBypassed)
     {
       if constexpr (std::is_same_v<Sample, float>)
@@ -1380,14 +1399,7 @@ public:
           static_cast<choc::buffer::FrameCount>(frameCount)
         );
 
-        if constexpr (hasMidiProcess<PluginType>())
-        {
-          mPlugin.process(inputView, outputView, MidiEventsView{mMidiEvents});
-        }
-        else
-        {
-          mPlugin.process(inputView, outputView);
-        }
+        mAutomation.process(inputView, outputView, MidiEventsView{mMidiEvents});
       }
       else
       {
@@ -1429,14 +1441,7 @@ public:
           static_cast<choc::buffer::FrameCount>(frameCount)
         );
 
-        if constexpr (hasMidiProcess<PluginType>())
-        {
-          mPlugin.process(inputView, outputView, MidiEventsView{mMidiEvents});
-        }
-        else
-        {
-          mPlugin.process(inputView, outputView);
-        }
+        mAutomation.process(inputView, outputView, MidiEventsView{mMidiEvents});
 
         // Convert double output back to float
         for (std::size_t ch = 0; ch < usableOutputChannels; ++ch)
@@ -1467,6 +1472,9 @@ public:
         std::memset(hostOutputPointers[ch], 0, frameCount * sizeof(float));
       }
     }
+
+    // Parameters follow the host even when the plugin was not processed (bypass)
+    mAutomation.applyPendingEvents();
 
     // Call post-render notify callbacks
     {
@@ -1626,7 +1634,7 @@ private:
       if (mMidiOutputCallback.midiOutputCallback == nullptr)
         return;
 
-      for (const auto& event : mPlugin.midiOutput())
+      for (const auto& event : mAutomation.midiOutput())
       {
         const auto bytes = toMidiBytes(event);
         if (bytes.size == 0)
@@ -1806,6 +1814,7 @@ private:
   }
 
   PluginType mPlugin;
+  AutomationProcessor<PluginType> mAutomation{mPlugin};  // Applies parameter changes at their sample offsets
 
   // host -> UI parameter sync (drained by the editor's UI-thread poll timer).
   // Producer is the render thread (setParameter/scheduleParameters); state
