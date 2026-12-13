@@ -490,3 +490,33 @@ TEST_CASE("A plugin that does not opt in gets a stepped ramp's target in the blo
   CHECK(plugin.calls[0].steppedValue == 0.0);
   CHECK(plugin.calls[1].steppedValue == 1.0);
 }
+
+TEST_CASE("A plugin that does not opt in advances a ramp only from its offset", "[automation][ramp]")
+{
+  BlockPlugin plugin;
+  AutomationProcessor<BlockPlugin> automation(plugin);
+  Block block(64);
+
+  // 0 -> 1 over 128 frames from frame 48: 16 frames in by the end of the block
+  automation.addEvent(48, 0, 1.0, 128);
+  automation.process(block.inputs(), block.outputs());
+  CHECK_THAT(plugin.calls[0].value, WithinAbs(0.125, 1e-12));
+
+  automation.process(block.inputs(), block.outputs());
+  CHECK_THAT(plugin.calls[1].value, WithinAbs(0.625, 1e-12));
+}
+
+TEST_CASE("A plugin that does not opt in follows a ramp up to a later change in the block", "[automation][ramp]")
+{
+  BlockPlugin plugin;
+  AutomationProcessor<BlockPlugin> automation(plugin);
+  Block block(64);
+
+  // VST3-style points: 0 -> 1 over frames 0..32, then 1 -> 0 over frames 32..96
+  automation.addEvent(0, 0, 1.0, 32);
+  automation.addEvent(32, 0, 0.0, 64);
+  automation.process(block.inputs(), block.outputs());
+
+  // The second ramp starts from 1.0 and is 32 of 64 frames in at the block end
+  CHECK_THAT(plugin.calls[0].value, WithinAbs(0.5, 1e-12));
+}

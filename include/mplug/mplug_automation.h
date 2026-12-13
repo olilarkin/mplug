@@ -224,14 +224,23 @@ public:
       }
     }
 
-    // One call for the whole block: every change applies at its start, and
-    // ramps take the value they reach by its end
+    // One call for the whole block: ramps take the value they reach by its
+    // end. Changes are still taken in time order, so a ramp that starts or
+    // ends partway through the block advances only by the frames after it.
+    uint32_t position = 0;
     for (const auto& event : mEvents)
     {
+      const auto offset = std::min(event.sampleOffset, frameCount);
+      if (offset > position)
+      {
+        advanceRamps(offset - position);
+        updateRamps();
+        position = offset;
+      }
       applyEvent(event);
     }
     mEvents.clear();
-    advanceRamps(frameCount);
+    advanceRamps(frameCount - position);
     updateRamps();
 
     if (mHasTransport)
